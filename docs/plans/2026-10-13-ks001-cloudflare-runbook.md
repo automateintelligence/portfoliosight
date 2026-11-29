@@ -840,7 +840,10 @@ Record: date, seats remaining (a number), OTP present (yes), token permission ad
 Spec 7 step 2, plan PR A. `make deploy-frontend` from the main checkout at the merged SHA;
 `web/wrangler.jsonc` has `"PS_LOGIN": "off"`. Visitors see no change (plan task 1.4 proves the
 off path). `scripts/smoke.sh` and `scripts/smoke_preview.sh` pass exactly as today. PR B (the
-service-token headers, pending Q4) must also be merged before step 3 is of any use.
+service-token headers, pending Q4) must also be merged before step 3 is of any use. Under Q4 n
+there is no PR B and no step 3: the smoke scripts are not run while the login is on (they would
+answer a 302 to the login page, which is the expected result, not a failure), and the production
+checks are the owner's browser plus readback checks 1 to 3 and 5 to 7.
 
 Record: PR numbers, deployed SHA, Worker version id (`npx wrangler deployments list` from
 `web/`), both smoke results.
@@ -870,11 +873,19 @@ Spec 7 step 3, 4.7. Nothing on the site changes: a token that no policy admits o
 6. Note the expiry date the token list shows. Put it in the record line below and in the owner's
    calendar: when it expires the smoke tests fail with a 302 to the login page (spec 4.9).
 
-Rotation (yearly, or if a value may have leaked): in the token's row, Rotate gives a new Client
-Secret for the same Client ID, with a grace period for the old one; replace the line in the env
-file, run `scripts/smoke_preview.sh`, then let the grace period end or Revoke immediately.
-Refresh resets the expiry without changing either value. Delete revokes the token for good; the
-`Smoke tests` policy then admits nothing and only browsers get in.
+Two different yearly operations, both in the token's row:
+
+- **Refresh** (before the expiry date, every year): resets the expiry to now plus the token's
+  duration and changes neither value; nothing in the env file changes. Record the new expiry
+  date. This is the "yearly rotation" of spec 4.7. A token that has already expired is refreshed
+  the same way, or Edit > a new duration > Save.
+- **Rotate** (only if a value may have leaked): a new Client Secret for the same Client ID, with
+  a grace period for the old one (one hour to 30 days) or Revoke immediately; replace the
+  `PS_ACCESS_CLIENT_SECRET` line in the env file, run `scripts/smoke_preview.sh`, then let the
+  grace period end. Rotating does not move the expiry date.
+
+Delete revokes the token for good; the `Smoke tests` policy then admits nothing and only
+browsers get in. Disable does the same until it is enabled again.
 
 Rollback: delete the token. Nothing else depends on it.
 
@@ -1008,17 +1019,20 @@ before the deploy (plan "Review focus", PR 4).
 
 Spec 7 step 7, 6.3, 4.3. If either script is red: roll back first (step 6), diagnose second.
 
-Laptop:
+Laptop (Q4 y only; under Q4 n skip the two scripts, see step 2):
 
 ```
 scripts/smoke_preview.sh     # the three login cases of spec 6.3 and the Access readback
 scripts/smoke.sh             # DoD-01 to DoD-31, with the token
 ```
 
-Then the readback checks 1 to 6 below, and record their results.
+Then the readback checks 1 to 7 below (under Q4 n, all but the token request of check 4), and
+record their results.
 
-Owner, in a browser that has never seen the site (a private window is enough), with an address
-that `Testers` allows:
+Owner, in a browser profile that has never seen the site and that keeps its cookies between
+sessions (a fresh profile of a normal browser, or a second browser; **not a private window**,
+which drops its cookies when it closes and would make check 3 below ask for a login for that
+reason alone), with an address that `Testers` allows:
 
 1. Open `https://portfoliosight.ai`. Expect the Managed Challenge (if any), then Cloudflare's
    page titled with the team name and "PortfolioSight", with an email field and "Send login
@@ -1027,13 +1041,20 @@ that `Testers` allows:
 2. Enter the address, "Send login code". Expect "A code has been emailed to you" and, within a
    minute or two, a mail from `noreply@notify.cloudflare.com` with a code. Enter it, "Sign in".
    Expect the chart.
-3. Close the window, open the site again the next day: expect the chart without a login. If a
-   login is asked before 30 days: the global session is shorter than the app's and is being
-   applied; raise it: Zero Trust > Access controls > Access settings > "Set your global session
-   duration" > Edit > one month (spec 4.3, builder's call, recorded here with the date). The docs
-   read on 2026-11-28 say the app token lasts its own session duration and the global one only
-   decides whether a new app token is issued without a new login when the app token ends, so
-   the 24-hour default should not be noticed; this check is what proves it.
+3. Close the browser, open the site again in the same profile the next day, and again after a
+   week: expect the chart without a login. If a login is asked before 30 days, diagnose before
+   changing anything: (a) the browser kept the `CF_Authorization` cookie for `portfoliosight.ai`
+   (its devtools, Storage > Cookies; a profile that clears cookies on exit explains everything);
+   (b) Applications > PortfolioSight > Edit shows Session Duration one month, and Policies >
+   `Testers` shows "Same as application session timeout" (a shorter policy session wins over the
+   app's); (c) nobody pressed "Revoke existing tokens" or revoked the user. Only if all three
+   hold is the global session the cause, and the remedy of spec 4.3 (Zero Trust > Access
+   controls > Access settings > "Set your global session duration" > Edit > one month) is the
+   owner's decision, not the builder's, because it applies to every application of the team,
+   SecuritySight's facilities included. Record the value before and after. The docs read on
+   2026-11-28 say the app token lasts its own session duration and the global one only decides
+   whether a new app token is issued without a new login when the app token ends, so the
+   24-hour default should not be noticed; this check is what proves it.
 4. Settings > "Sign out" (`/cdn-cgi/access/logout`). Expect the login page again on the next
    request. Note: Cloudflare's docs say this URL revokes the person's session across all Access
    applications of the team, not only this hostname as spec 4.4 words it; a tester who also uses
@@ -1068,11 +1089,23 @@ Addresses go in the policy (step 4a) before the mail goes out. Record: date, num
 
 Spec 7 step 9, plan tasks 5.1 and 5.2: the `?k=` path and the `ps_preview` cookie leave
 `preview.ts`; `x-ps-gate` stays for the API origin and the WAF exemption; `ROADMAP.md` and the
-demo spec's dated notes (question 7, deferred until the switch date is known). After that the
-only way in is the login, and the rollback of step 4 restores no key: a rollback then is step
-6's, which leaves the login page in front with no Worker check behind it.
+demo spec's dated notes (question 7, deferred until the switch date is known).
 
-Record: PR number, merge date.
+**Before the deploy of PR E, record the active Worker version id** (`cd web && npx wrangler
+deployments list`): it is the last version that still has the `?k=` path, and the only way back
+to the preview key afterwards. After PR E is deployed:
+
+- Deleting the Access app (step 4's rollback) opens nothing: the Worker then refuses every
+  request for want of an assertion (second row of the rollback table).
+- `"PS_LOGIN": "off"` with the current code (step 6's second rollback) leaves a preview gate
+  that only the `x-ps-gate` header passes: the smoke tests get in, no browser does.
+- To restore the preview key: `(cd web && npx wrangler rollback <the version recorded above>)`,
+  then delete the app, then readback check 4. Or revert PR E on a branch, merge, deploy, then
+  delete the app. Either leaves the login code in the Worker (it is only `?k=` that returns).
+- To keep the login and only withdraw the Worker's check: step 6's rollback, app left in place;
+  the login page stays in front and the Worker serves whoever Cloudflare let through.
+
+Record: PR number, merge date, the pre-cleanup Worker version id.
 
 ### What a tester sees when something fails (spec 4.9)
 
@@ -1087,7 +1120,7 @@ Record: PR number, merge date.
 | Access app deleted, moved, or policy broken | The Worker's 401 "Sign in to PortfolioSight" page on every request, or the wrong login page | Step 4b again, or rollback; readback checks 1 and 5 |
 | Access certs endpoint unreachable | 503 `login_unavailable` for the minutes it lasts | Wait; nothing is cached longer than 5 minutes |
 | `PS_LOGIN=access` deployed before the app exists | Nobody gets in | Step order above forbids it; `scripts/smoke_preview.sh` catches it; rollback of step 6 |
-| Service token expired | smoke tests fail with a 302 to the login page | Step 3, rotation; the expiry date is in the step 3 record |
+| Service token expired | smoke tests fail with a 302 to the login page | Step 3, Refresh (not Rotate); the expiry date is in the step 3 record |
 | Seats exhausted | A new tester is refused at login | Step 1: remove inactive users, or buy seats |
 
 ### Readback checks
@@ -1133,9 +1166,23 @@ cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cl
    empty with instant auth off. Compare against Zero Trust > Integrations > Identity providers:
    the id shown for One-time PIN. (Not confirmed from the docs: whether the dashboard shows the
    id; if not, trust the Authentication tab of the app.)
-3. **The policies are the account's two, not SecuritySight's.** `cf "/access/policies"` lists
-   the reusable policies; the two names appear once each; the facility policies are untouched
-   (compare names and counts with before, never values).
+3. **The policies are the account's two, not SecuritySight's.** The reusable policies, names,
+   decisions, rule keys and counts only (the raw response holds every facility's addresses; never
+   print it, and never pipe it to a file):
+
+   ```
+   cf "/access/policies" | python3 -I -c '
+   import json, sys
+   d = json.load(sys.stdin)
+   assert d.get("success"), [e.get("code") for e in d.get("errors") or []]
+   for p in d["result"]:
+       keys = sorted({k for r in p.get("include") or [] for k in r})
+       print(p["name"], " decision:", p["decision"], " include keys:", keys, " rules:", len(p.get("include") or []))
+   '
+   ```
+
+   `Smoke tests` and `Testers` appear once each; the other names and their counts are the same
+   as before step 4a.
 4. **The edge redirects to the login, and the token passes** (after 4b; the gate header exempts
    the request from the WAF challenge, spec 2):
 
@@ -1177,9 +1224,10 @@ The login is removed in two layers; either alone is a half state, described so i
 | Both on (steps 4b and 6 done) | Access login | verifies the assertion | the login, then the site |
 | App deleted, `PS_LOGIN` still `access` | nothing | refuses every request (no assertion) | the 401 "Sign in to PortfolioSight" page, no way in |
 | App in place, `PS_LOGIN` back to `off` | Access login | preview gate | the login, then the private-preview page unless they hold the key |
-| Both off | nothing | preview gate | today's site: `?k=` and the cookie work |
+| Both off | nothing | preview gate | today's site: `?k=` and the cookie work (until step 9; after it, only the `x-ps-gate` header passes, see step 9) |
 
-To go back to today's site:
+To go back to today's site (before step 9; after it, the Worker version to roll back to is the
+pre-cleanup one recorded at step 9, and `"PS_LOGIN": "off"` alone is not enough):
 
 1. Worker first, so that nobody sees the 401 page: `(cd web && npx wrangler rollback)` to the
    version recorded at step 6, or `"PS_LOGIN": "off"` and `make deploy-frontend`. Check 6.
