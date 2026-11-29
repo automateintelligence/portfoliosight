@@ -688,12 +688,14 @@ Repo: PortfolioSight. Branch `feat/nightly-no-fetch-gate`. Agent: opus, high (da
 
 **Files:** Create `portfoliosight/jobs/publish_gate.py`, `tests/jobs/test_publish_gate.py`. Modify `portfoliosight/data/calendar.py` (one helper).
 
-**Interfaces (produces):** `session_close(day: date) -> datetime` (UTC). `publish_allowed(overlay: LakeOverlay, d_g: date) -> tuple[bool, str]`: true only when `overlay.generated_at` is after `session_close(d_g)` and the latest `adjusted_through` among the overlay's entries is `d_g` or later. The lake writes `generated_at` at the end of its run (`QSE:qse/data/total_return_lake.py:517-518`), so "the run started after the close" in spec 3.1 is checked as "the run was written after the close".
+**Interfaces (produces):** `session_close(day: date) -> datetime` (UTC). `publish_allowed(overlay: LakeOverlay, d_g: date) -> tuple[bool, str]`: true only when `overlay.started_at` is after `session_close(d_g)` and the latest `adjusted_through` among the overlay's entries is `d_g` or later. Spec 3.1 requires the run to have *started* after the close: a run that starts before the close and ends after it can hold intraday bars, so the end time (`generated_at`, written at the end of the run, `QSE:qse/data/total_return_lake.py:573-585`) does not prove it. Prerequisite (QSE, own PR): the lake records `started_at` (the run's start time, UTC) in `_adjusted_through.json` beside `generated_at`; the sync copies it into `meta/lake.json` (`LakeOverlay.started_at`). A record without `started_at` is refused.
 
 - [ ] **Test first** (generation date 2026-11-16, a Monday; its session closed at 21:00 UTC):
-  - `test_a_run_from_before_the_close_is_refused`: `generated_at` `2026-11-14T02:10:00+00:00` (Friday evening) gives `(False, reason)` and the reason names both times.
-  - `test_a_run_after_the_close_with_an_older_vouched_date_is_refused`: `generated_at` `2026-11-17T02:10:00+00:00`, latest vouched 2026-11-13.
-  - `test_a_run_that_meets_both_is_allowed`: the same `generated_at`, latest vouched 2026-11-16.
+  - `test_a_run_from_before_the_close_is_refused`: `started_at` `2026-11-14T02:10:00+00:00` (Friday evening) gives `(False, reason)` and the reason names both times.
+  - `test_a_run_that_started_before_the_close_and_ended_after_is_refused`: `started_at` `2026-11-16T20:50:00+00:00`, `generated_at` `2026-11-16T21:20:00+00:00`, latest vouched 2026-11-16.
+  - `test_a_record_without_started_at_is_refused`: `generated_at` after the close, no `started_at`.
+  - `test_a_run_after_the_close_with_an_older_vouched_date_is_refused`: `started_at` `2026-11-17T02:10:00+00:00`, latest vouched 2026-11-13.
+  - `test_a_run_that_meets_both_is_allowed`: the same `started_at`, latest vouched 2026-11-16.
   - `test_no_lake_record_is_refused`: an empty overlay.
 - [ ] **Acceptance:** the tests pass.
 - [ ] **Commit.**
@@ -885,7 +887,7 @@ No test here is weakened. Each pins data or a rule that the spec changes.
 3. **The move in spec 6 does not say what happens when the Tiingo walk writes the same record during the move.** "The walk never touches a lake entry" holds only once the entry says `lake`. P2 task 3 closes it with a conditional write.
 4. **A new requested ticker could be fetched from Tiingo by the nightly walk** on the Power plan, against spec 4.1. P1 task 4 closes it. Which plan production records was not checked.
 5. **WMT is already a tier 1 preset stock.** Spec 2.5 says none of the 29 is in tier 1 or tier 2. The counts of 629 and 273 are unaffected; `funds.json` has 353 entries, not 354.
-6. **Spec 3.1 says the gate checks when the lake run "started"; the recorded time is when the run ended.** P4 task 1 checks that it ended after the close, which is stricter.
+6. **Spec 3.1 says the gate checks when the lake run "started"; the lake records only when the run ended.** Checking the end time is not stricter (a run can start before the close and end after it), so P4 task 1 needs the lake to record its start time (Codex, 2026-11-25).
 7. **Spec 9 says existing tests stay as they are.** Owner decision 7 (2 days) changes four QSE tests of the 4-day window, and the list above names every other pin that moves.
 8. **Spec 7.3 names the count of ten Schwab failures but not whether the run stops asking.** Q3 task 3 stops, as the yfinance breaker does.
 9. **The PortfolioSight Pushover sender needs a third name,** `PS_PUSHOVER_URL`, because the frozen host check allows no new host in the code. Spec 7.3 says two names.
