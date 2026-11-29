@@ -1115,8 +1115,10 @@ the key back. After PR E is deployed:
   rollback); readback check 4 shows no 302 to `cloudflareaccess.com` and `?k=` opens the site.
   Deleting the app before that deploy puts every visitor on the 401 page. The login code stays
   in the Worker; only `?k=` and the cookie return.
-- To keep the login and only withdraw the Worker's check: step 6's rollback, app left in place;
-  the login page stays in front and the Worker serves whoever Cloudflare let through.
+- There is no post-cleanup state in which the login stays and only the Worker's check is
+  withdrawn: the pre-cleanup version keeps `PS_LOGIN=access`, and `off` on the cleanup code is
+  the header-only gate above. The Worker's check can only go together with the revert of the
+  previous bullet, and then the app is deleted too.
 
 Record: PR number, merge date, the pre-cleanup Worker version id.
 
@@ -1162,9 +1164,14 @@ cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cl
        out += a.get("self_hosted_domains") or []
        out += [a.get("domain")]
        return sorted({u for u in out if u})
+   def covers(u):  # a wildcard host that would match portfoliosight.ai or a path on it
+       host = u.split("/")[0]
+       return host == "*" or (host.startswith("*") and "portfoliosight.ai".endswith(host[1:]))
    ours = [a for a in apps if "portfoliosight.ai" in uris(a)]
-   bad = sorted({u for a in apps for u in uris(a) if "portfoliosight" in u and u != "portfoliosight.ai"})
-   print("apps on portfoliosight.ai:", len(ours), " other URIs of ours with an app (paths, wildcards, www, api):", bad)
+   bad = sorted({u for a in apps for u in uris(a) if ("portfoliosight" in u and u != "portfoliosight.ai") or covers(u)})
+   other = sorted({(a["name"], x.get("type")) for a in apps for x in a.get("destinations") or [] if x.get("type", "public") != "public"})
+   print("apps on portfoliosight.ai:", len(ours), " other URIs that cover ours (paths, wildcards, www, api):", bad)
+   print("apps with non-public destinations (private, Worker), to eye-check in the dashboard:", other)
    for a in ours:
        print("name:", a["name"], " type:", a["type"], " session:", a.get("session_duration"),
              " uris:", uris(a), " aud starts:", (a.get("aud") or "")[:4], " idps:", a.get("allowed_idps"))
@@ -1175,11 +1182,15 @@ cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cl
    '
    ```
 
-   Expect: `apps on portfoliosight.ai: 1`, `other URIs of ours with an app ...: []`, `uris:
+   Expect: `apps on portfoliosight.ai: 1`, `other URIs that cover ours ...: []`, the
+   non-public list unchanged from before step 4b (eye-check any new entry in the dashboard: an
+   app on a Worker or a private network cannot govern this hostname, but a new one is a
+   question), `uris:
    ['portfoliosight.ai']` (one entry, no path, no wildcard), type `self_hosted`, session `720h`
    (Q3 a), the `aud` start matching the step 4b record, and the policies: `Smoke tests`
-   `service_auth` with include keys `['service_token']` (Q4 y only; under Q4 n this policy does
-   not exist and `Testers` is the only one) and `Testers` `allow` with include keys a subset of
+   `non_identity` (the API's name for the dashboard's Service Auth) with include keys
+   `['service_token']` (Q4 y only; under Q4 n this policy does not exist and `Testers` is the
+   only one) and `Testers` `allow` with include keys a subset of
    `['email', 'email_domain']`, require and exclude 0, nothing else. This is the check
    `web/e2e/preview.spec.ts` automates (plan task 2.2; it should read `destinations` the same
    way). Any other app whose URIs include a parent of `portfoliosight.ai` or a wildcard covering
