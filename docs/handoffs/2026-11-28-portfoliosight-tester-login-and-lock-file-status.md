@@ -7,7 +7,7 @@ Session: [PS] UI updates -devbox. Written for a fresh session to pick up.
 |---|---|---|
 | #202 | One-thread volatility fit, rebuilt stale fixtures | Merged; worktree and branch removed |
 | #217 | Cloudflare Access runbook (docs/plans/2026-10-13-ks001-cloudflare-runbook.md:753-1296), spec Q5 answered, Q7 deferred | Draft, 3 Codex rounds done, 0 open threads; waits on owner's login question 1 |
-| #218 | uv.lock (versions = validated .venv), Dockerfile installs from it with hashes, tests/test_lock.py; branch build/uv-lock | Draft, 1 Codex round (no P0/P1, P2 fixed), 0 threads; docker build untested (no daemon access); full suite needs the BLAS one-thread env vars set |
+| #218 | uv.lock (versions = validated .venv), Dockerfile installs from it with hashes, tests/test_lock.py; branch build/uv-lock | Draft, 1 Codex round (no P0/P1, P2 fixed), 0 threads; image builds (sg docker), full suite 2289 passed with one-thread BLAS, 2026-11-29 |
 
 Merge order once the owner approves: #218 (independent), then #217 after question 1 is answered 1a.
 
@@ -24,7 +24,7 @@ Answered: 5a keep `?admin=` (Marshal's call with Codex). Deferred: 7, dated "no 
 All of these are login, security, account or deploy decisions: they wait for the owner, not Marshal.
 
 ## Next steps
-- #218 before merge: recheck bot threads; first deploy after merge is the first real docker build.
+- #218 before merge: recheck bot threads; image not yet run on KS-001. Session stopped at the 2026-11-29 budget stop.
 - Login build tasks (plan docs/plans/2026-11-15-portfoliosight-otp-login-plan.md, PRs A to E) are blocked on question 1.
 - #217 P3 left: readback check 3 (~line 1240) wrong under Q4 n.
 - Not confirmed from Cloudflare docs: free-plan seat count, dashboard labels, WAF challenge vs Access callback, logout ends sessions team-wide (spec 4.4 says hostname only).
