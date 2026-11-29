@@ -873,19 +873,26 @@ Spec 7 step 3, 4.7. Nothing on the site changes: a token that no policy admits o
 6. Note the expiry date the token list shows. Put it in the record line below and in the owner's
    calendar: when it expires the smoke tests fail with a 302 to the login page (spec 4.9).
 
-Two different yearly operations, both in the token's row:
+Yearly rotation, before the expiry date, as spec 4.7 says (a new token, both values replaced,
+the old token revoked), in this order so the smoke tests never lose their way in:
 
-- **Refresh** (before the expiry date, every year): resets the expiry to now plus the token's
-  duration and changes neither value; nothing in the env file changes. Record the new expiry
-  date. This is the "yearly rotation" of spec 4.7. A token that has already expired is refreshed
-  the same way, or Edit > a new duration > Save.
-- **Rotate** (only if a value may have leaked): a new Client Secret for the same Client ID, with
-  a grace period for the old one (one hour to 30 days) or Revoke immediately; replace the
-  `PS_ACCESS_CLIENT_SECRET` line in the env file, run `scripts/smoke_preview.sh`, then let the
-  grace period end. Rotating does not move the expiry date.
+1. Create a second token as in 1 to 5 above, named `portfoliosight-smoke-<year>`.
+2. Policies > `Smoke tests` > Edit > add a second Include rule, "Service Token" = the new token >
+   Save.
+3. Replace both lines in the env file with the new values; run `scripts/smoke_preview.sh`.
+4. Service Tokens > the old token > Delete; remove its rule from `Smoke tests`.
+5. Record the new expiry date (and the calendar entry).
 
-Delete revokes the token for good; the `Smoke tests` policy then admits nothing and only
-browsers get in. Disable does the same until it is enabled again.
+The dashboard also offers, in the token's row, **Refresh** (moves the expiry to now plus the
+duration; both values stay the same) and **Rotate** (a new Client Secret for the same Client ID,
+with a grace period of one hour to 30 days for the old one, or Revoke immediately). Neither is
+the rotation the spec asks for: Refresh keeps the same secret in use, Rotate keeps the Client ID.
+Rotate is the right tool when only the secret may have leaked and there is no time for the five
+steps above; replace the `PS_ACCESS_CLIENT_SECRET` line, run the smoke test, then let the grace
+period end.
+
+Delete revokes a token for good; with no token admitted the `Smoke tests` policy opens nothing
+and only browsers get in. Disable does the same until it is enabled again.
 
 Rollback: delete the token. Nothing else depends on it.
 
@@ -1092,16 +1099,22 @@ Spec 7 step 9, plan tasks 5.1 and 5.2: the `?k=` path and the `ps_preview` cooki
 demo spec's dated notes (question 7, deferred until the switch date is known).
 
 **Before the deploy of PR E, record the active Worker version id** (`cd web && npx wrangler
-deployments list`): it is the last version that still has the `?k=` path, and the only way back
-to the preview key afterwards. After PR E is deployed:
+deployments list`): it is the last version that still has the `?k=` path. A Worker version
+carries its vars, so that version has `PS_LOGIN=access` baked in: rolling back to it keeps the
+login on and the site working while a proper revert is prepared, but it does not by itself bring
+the key back. After PR E is deployed:
 
 - Deleting the Access app (step 4's rollback) opens nothing: the Worker then refuses every
-  request for want of an assertion (second row of the rollback table).
+  request for want of an assertion (second row of the rollback table). This holds for the
+  pre-cleanup version too, because its `PS_LOGIN` is `access`.
 - `"PS_LOGIN": "off"` with the current code (step 6's second rollback) leaves a preview gate
   that only the `x-ps-gate` header passes: the smoke tests get in, no browser does.
-- To restore the preview key: `(cd web && npx wrangler rollback <the version recorded above>)`,
-  then delete the app, then readback check 4. Or revert PR E on a branch, merge, deploy, then
-  delete the app. Either leaves the login code in the Worker (it is only `?k=` that returns).
+- To restore the preview key, in this order: a branch that reverts PR E's Worker changes
+  (`preview.ts` and its tests) **and** sets `"PS_LOGIN": "off"` in the same commit; merge;
+  `make deploy-frontend`; readback check 6 shows `off`; only then delete the app (step 4's
+  rollback); readback check 4 shows no 302 to `cloudflareaccess.com` and `?k=` opens the site.
+  Deleting the app before that deploy puts every visitor on the 401 page. The login code stays
+  in the Worker; only `?k=` and the cookie return.
 - To keep the login and only withdraw the Worker's check: step 6's rollback, app left in place;
   the login page stays in front and the Worker serves whoever Cloudflare let through.
 
@@ -1144,12 +1157,17 @@ cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cl
    assert d.get("success"), d.get("errors")
    assert (d.get("result_info") or {}).get("total_pages", 1) == 1, "TRUNCATED: do not trust this list"
    apps = d["result"]
-   ours = [a for a in apps if a.get("domain") == "portfoliosight.ai"]
-   bad = [a["domain"] for a in apps if (a.get("domain") or "").endswith("portfoliosight.ai") and a["domain"] != "portfoliosight.ai"]
-   print("apps on portfoliosight.ai:", len(ours), " other hostnames of ours with an app:", bad)
+   def uris(a):  # every hostname or URI an app protects: destinations supersede the older fields
+       out = [x.get("uri") for x in a.get("destinations") or [] if x.get("type", "public") == "public"]
+       out += a.get("self_hosted_domains") or []
+       out += [a.get("domain")]
+       return sorted({u for u in out if u})
+   ours = [a for a in apps if "portfoliosight.ai" in uris(a)]
+   bad = sorted({u for a in apps for u in uris(a) if "portfoliosight" in u and u != "portfoliosight.ai"})
+   print("apps on portfoliosight.ai:", len(ours), " other URIs of ours with an app (paths, wildcards, www, api):", bad)
    for a in ours:
        print("name:", a["name"], " type:", a["type"], " session:", a.get("session_duration"),
-             " aud starts:", (a.get("aud") or "")[:4], " idps:", a.get("allowed_idps"))
+             " uris:", uris(a), " aud starts:", (a.get("aud") or "")[:4], " idps:", a.get("allowed_idps"))
        for p in a.get("policies") or []:
            keys = sorted({k for r in p.get("include") or [] for k in r})
            print("  policy:", p["name"], " decision:", p["decision"], " include keys:", keys,
@@ -1157,11 +1175,15 @@ cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cl
    '
    ```
 
-   Expect: `apps on portfoliosight.ai: 1`, `other hostnames of ours with an app: []`, type
-   `self_hosted`, session `720h` (Q3 a), the `aud` start matching the step 4b record, exactly two
-   policies: `Smoke tests` `service_auth` with include keys `['service_token']` (Q4 y) and
-   `Testers` `allow` with include keys a subset of `['email', 'email_domain']`, require and
-   exclude 0. This is the check `web/e2e/preview.spec.ts` automates (plan task 2.2).
+   Expect: `apps on portfoliosight.ai: 1`, `other URIs of ours with an app ...: []`, `uris:
+   ['portfoliosight.ai']` (one entry, no path, no wildcard), type `self_hosted`, session `720h`
+   (Q3 a), the `aud` start matching the step 4b record, and the policies: `Smoke tests`
+   `service_auth` with include keys `['service_token']` (Q4 y only; under Q4 n this policy does
+   not exist and `Testers` is the only one) and `Testers` `allow` with include keys a subset of
+   `['email', 'email_domain']`, require and exclude 0, nothing else. This is the check
+   `web/e2e/preview.spec.ts` automates (plan task 2.2; it should read `destinations` the same
+   way). Any other app whose URIs include a parent of `portfoliosight.ai` or a wildcard covering
+   it is a 2026-08-05 pattern: delete that app, not ours.
 2. **Only One-time PIN.** `allowed_idps` in the output above lists exactly one provider id, or is
    empty with instant auth off. Compare against Zero Trust > Integrations > Identity providers:
    the id shown for One-time PIN. (Not confirmed from the docs: whether the dashboard shows the
@@ -1188,10 +1210,12 @@ cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cl
 
    ```
    h="x-ps-gate: $PS_GATE_SECRET"
-   curl -sS -o /dev/null -D - -H "$h" https://portfoliosight.ai/ | grep -iE '^(HTTP|location)'
-   # 302, location: https://<team>.cloudflareaccess.com/cdn-cgi/access/login/portfoliosight.ai?kid=<aud>&...
-   curl -sS -o /dev/null -D - -H "$h" https://portfoliosight.ai/api/presets | grep -iE '^(HTTP|location|x-ps-source)'
-   # 302 to the same host, no x-ps-source
+   # prints the status, the redirect's host and path, and the first four characters of kid; never the full tag
+   where() { sed -nE 's#^HTTP/[0-9.]+ ([0-9]+).*#status \1#p; s#^[Ll]ocation: (https://[^/]+/[^?]*)\?.*kid=([0-9a-fA-F]{4})[0-9a-fA-F]*.*#redirect \1 kid \2...#p; s#^(x-ps-source:.*)#\1#p'; }
+   curl -sS -o /dev/null -D - -H "$h" https://portfoliosight.ai/ | where
+   # status 302; redirect https://<team>.cloudflareaccess.com/cdn-cgi/access/login/portfoliosight.ai kid <first four of the aud>...
+   curl -sS -o /dev/null -D - -H "$h" https://portfoliosight.ai/api/presets | where
+   # the same 302 and host, no x-ps-source line
    curl -sS -o /dev/null -D - -H "$h" -H "CF-Access-Client-Id: $PS_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $PS_ACCESS_CLIENT_SECRET" https://portfoliosight.ai/api/presets | grep -iE '^(HTTP|x-ps-source|x-ps-preview)'
    # 200 (or 503 unavailable with x-ps-preview: 1 while the bucket has no generation), x-ps-source present; after step 6 only
    ```
@@ -1200,9 +1224,9 @@ cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cl
    (200 with the header, as in step 7 above; 403 private-preview page without a key and
    without the header once the challenge is passed), never a 302 to `cloudflareaccess.com`.
 5. **Which app is enforcing** (`onboard.sh:104-118`; observed behaviour, not documented API):
-   the `kid` query parameter in the `location` of check 4 is the `aud` of the Access app that
-   is actually in front of the hostname. It must start with the four characters recorded at
-   step 4b. Any other value means another app governs `portfoliosight.ai`: find it in check 1
+   the `kid` query parameter in the `location` of check 4 (check 4's `where` prints its first
+   four characters) is the `aud` of the Access app that is actually in front of the hostname. It
+   must start with the four characters recorded at step 4b. Any other value means another app governs `portfoliosight.ai`: find it in check 1
    (an app whose `domain` is a parent or wildcard of ours) or in the dashboard list, and delete
    that one, not ours. Never type the full value anywhere; compare the first four characters by
    eye.
@@ -1226,8 +1250,8 @@ The login is removed in two layers; either alone is a half state, described so i
 | App in place, `PS_LOGIN` back to `off` | Access login | preview gate | the login, then the private-preview page unless they hold the key |
 | Both off | nothing | preview gate | today's site: `?k=` and the cookie work (until step 9; after it, only the `x-ps-gate` header passes, see step 9) |
 
-To go back to today's site (before step 9; after it, the Worker version to roll back to is the
-pre-cleanup one recorded at step 9, and `"PS_LOGIN": "off"` alone is not enough):
+To go back to today's site (before step 9; after it, follow the order in step 9 instead: revert
+PR E with `"PS_LOGIN": "off"`, deploy, then delete the app):
 
 1. Worker first, so that nobody sees the 401 page: `(cd web && npx wrangler rollback)` to the
    version recorded at step 6, or `"PS_LOGIN": "off"` and `make deploy-frontend`. Check 6.
