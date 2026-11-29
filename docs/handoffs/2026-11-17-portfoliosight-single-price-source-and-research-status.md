@@ -90,3 +90,13 @@ Owner's word: #214 merged (GOLD off the requested list; main `779d541`); CTVA hi
 - The PS sync takes only BUD, SPOT, TW of the 42: the other 39 are tier 1/2 funds the nightly already keeps from Tiingo ("kept current by the provider"). Moving them to the lake is plan P2-P5 (single price source), which needs the D3 locked-check amendments.
 - Open: quant-scenario-engine #190 (one-time repair of bad Schwab days at load; mutual funds yfinance-priced with Schwab as the cross-check; simulated 104/152 stocks and ETFs, 97/124 funds), being rebased on #189, then a laptop dry run. QSE Step 2 session: lake repair, #188 (daily job keeps stored rows), a PR so the daily job only extends started symbols.
 - Found: the 06:45 run stores day T's bar 15 minutes after the open and the 02:00 build uses it for last_close (fixed by storing only final sessions, QSE side). Schwab's mutual fund history is back-shifted by the last distribution and not split-adjusted (SEC N-CSR check; notes in the session scratchpad navcheck/).
+
+## Update 2026-11-28 (weekend, Marshal answering with Codex)
+
+- quant-scenario-engine #190 ready (laptop dry run: 138 load, 52 stocks/ETFs and 86 mutual funds); needs Jeff's merge, then Marshal's real load with a lake backup.
+- quant-scenario-engine #194 ready (core and fetch list readers through symbol_lists; full suite 2618 passed; mypy errors same as main); independent of #190.
+- quant-scenario-engine #191 parked as draft: keeping a stub's Schwab-only dividend did not converge in 3 Codex rounds (splits can hide); at head ddb30b10 it would load none of MUFG, TM, SIEGY, AZN, UNCRY. They wait for yfinance to list the dividends, or for a second split source (Jeff's call). yfinance's MUFG and TM dividend lists also stop at 2025-03-31.
+- UL is refused for the 2025-12-09 Magnum spin-off (noted on quant-scenario-engine #187).
+- Plan P4 gate corrected to check the lake run's start time (b51b2af); needs QSE to record `started_at`.
+- QSE Step 2 session: #192 (daily job extends only loaded symbols), #193 (spin-off hold on adjusted_through; release one event at a time by the owner's decision). Merge order: #190, then #193 rebased on it.
+- Still Jeff's: merge #190 and #194; Tiingo to lake switch (locked checks); deploy main; `p` key; suite time limits; #209 and v3-review-fixes cleanup.
