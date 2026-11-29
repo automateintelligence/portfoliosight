@@ -100,3 +100,11 @@ Owner's word: #214 merged (GOLD off the requested list; main `779d541`); CTVA hi
 - Plan P4 gate corrected to check the lake run's start time (b51b2af); needs QSE to record `started_at`.
 - QSE Step 2 session: #192 (daily job extends only loaded symbols), #193 (spin-off hold on adjusted_through; release one event at a time by the owner's decision). Merge order: #190, then #193 rebased on it.
 - Still Jeff's: merge #190 and #194; Tiingo to lake switch (locked checks); deploy main; `p` key; suite time limits; #209 and v3-review-fixes cleanup.
+
+### Wind-down 2026-11-28 (budget stop, 93%)
+
+PRs (quant-scenario-engine unless noted): #190 ready; #194 ready; #191 draft, parked (not converging); #193, #196 (Step 2 session) in review; #188 draft, waiting on Jeff for a fourth round. No open portfoliosight PRs.
+
+Merge order: #190, then the real load on the laptop **without `--load-only`** (that mode writes the run date's possibly unfinished bar, lake_start.py:1399; P2 recorded on #190), then #188. #193 rebases on #190. #194 any time.
+
+Needs Jeff: merge #190 and #194; approve the order above; a second split-history source (would let MUFG, TM, SIEGY, AZN, UNCRY load; breaks the Schwab plus yfinance rule); the Tiingo to lake switch (locked checks); deploy main; `p` key; suite time limits; #209 and v3-review-fixes cleanup; whether `scripts/pull_from_ks001.sh` (QSE, KS-001 era, would overwrite the laptop lake) is retired.
