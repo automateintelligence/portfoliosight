@@ -523,6 +523,8 @@ build quality. These define done; the sections above say how.
 5. **Admin stays a secret link?** a (recommended): `?admin=` unchanged; cost: none. b: admin
    decided by a list of admin addresses in the login; cost: a new var, a page that knows the
    address, and a bigger change than the roadmap item asks for.
+   Answered 5: a. Keep the secret `?admin=` link. Marshal's call with Codex, 2026-11-28
+   (delegated by the owner).
 6. **Who creates the Access app?** a (recommended): you, in the Zero Trust dashboard,
    following the runbook's steps; the production test only reads it back, which needs
    `Access: Apps and Policies: Read` on the API token; cost: ten minutes of clicking and the
@@ -535,6 +537,7 @@ build quality. These define done; the sections above say how.
    owner replaced the preview key with the tester login on the date of the switch; cost:
    none. b: leave the demo spec as it is and let this spec supersede it; cost: the next reader
    of the demo spec is misled.
+   Deferred 2026-11-28: the dated notes go in when the owner switches the login on.
 
 Settled as builder's call: the 401 page's look (the preview page's style), the app display
 name "PortfolioSight", the 5-minute certs cache, the `login` field on `/api/tier`, the sign-out
