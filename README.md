@@ -27,8 +27,10 @@ assertions/             the frozen done-gate for the spec (never edited)
 
 ```
 uv sync --locked --python 3.12 --extra api --extra dev      # installs exactly uv.lock into .venv
-# research scripts: add --extra research. Change a version: uv lock --upgrade-package NAME, then
-# regenerate the byte-exact fixtures (scripts/make_fixtures.py, scripts/build_tensor.py) if they differ.
+# research scripts: their own environment (the tests require yfinance to be absent from this one):
+#   UV_PROJECT_ENVIRONMENT=/tmp/ps-research uv sync --locked --python 3.12 --extra research
+# Change a version: uv lock --upgrade-package NAME, then regenerate the byte-exact fixtures
+# (scripts/make_fixtures.py, scripts/build_tensor.py) if they differ.
 source .venv/bin/activate        # every command below is run from the repository root
 ruff check . && ruff format --check . && pyright .
 pytest --cov=portfoliosight --cov-report=term-missing      # live tests need PS_LIVE_TESTS=1
