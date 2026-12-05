@@ -214,6 +214,8 @@ export const adminTag = "Admin";
 export const adminLine = (n: number) => `Admin mode: portfolios of up to ${n} funds.`;
 export const fundsTotal = (total: string, gap: string, over: boolean) => `Total: ${total}%, ${gap}% ${over ? "over" : "to go"}`;
 export const staleLine = (asof: string) => `Prices through ${asof}; the nightly refresh has not run since then.`;
+/** A fund's own last close day, shown in its row when it is older than the results' date (an ISO date, as `staleLine` shows dates). */
+export const pricesAsOf = (date: string) => `prices as of ${date}`;
 export const enbLine = (n: string, m: string) =>
   `spreads risk over the equivalent of ${n} independent bets; highest found on this portfolio: ${m}`;
 /** What every mix says about its diversification, in place of a grade word (owner direction 2026-11-11). */
