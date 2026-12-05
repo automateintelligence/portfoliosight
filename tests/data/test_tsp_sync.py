@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -201,3 +202,46 @@ def test_a_morning_poll_asks_only_for_the_session_before(tmp_path):
     morning = datetime(2026, 11, 17, 7, 30, tzinfo=LA)
     result = sync_tsp(store, morning, provider, lambda _: None)
     assert provider.calls == [] and result.current
+
+
+def test_a_record_rewritten_after_it_was_stored_does_not_advance_its_entry(tmp_path):
+    class Overwritten(LocalStore):
+        def put(self, key, data):
+            super().put(key, data)
+            if key == "prices/TSP-C.parquet" and data != b"the nightly's newer record":
+                super().put(key, b"the nightly's newer record")
+
+    store = _store(tmp_path)
+    result = sync_tsp(Overwritten(store.root), EVENING, FakeTsp(), lambda _: None)
+    entries = manifest_mod.load_manifest(store).symbols
+    assert entries["TSP-C"].last_date == date(2026, 11, 16)
+    assert entries["TSP-G"].last_date == date(2026, 11, 17)
+    assert result.store_error is not None and "TSP-C" in result.store_error
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        lambda f: f.set_axis(pd.DatetimeIndex([pd.NaT, *f.index[1:]], name="date")),
+        lambda f: f.set_axis(pd.DatetimeIndex([f.index[0] + pd.Timedelta("1h"), *f.index[1:]])),
+        lambda f: f.astype({"close": object}).assign(close=["x"] * len(f)),
+    ],
+)
+def test_bad_dates_and_values_are_refused_with_a_reason(tmp_path, spoil):
+    store = _store(tmp_path)
+    before = _snapshot(store)
+    provider = FakeTsp()
+    provider.frames["TSP-G"] = spoil(provider.frames["TSP-G"])
+    result = sync_tsp(store, EVENING, provider, lambda _: None)
+    assert result.error is not None and "TSP-G" in result.error
+    assert _snapshot(store) == before
+
+
+def test_a_download_error_text_is_not_logged(tmp_path, caplog):
+    class Leaky(FakeTsp):
+        def fetch_all(self, start, end=None):
+            raise ProviderError("failed for https://hc.example/secret-path-123")
+
+    with caplog.at_level(logging.DEBUG):
+        sync_tsp(_store(tmp_path), EVENING, Leaky(), lambda _: None)
+    assert "secret-path-123" not in caplog.text

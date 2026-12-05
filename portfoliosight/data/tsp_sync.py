@@ -76,28 +76,41 @@ def check_answer(frames: Mapping[str, pd.DataFrame], latest: date) -> dict[str, 
         raise TspAnswerRefused(f"the file's funds differ: missing {missing}, unknown {extra}")
     end = pd.Timestamp(latest)
     for symbol in TSP_FUNDS:
-        frame = frames[symbol]
-        index = frame.index
-        if not isinstance(index, pd.DatetimeIndex) or index.tz is not None:
-            raise TspAnswerRefused(f"{symbol}: the dates are not plain days")
-        if tuple(frame.columns) != PROVIDER_COLUMNS:
-            raise TspAnswerRefused(f"{symbol}: columns {list(frame.columns)}")
-        if frame.empty:
-            raise TspAnswerRefused(f"{symbol}: no price at all")
-        if not (index.is_unique and index.is_monotonic_increasing):
-            raise TspAnswerRefused(f"{symbol}: the dates are not strictly rising")
-        if bool((index > end).any()):
-            raise TspAnswerRefused(f"{symbol}: a price is dated after {latest}")
-        close = frame["close"].to_numpy(dtype=float)
-        if not (np.isfinite(close).all() and (close > 0).all()):
-            raise TspAnswerRefused(f"{symbol}: a price is missing or not positive")
-        if not (
-            np.array_equal(frame["adj_close"].to_numpy(dtype=float), close)
-            and (frame["div_cash"].to_numpy(dtype=float) == 0).all()
-            and (frame["split_factor"].to_numpy(dtype=float) == 1).all()
-        ):
-            raise TspAnswerRefused(f"{symbol}: a TSP price carries an adjustment")
+        try:
+            _check_fund(symbol, frames[symbol], end, latest)
+        except (ValueError, TypeError) as exc:
+            if isinstance(exc, TspAnswerRefused):
+                raise
+            raise TspAnswerRefused(f"{symbol}: {type(exc).__name__}: {exc}") from None
     return dict(frames)
+
+
+def _check_fund(symbol: str, frame: pd.DataFrame, end: Any, latest: date) -> None:
+    index = frame.index
+    if (
+        not isinstance(index, pd.DatetimeIndex)
+        or index.tz is not None
+        or bool(index.isna().any())
+        or not bool((index == index.normalize()).all())
+    ):
+        raise TspAnswerRefused(f"{symbol}: the dates are not plain days")
+    if tuple(frame.columns) != PROVIDER_COLUMNS:
+        raise TspAnswerRefused(f"{symbol}: columns {list(frame.columns)}")
+    if frame.empty:
+        raise TspAnswerRefused(f"{symbol}: no price at all")
+    if not (index.is_unique and index.is_monotonic_increasing):
+        raise TspAnswerRefused(f"{symbol}: the dates are not strictly rising")
+    if bool((index > end).any()):
+        raise TspAnswerRefused(f"{symbol}: a price is dated after {latest}")
+    close = frame["close"].to_numpy(dtype=float)
+    if not (np.isfinite(close).all() and (close > 0).all()):
+        raise TspAnswerRefused(f"{symbol}: a price is missing or not positive")
+    if not (
+        np.array_equal(frame["adj_close"].to_numpy(dtype=float), close)
+        and (frame["div_cash"].to_numpy(dtype=float) == 0).all()
+        and (frame["split_factor"].to_numpy(dtype=float) == 1).all()
+    ):
+        raise TspAnswerRefused(f"{symbol}: a TSP price carries an adjustment")
 
 
 def _current(entry: ManifestEntry | None, latest: date) -> bool:
@@ -120,7 +133,10 @@ def _download(
             return provider.fetch_all(INCEPTION, latest), None
         except Exception as exc:  # any failure of the download is retried, then reported
             failure = f"{type(exc).__name__}: {exc}"
-            logger.warning("tsp.gov download %d of %d failed: %s", attempt + 1, TRIES, failure)
+            # Only the type: an HTTP library's error text can carry an address.
+            logger.warning(
+                "tsp.gov download %d of %d failed: %s", attempt + 1, TRIES, type(exc).__name__
+            )
         if attempt + 1 < TRIES:
             sleep(min(FIRST_WAIT * 2**attempt, LONGEST_WAIT))
     text = RedactingFilter().redact(failure)[:MAX_ERROR_CHARS]
@@ -220,10 +236,17 @@ def sync_tsp(
         except store_mod.STORE_ERRORS as exc:
             unstored[item.symbol] = f"{type(exc).__name__}: {exc}"
     settled = [item for item in planned if item.symbol not in unstored]
+    replaced: dict[str, str] = {}
 
     def change(document: Any) -> dict[str, Any]:
         manifest = Manifest.model_validate(document or {})
+        replaced.clear()
         for item in settled:
+            # An entry describes the record stored: one rewritten meanwhile keeps its entry.
+            found = store_mod.read_tagged(store, store_mod.record_key(item.symbol))
+            if found is None or found[0] != item.data:
+                replaced[item.symbol] = "the stored record changed after it was stored"
+                continue
             prior = manifest.symbols.get(item.symbol)
             manifest.symbols[item.symbol] = _entry(prior, item.symbol, item.record, now)
         return manifest.to_json()
@@ -234,14 +257,16 @@ def sync_tsp(
     store_mod.put_json(
         store, manifest_mod.SYMBOLS_KEY, manifest_mod.symbols_view(written, now.astimezone(UTC))
     )
+    unstored.update(replaced)
     store_error = None
     if unstored:
         joined = "; ".join(f"{s}: {text}" for s, text in sorted(unstored.items()))
         store_error = RedactingFilter().redact(joined)[:MAX_ERROR_CHARS]
     return TspResult(
         requested=True,
-        stored=any(not item.unchanged for item in settled),
-        current=all(_current(written.symbols.get(symbol), latest) for symbol in TSP_FUNDS),
+        stored=any(not item.unchanged and item.symbol not in unstored for item in settled),
+        current=not unstored
+        and all(_current(written.symbols.get(symbol), latest) for symbol in TSP_FUNDS),
         error=None,
         store_error=store_error,
     )
