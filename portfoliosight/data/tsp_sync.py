@@ -8,7 +8,8 @@ fund's whole record is built from the file and compared with the stored one: a s
 file no longer holds refuses the whole file. Only then are records written, each only while it
 still holds the bytes read (the nightly on KS-001 still refreshes TSP too), and the catalog
 entries of the records stored are updated by a conditional write. A failed download or a
-refused file writes nothing, so the funds stay served on their dates.
+refused file writes nothing, so the funds stay served on their dates. A record whose stored
+prices the file revises is archived first (``migration.archive_record``, source ``tsp``).
 
 It does not go through the downloader: the downloader skips a fund that reaches the generation
 date, which in the evening is still the session before, and marks TSP stale on one failed fetch.
@@ -26,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 from portfoliosight.data import manifest as manifest_mod
+from portfoliosight.data import migration
 from portfoliosight.data import store as store_mod
 from portfoliosight.data.calendar import generation_date, latest_closed_session
 from portfoliosight.data.manifest import Manifest, ManifestEntry
@@ -150,6 +152,9 @@ class _Planned:
     data: bytes
     tag: str | None  # the stored record's tag; ``None`` when nothing is stored
     unchanged: bool
+    # The stored record's bytes when the file changes a price it holds: archived first. ``None``
+    # when the new record keeps every stored price (it only adds days) or nothing is stored.
+    revised: bytes | None = None
 
 
 def _plan(store: store_mod.Store, frames: Mapping[str, pd.DataFrame]) -> list[_Planned]:
@@ -166,13 +171,19 @@ def _plan(store: store_mod.Store, frames: Mapping[str, pd.DataFrame]) -> list[_P
             continue
         old, tag = found
         try:
-            old_days = pd.DatetimeIndex(store_mod.record_from_bytes(old)["date"])
+            stored = store_mod.record_from_bytes(old)
+            old_days = pd.DatetimeIndex(stored["date"])
+            old_close = stored["close"].to_numpy(dtype=float)
         except (ValueError, KeyError, TypeError, OSError) as exc:
             raise TspAnswerRefused(f"{symbol}: the stored record cannot be read: {exc}") from exc
-        gone = old_days.difference(pd.DatetimeIndex(record["date"]))
+        new_days = pd.DatetimeIndex(record["date"])
+        gone = old_days.difference(new_days)
         if len(gone):
             lost.append(f"{symbol} lacks {len(gone)} stored date(s) from {gone[0].date()}")
-        planned.append(_Planned(symbol, record, data, tag, data == old))
+            continue
+        new_close = record["close"].to_numpy(dtype=float)[new_days.get_indexer(old_days)]
+        revised = None if np.array_equal(new_close, old_close) else old
+        planned.append(_Planned(symbol, record, data, tag, data == old, revised))
     if lost:
         raise TspAnswerRefused("the file lost history, nothing replaced: " + "; ".join(lost))
     return planned
@@ -230,6 +241,12 @@ def sync_tsp(
         if item.unchanged:
             continue
         key = store_mod.record_key(item.symbol)
+        if item.revised is not None:
+            try:
+                migration.archive_record(store, item.symbol, TSP_SOURCE, item.revised)
+            except migration.ArchiveFailed as exc:
+                unstored[item.symbol] = f"a revised price could not be archived: {exc}"
+                continue
         try:
             if not store_mod.put_if(store, key, item.data, item.tag):
                 unstored[item.symbol] = "the stored record changed after it was read"

@@ -245,3 +245,38 @@ def test_a_download_error_text_is_not_logged(tmp_path, caplog):
     with caplog.at_level(logging.DEBUG):
         sync_tsp(_store(tmp_path), EVENING, Leaky(), lambda _: None)
     assert "secret-path-123" not in caplog.text
+
+
+def test_a_revised_tsp_price_is_archived_before_its_record_is_replaced(tmp_path):
+    """tsp.gov revised TSP-C's 2026-11-12 price: the stored record goes to the archive first.
+    A file that only adds days loses no stored price, so nothing is archived for the others."""
+    store = _store(tmp_path)
+    old_c = store.get("prices/TSP-C.parquet")
+    provider = FakeTsp()
+    frame = provider.frames["TSP-C"].copy()
+    frame.loc[pd.Timestamp("2026-11-12"), ["close", "adj_close"]] = 99.0
+    provider.frames["TSP-C"] = frame
+    result = sync_tsp(store, EVENING, provider, lambda _: None)
+    assert result.stored and result.store_error is None
+    assert store.get("archive/prices/TSP-C.tsp.parquet") == old_c
+    assert [k for k in store.list("archive/")] == ["archive/prices/TSP-C.tsp.parquet"]
+    assert store_mod.get_record(store, "TSP-C")["close"].iloc[2] == 99.0
+
+
+def test_a_revised_price_whose_archive_fails_is_not_replaced(tmp_path):
+    class NoArchive(LocalStore):
+        def put(self, key, data):
+            if key.startswith("archive/"):
+                raise OSError("R2 kept answering 500")
+            super().put(key, data)
+
+    store = _store(tmp_path)
+    old_c = store.get("prices/TSP-C.parquet")
+    provider = FakeTsp()
+    frame = provider.frames["TSP-C"].copy()
+    frame.loc[pd.Timestamp("2026-11-12"), ["close", "adj_close"]] = 99.0
+    provider.frames["TSP-C"] = frame
+    result = sync_tsp(NoArchive(store.root), EVENING, provider, lambda _: None)
+    assert store.get("prices/TSP-C.parquet") == old_c
+    assert result.store_error is not None and "TSP-C" in result.store_error
+    assert manifest_mod.load_manifest(store).symbols["TSP-C"].last_date == date(2026, 11, 16)
