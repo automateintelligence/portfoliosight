@@ -330,7 +330,7 @@ here).
     Playwright's `request`; exactly one app whose `domain` is `portfoliosight.ai`; none whose
     domain starts with `www.` or ends with `workers.dev` or `portfoliosight.ai/`;
     `session_duration` `720h`; its policies' names are exactly `Smoke tests` (decision
-    `service_auth`) and `Testers` (decision `allow`); no policy `include` has a key other than
+    `non_identity`, the API's name for Service Auth) and `Testers` (decision `allow`); no policy `include` has a key other than
     `email_domain`, `email`, `service_token`. Addresses in the response are never printed
     (the assertion messages name counts only, and go through `redact`).
 - [ ] `Site.get/post` gain `{ token?: boolean }` beside `{ gate?: boolean }`.
