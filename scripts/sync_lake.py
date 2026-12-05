@@ -609,14 +609,15 @@ class _Sync:
         if lake_mod.unusable_reason(frame) is not None:
             return Outcome(symbol, "skipped", SKIP_UNUSABLE)
         record = lake_mod.eod_to_record(frame, day)
-        data = None if self.dry_run else store_mod.record_to_bytes(record)
+        # Built in the dry run too: comparing it with the stored bytes counts the moves exactly.
+        data = store_mod.record_to_bytes(record)
         stored = store_mod.read_tagged(self.store, store_mod.record_key(symbol))
         old = None
         finish = False
         if stored is not None:
             ours = before.record_sha if before is not None else None
             observed = hashlib.sha256(stored[0]).hexdigest()
-            if data is not None and stored[0] == data:
+            if stored[0] == data:
                 # Already the lake's record (a move whose report was not finished): nothing
                 # to archive; its archived report row is finished below.
                 row = self.report.get(symbol)
@@ -637,7 +638,7 @@ class _Sync:
             relies_on_yfinance=not PRIMARY_SOURCES.issuperset(action_sources(actions)),
             prices_from_yfinance=symbol in self.run.yfinance_priced,
             digest=digest,
-            record_sha=None if data is None else hashlib.sha256(data).hexdigest(),
+            record_sha=hashlib.sha256(data).hexdigest(),
         )
         self.settle(entry)
         tag = stored[1] if stored is not None else None

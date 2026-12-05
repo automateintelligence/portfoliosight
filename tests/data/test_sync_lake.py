@@ -1681,3 +1681,93 @@ def test_a_lake_entry_in_the_catalog_but_not_the_overlay_stays_lake(lake, store)
     recording = Recording(store)
     code, lines = _sync(lake, recording)
     assert code == 0 and recording.puts == [], lines
+
+
+# -- the one-time archive of the lake's own records (owner's decision 2) ---------------------------
+
+
+def _next_run_repricing(lake: Path, symbols: tuple[str, ...]) -> datetime:
+    """A next lake run (2026-10-15) in which the newest close of each of ``symbols`` moved."""
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    _write_lake(lake, vouched, generated="2026-10-15T13:52:00+00:00")
+    for symbol in symbols:
+        path = lake / "eod_history" / f"{symbol}.parquet"
+        frame = pd.read_parquet(path)
+        frame.loc[frame.index[-1], ["close", "adj_close"]] *= 1.001
+        frame.to_parquet(path, index=False)
+    return datetime(2026, 10, 15, 14, 30, tzinfo=UTC)
+
+
+def _legacy_overlay(store) -> None:
+    """The overlay as the sync wrote it before records carried a fingerprint."""
+    overlay = store_mod.get_json(store, lake_mod.LAKE_KEY)
+    for entry in overlay["symbols"].values():
+        entry.pop("record_sha", None)
+    store_mod.put_json(store, lake_mod.LAKE_KEY, overlay)
+
+
+def test_the_dry_run_counts_the_one_time_archive_of_the_lakes_records(lake, store):
+    assert _sync(lake, store)[0] == 0
+    _legacy_overlay(store)
+    now = _next_run_repricing(lake, ("AAPL", "MSFT", "BND"))
+    recording = Recording(store)
+    code, lines = _sync(lake, recording, now=now, dry_run=True)
+    assert code == 0 and recording.puts == []
+    assert "moves by old source: {'lake': 3}" in lines, lines
+    code, lines = _sync(lake, store, now=now)
+    assert code == 0, lines
+    assert sorted(k for k in store.list("archive/")) == [
+        f"archive/prices/{s}.lake.parquet" for s in ("AAPL", "BND", "MSFT")
+    ]
+    # The fingerprint is now known: the next rewrite archives nothing more.
+    later = datetime(2026, 10, 16, 14, 30, tzinfo=UTC)
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    _write_lake(lake, vouched, generated="2026-10-16T13:52:00+00:00")
+    frame = pd.read_parquet(lake / "eod_history" / "AAPL.parquet")
+    frame.loc[frame.index[-1], ["close", "adj_close"]] *= 1.001
+    frame.to_parquet(lake / "eod_history" / "AAPL.parquet", index=False)
+    assert _sync(lake, store, now=later)[0] == 0
+    assert len(store.list("archive/")) == 3
+
+
+@pytest.mark.parametrize("kind", ["unwritable", "garbled", "changed"])
+def test_the_one_time_archive_fails_closed(lake, store, kind):
+    assert _sync(lake, store)[0] == 0
+    _legacy_overlay(store)
+    stored = store.get("prices/AAPL.parquet")
+    now = _next_run_repricing(lake, ("AAPL",))
+    target = {
+        "unwritable": ArchiveUnwritable,
+        "garbled": ArchiveGarbled,
+    }.get(kind)
+
+    class Changed(LocalStore):
+        def put(self, key, data):
+            super().put(key, data)
+            if key == "archive/prices/AAPL.lake.parquet":
+                super().put("prices/AAPL.parquet", b"rewritten meanwhile")
+
+    broken = (target or Changed)(store.root)
+    code, lines = _sync(lake, broken, now=now)
+    assert code == 1, lines
+    expected = b"rewritten meanwhile" if kind == "changed" else stored
+    assert store.get("prices/AAPL.parquet") == expected
+    aapl = _manifest(store)["AAPL"]
+    assert aapl["source"] == "lake" and aapl["last_date"] == "2026-10-13"
+    assert "AAPL" in lake_mod.load_lake(store).symbols
+    if kind != "unwritable":
+        key = "archive/prices/AAPL.lake.parquet"
+        assert LocalStore(store.root).get(key) == stored  # the key is never rewritten
+
+
+def test_the_dry_run_does_not_count_a_record_whose_bytes_would_not_change(lake, store):
+    """A lake run that changes no price (only the volume) rewrites nothing that needs keeping:
+    the dry run's count is the real run's, not every legacy entry."""
+    assert _sync(lake, store)[0] == 0
+    _legacy_overlay(store)
+    now = _next_run_changing(lake, "AAPL")  # the volume only
+    code, lines = _sync(lake, Recording(store), now=now, dry_run=True)
+    assert code == 0
+    assert any(line.startswith("moves 0:") for line in lines), lines
+    assert _sync(lake, store, now=now)[0] == 0
+    assert store.list("archive/") == []
