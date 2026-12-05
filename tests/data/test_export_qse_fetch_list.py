@@ -34,7 +34,7 @@ def committed():
 def test_export_on_the_committed_lists(committed):
     tiers, current, core = committed
     out = export.fetch_list(current, tiers, core)
-    assert len(out) == 632
+    assert len(out) == len(current) == 633  # QSE's list holds every wanted symbol, and GOLD
     assert out == sorted(set(out))
     assert set(current) <= set(out)
     assert not [s for s in out if s.startswith("TSP-")]
@@ -123,7 +123,7 @@ def test_adding_a_line_to_requested_txt_reaches_the_export(tmp_path, capsys):
     ]
     assert export.main(args) == 0
     before = capsys.readouterr().out.splitlines()
-    assert len(before) == 632 and "ZZNEW" not in before
+    assert len(before) == 633 and "ZZNEW" not in before
 
     with (base / "requested.txt").open("a", encoding="utf-8") as handle:
         handle.write("ZZNEW\n")
@@ -134,11 +134,11 @@ def test_adding_a_line_to_requested_txt_reaches_the_export(tmp_path, capsys):
     assert "ZZNEW" in capsys.readouterr().out.splitlines()
 
 
-def test_the_committed_export_is_632_symbols_and_276_new(capsys):
+def test_the_committed_export_is_633_symbols_and_none_new(capsys):
     assert export.main([]) == 0
-    assert len(capsys.readouterr().out.splitlines()) == 632
+    assert len(capsys.readouterr().out.splitlines()) == 633
     assert export.main(["--new-only"]) == 0
-    assert len(capsys.readouterr().out.splitlines()) == 276
+    assert capsys.readouterr().out.splitlines() == []
 
 
 def test_help_states_the_four_steps_for_adding_a_ticker(capsys):
