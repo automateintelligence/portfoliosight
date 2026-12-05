@@ -16,10 +16,9 @@ time, day or what was synced before.
 For every symbol of tiers 1 to 3 (TSP aside) that the lake holds, the sync takes it when the
 lake vouches it (a date in ``_adjusted_through.json``), that date is not after its last
 price row (newer rows are kept price-only), and it is within 3 sessions of the lake's latest
-vouched session; except that a tier 1 or 2 fund a
-provider already keeps (source ``tiingo``, ``seed+tiingo`` or ``tsp``, not ``unavailable``)
-stays the provider's. A taken symbol gets ``prices/{SYMBOL}.parquet`` (``tr_index`` from
-``adj_close``) unless its lake files are unchanged since the last sync (digest), and an entry
+vouched session; the lake wins over a provider for every one of them. A taken symbol gets
+``prices/{SYMBOL}.parquet`` (``tr_index`` from ``adj_close``) unless its lake files are
+unchanged since the last sync (digest), and an entry
 ``source: lake`` with ``relies_on_yfinance`` and a name (``data/universes/funds.json``, else
 ``General.Name`` of its fundamentals file, else EODHD's US symbol list; else the catalog's name,
 else the ticker) and a kind (``funds.json``, the universe's, the catalog's, else ``etf``), and
@@ -29,10 +28,11 @@ sync before anything is written). A
 name-only change rewrites the entry, not the record. Entries other writers keep that have no
 name get the lake's name when it has one. The entries go to ``meta/lake.json`` (written by
 this job only), then into ``meta/manifest.json`` by a conditional read-modify-write (never over
-a write it did not read), then ``meta/symbols.json``. A symbol that was taken and no longer
-qualifies is released to ``seed``/``pending``. A symbol on the owner's withheld list
-(``data/universes/withheld.json``, checked whole first; a malformed list stops the sync before
-anything is written) is not taken: its entry is held ``unavailable`` with the reason
+a write it did not read), then ``meta/symbols.json``. Nothing is released: a symbol that was
+taken and no longer qualifies keeps its entry and record, its status by the date rule. A
+symbol on the owner's withheld list (``data/universes/withheld.json``, checked whole first;
+a malformed list stops the sync before anything is written) is not taken: its entry is held
+``unavailable`` with the reason
 ``{note}; no data since {good_through}``, and its stored record is left as it is. A symbol with
 a note in ``tiers.json`` (its data ended, as FIENX) is never taken. A stored record the lake did
 not write is archived before the lake's replaces it (``portfoliosight/data/migration.py``): copied
@@ -159,11 +159,9 @@ NO_FUNDS: Mapping[str, FundMeta] = MappingProxyType({})
 # rows after the day is flagged ``relies_on_yfinance`` (an allow-list: a new source is flagged too).
 SECONDARY_SINCE = date(2026, 3, 20)
 PRIMARY_SOURCES = frozenset({"eodhd", "schwab"})
-PROVIDER_TIERS = (1, 2)
-NOT_PROVIDER = ("seed", lake_mod.LAKE_SOURCE)
+ALERT_TIERS = (1, 2)  # the funds the late rule watches
 
 SKIP_NOT_IN_LAKE = "not in the lake"
-SKIP_PROVIDER = "kept current by the provider"
 SKIP_NOT_VOUCHED = "not vouched by the lake"
 SKIP_BEHIND = "more than 3 sessions behind the lake's latest session"
 SKIP_TAIL = "vouched date is after the last price row"
@@ -517,11 +515,6 @@ def action_sources(paths: list[Path], since: date = SECONDARY_SINCE) -> list[str
     return sorted(found)
 
 
-def provider_keeps(entry: ManifestEntry | None) -> bool:
-    """A provider has refreshed this entry and still serves or retries it."""
-    return entry is not None and entry.source not in NOT_PROVIDER and entry.status != "unavailable"
-
-
 def _is_claim(entry: ManifestEntry | None, claim: LakeEntry) -> bool:
     """The catalog entry is exactly the claim's, as another writer applying the claim overlay
     writes it (every field; the status and reason it recomputes against its own date aside)."""
@@ -589,8 +582,6 @@ class _Sync:
             return Outcome(symbol, "skipped", SKIP_NOT_IN_LAKE)
         known = self.info[symbol]
         base = self.base.symbols.get(symbol)
-        if known.tier in PROVIDER_TIERS and provider_keeps(base):
-            return Outcome(symbol, "skipped", SKIP_PROVIDER)
         day = self.run.vouched.get(symbol)
         if day is None:
             return Outcome(symbol, "skipped", SKIP_NOT_VOUCHED)
@@ -610,7 +601,7 @@ class _Sync:
                 "prices_from_yfinance": symbol in self.run.yfinance_priced,
             }
             kept = before.model_copy(update=update)
-            self._settle(kept)
+            self.settle(kept)
             return Outcome(symbol, "unchanged", entry=kept)
         frame = lake_mod.read_eod(eod)
         if frame.empty or frame["date"].iloc[-1].date() < day:
@@ -648,7 +639,7 @@ class _Sync:
             digest=digest,
             record_sha=None if data is None else hashlib.sha256(data).hexdigest(),
         )
-        self._settle(entry)
+        self.settle(entry)
         tag = stored[1] if stored is not None else None
         return Outcome(
             symbol, "written", entry=entry, record=data, stored_tag=tag, old=old, finish=finish
@@ -757,7 +748,7 @@ class _Sync:
             return StoreFailure(False, f"{type(exc).__name__}: {exc}")
         return StoreFailure(True, "the stored record changed after it was read")
 
-    def _settle(self, entry: LakeEntry) -> None:
+    def settle(self, entry: LakeEntry) -> None:
         entry.status = manifest_mod.status_for(entry, self.d_g)
         entry.reason = manifest_mod.reason_for(entry, entry.status, self.d_g)
 
@@ -779,7 +770,10 @@ def _single_run(lock: Path) -> Iterator[bool]:
 
 
 def requested_outcomes(
-    outcomes: list[Outcome], base: Manifest, requested: tuple[str, ...]
+    outcomes: list[Outcome],
+    base: Manifest,
+    requested: tuple[str, ...],
+    retained: Mapping[str, LakeEntry],
 ) -> dict[str, str]:
     """Each requested ticker's line: ``on the menu``, or ``not yet: {reason}`` with the skip
     reason or the reason of the entry this run gives it."""
@@ -794,17 +788,22 @@ def requested_outcomes(
             served = entry.status == "ok"
             lines[symbol] = "on the menu" if served else f"not yet: {entry.reason or entry.status}"
         else:
-            kept = base.symbols.get(symbol)
-            if outcome.reason == SKIP_PROVIDER and kept is not None and kept.status == "ok":
-                lines[symbol] = "on the menu"  # served from its provider's record
+            # Not taken now: still served when the lake took it earlier and it is inside the
+            # window, or another writer serves it; a withheld symbol never is.
+            kept = retained.get(symbol) or base.symbols.get(symbol)
+            if outcome.reason != SKIP_WITHHELD and kept is not None and kept.status == "ok":
+                lines[symbol] = "on the menu"
             else:
                 lines[symbol] = f"not yet: {outcome.reason}"
     return lines
 
 
-def old_source_served(outcomes: list[Outcome], base: Manifest) -> list[str]:
+def old_source_served(
+    outcomes: list[Outcome], base: Manifest, retained: Mapping[str, LakeEntry]
+) -> list[str]:
     """The served entries whose source is still an old one, once this run's entries are in."""
     catalog: dict[str, ManifestEntry] = dict(base.symbols)
+    catalog.update(retained)
     catalog.update({o.symbol: o.entry for o in outcomes if o.entry is not None})
     return sorted(
         symbol
@@ -815,7 +814,7 @@ def old_source_served(outcomes: list[Outcome], base: Manifest) -> list[str]:
 
 def _report(
     outcomes: list[Outcome],
-    released: list[str],
+    retained: Mapping[str, LakeEntry],
     named: list[str],
     emit: Emit,
     *,
@@ -841,9 +840,9 @@ def _report(
         "skipped": dict(
             sorted(Counter(o.reason for o in outcomes if o.action == "skipped").items())
         ),
-        "released": len(released),
-        "requested": requested_outcomes(outcomes, base, requested),
-        "old_source_ok": old_source_served(outcomes, base),
+        "kept": len(retained),
+        "requested": requested_outcomes(outcomes, base, requested, retained),
+        "old_source_ok": old_source_served(outcomes, base, retained),
     }
     emit(
         f"taken {len(taken)} ({counts['written']} written, {counts['unchanged']} unchanged); "
@@ -856,8 +855,12 @@ def _report(
     )
     for reason, count in counts["skipped"].items():
         emit(f"skipped {count}: {reason}")
-    if released:
-        emit(f"released {len(released)} to seed: {', '.join(released[:20])}")
+    if retained:
+        stale = sorted(s for s, e in retained.items() if e.status != "ok")
+        emit(
+            f"kept {len(retained)} taken earlier and not taken in this run "
+            f"({len(stale)} not served){': ' + ', '.join(stale[:20]) if stale else ''}"
+        )
     for symbol, line in counts["requested"].items():
         emit(f"requested {symbol}: {line}")
     old = counts["old_source_ok"]
@@ -920,7 +923,7 @@ def run_sync(
         sorted(
             symbol
             for symbol, known in universe.info().items()
-            if known.tier in PROVIDER_TIERS and known.note is None and symbol not in withheld
+            if known.tier in ALERT_TIERS and known.note is None and symbol not in withheld
         )
     )
     try:
@@ -973,7 +976,20 @@ def run_sync(
     with ThreadPoolExecutor(THREADS) as pool:
         outcomes = list(pool.map(job.take, sorted(info)))
     taken = {o.symbol: o.entry for o in outcomes if o.entry is not None}
-    released = sorted((set(previous.symbols) | strays) - set(taken))
+    # Nothing is released: a symbol the lake took earlier and does not take now keeps its entry
+    # and record, its status by the date rule; a ``lake`` entry the overlay lacked is adopted.
+    retained: dict[str, LakeEntry] = {}
+    for symbol in sorted((set(previous.symbols) | strays) - set(taken)):
+        if symbol in previous.symbols:
+            entry = previous.symbols[symbol].model_copy()
+        else:
+            stray = base.symbols[symbol]
+            entry = LakeEntry(
+                **stray.model_dump(exclude={"source"}), source=lake_mod.LAKE_SOURCE, digest=""
+            )
+        job.settle(entry)
+        retained[symbol] = entry
+    taken.update(retained)
     fills = {
         symbol: name
         for symbol, entry in base.symbols.items()
@@ -982,7 +998,7 @@ def run_sync(
         and manifest_mod.unnamed(symbol, entry.name)
         and (name := names.name(symbol)) is not None
     }
-    _report(outcomes, released, sorted(fills), emit, base=base, requested=universe.requested)
+    _report(outcomes, retained, sorted(fills), emit, base=base, requested=universe.requested)
     moves = sorted(o.symbol for o in outcomes if o.old is not None)
     emit(
         f"moves {len(moves)}: stored records the lake did not write, archived before the "
@@ -1043,6 +1059,7 @@ def run_sync(
     if writes:
         claimed = dict(claims)
         kept = {o.symbol: o.entry for o in outcomes if o.action != "written" and o.entry}
+        kept.update(retained)
         held = {s: previous.symbols[s] for s in unarchived if s in previous.symbols}
         publish_overlay({**kept, **held, **claimed}, previous.generated_at)
     # 3. Store the records. One that cannot be stored keeps its claim (its old record); one

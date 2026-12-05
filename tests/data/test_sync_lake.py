@@ -254,8 +254,8 @@ def test_sync_takes_current_vouched_symbols_and_serves_them(lake, store):
     assert entries["BND"]["income"] is True
     assert entries["BND"]["name"] == "Vanguard Total Bond Market ETF"
     assert entries["AAPL"]["kind"] == "stock" and entries["AAPL"]["tier"] == 3
-    # The provider keeps its tier 1 fund; March-stale and unvouched symbols are not taken.
-    assert entries["VTI"]["source"] == "seed+tiingo"
+    # The lake takes the tier 1 fund the provider kept; March-stale and unvouched are not taken.
+    assert entries["VTI"]["source"] == "lake"
     assert entries["OLD"]["source"] == "seed" and entries["OLD"]["status"] == "pending"
     assert {"GONE", "AHEAD", "SGOV"}.isdisjoint(entries)
     # vouched a session behind its last row: taken, the newest row price-only
@@ -271,7 +271,7 @@ def test_sync_takes_current_vouched_symbols_and_serves_them(lake, store):
 
     overlay = lake_mod.load_lake(store)
     assert overlay.generated_at == GENERATED
-    assert sorted(overlay.symbols) == ["AAPL", "BND", "MSFT", "PART"]
+    assert sorted(overlay.symbols) == ["AAPL", "BND", "MSFT", "PART", "VTI"]
 
     listed = store_mod.get_json(store, manifest_mod.SYMBOLS_KEY)["symbols"]
     by_id = {row["id"]: row for row in listed}
@@ -284,10 +284,10 @@ def test_dry_run_counts_by_status_and_reason_and_writes_nothing(lake, store):
     code, lines = _sync(lake, recording, dry_run=True)
     assert code == 0 and recording.puts == []
     text = "\n".join(lines)
-    assert "taken 4 (4 written, 0 unchanged); status {'ok': 4}" in text
-    assert "served 4 (3 stocks); relies_on_yfinance 1" in text
+    assert "taken 5 (5 written, 0 unchanged); status {'ok': 5}" in text
+    assert "served 5 (3 stocks); relies_on_yfinance 1" in text
+    assert not any("kept current by the provider" in line for line in lines)
     for line in (
-        "skipped 1: kept current by the provider",
         "skipped 1: more than 3 sessions behind the lake's latest session",
         "skipped 1: not vouched by the lake",
         "skipped 1: vouched date is after the last price row",
@@ -313,7 +313,7 @@ def test_a_new_run_rewrites_only_changed_symbols_and_a_repeat_is_a_no_op(lake, s
     code, lines = _sync(lake, recording, now=datetime(2026, 10, 15, 14, 30, tzinfo=UTC))
     assert code == 0, lines
     assert [key for key in recording.puts if key.startswith("prices/")] == ["prices/AAPL.parquet"]
-    assert "taken 4 (1 written, 3 unchanged); status {'ok': 4}" in "\n".join(lines)
+    assert "taken 5 (1 written, 4 unchanged); status {'ok': 5}" in "\n".join(lines)
     assert lake_mod.load_lake(store).generated_at == "2026-10-15T13:52:00+00:00"
 
 
@@ -362,19 +362,21 @@ def test_completion_is_compared_as_a_timestamp_not_a_string():
     assert not go
 
 
-def test_a_symbol_the_lake_stops_vouching_is_released(lake, store):
+def test_a_symbol_the_lake_stops_vouching_is_kept_not_released(lake, store):
+    """Replaces ``test_a_symbol_the_lake_stops_vouching_is_released`` (plan P2.2): nothing is
+    released to ``seed``; the symbol keeps its lake entry and record, served by its dates."""
     assert _sync(lake, store)[0] == 0
     vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
     del vouched["MSFT"]
     _write_lake(lake, vouched, generated="2026-10-15T13:52:00+00:00")
     code, lines = _sync(lake, store, now=datetime(2026, 10, 15, 14, 30, tzinfo=UTC))
-    assert code == 0 and "released 1 to seed: MSFT" in lines
+    assert code == 0 and "kept 1 taken earlier and not taken in this run (0 not served)" in lines
     msft = _manifest(store)["MSFT"]
-    assert msft["source"] == "seed" and msft["status"] == "pending"
+    assert msft["source"] == "lake" and msft["status"] == "ok"
     assert msft["adjusted_through"] == "2026-10-13"
-    assert "MSFT" not in lake_mod.load_lake(store).symbols
+    assert "MSFT" in lake_mod.load_lake(store).symbols
     listed = {row["id"] for row in store_mod.get_json(store, manifest_mod.SYMBOLS_KEY)["symbols"]}
-    assert "MSFT" not in listed and "AAPL" in listed
+    assert "MSFT" in listed and "AAPL" in listed
 
 
 def test_an_entry_another_writer_replaced_is_rewritten_with_its_record(lake, store):
@@ -506,7 +508,8 @@ def _general(name: str) -> str:
 def test_taken_symbols_carry_the_lake_name_and_unnamed_entries_get_it(lake, store):
     """AAPL is named by its fundamentals file; MSFT's file is empty and PART has none, so they
     keep their ticker; BND's file has no ``General.Name``, so it keeps the catalog's name. OLD
-    (not taken, no name) gets the lake's name; VTI (the provider's) keeps its own."""
+    (not taken, no name) gets the lake's name; VTI, which the lake now takes from the provider,
+    gets the lake's name (``funds.json`` names it in production)."""
     _fundamentals(
         lake,
         {
@@ -526,12 +529,13 @@ def test_taken_symbols_carry_the_lake_name_and_unnamed_entries_get_it(lake, stor
     assert entries["MSFT"]["name"] == "MSFT" and entries["PART"]["name"] == "PART"
     assert entries["BND"]["name"] == "Vanguard Total Bond Market ETF"
     assert entries["OLD"]["name"] == "Old Industries Inc" and entries["OLD"]["source"] == "seed"
-    assert entries["VTI"]["name"] == "Vanguard Total Stock Market ETF"
+    assert entries["VTI"]["name"] == "Vanguard Total Stock Market Index Fund ETF Shares"
     assert lake_mod.load_lake(store).symbols["AAPL"].name == "Apple Inc."
     listed = {
         r["id"]: r["name"] for r in store_mod.get_json(store, manifest_mod.SYMBOLS_KEY)["symbols"]
     }
-    assert listed["AAPL"] == "Apple Inc." and listed["VTI"] == "Vanguard Total Stock Market ETF"
+    assert listed["AAPL"] == "Apple Inc."
+    assert listed["VTI"] == "Vanguard Total Stock Market Index Fund ETF Shares"
     assert (
         "names: 2 taken entries have only their ticker; "
         "1 entries other writers keep get the lake's name"
@@ -549,7 +553,7 @@ def test_a_name_only_change_rewrites_the_entry_not_the_record(lake, store):
     code, lines = _sync(lake, recording, now=datetime(2026, 10, 15, 14, 30, tzinfo=UTC))
     assert code == 0, lines
     assert [key for key in recording.puts if key.startswith("prices/")] == []
-    assert "taken 4 (0 written, 4 unchanged); status {'ok': 4}" in "\n".join(lines)
+    assert "taken 5 (0 written, 5 unchanged); status {'ok': 5}" in "\n".join(lines)
     assert _manifest(store)["MSFT"]["name"] == "Microsoft Corporation"
     assert lake_mod.load_lake(store).symbols["MSFT"].name == "Microsoft Corporation"
     listed = {
@@ -581,7 +585,7 @@ def test_a_withheld_symbol_is_not_taken_served_or_rewritten(lake, store):
     assert (aapl["source"], aapl["status"], aapl["reason"]) == ("lake", "unavailable", HELD_REASON)
     assert "AAPL" not in _listed(store) and "MSFT" in _listed(store)
     text = "\n".join(lines)
-    assert "taken 3 (0 written, 3 unchanged); status {'ok': 3}" in text
+    assert "taken 4 (0 written, 4 unchanged); status {'ok': 4}" in text
     assert f"skipped 1: {sync_lake.SKIP_WITHHELD}" in lines
     # A nightly deployed before the withheld list drops the mark it does not know and
     # recomputes the status from the entry's dates: still not served.
@@ -620,7 +624,7 @@ def test_the_dry_run_counts_a_withheld_symbol_as_skipped(lake, store):
     recording = Recording(store)
     code, lines = _sync(lake, recording, withheld={"AAPL": HELD}, dry_run=True)
     assert code == 0 and recording.puts == []
-    assert "taken 3 (3 written, 0 unchanged); status {'ok': 3}" in "\n".join(lines)
+    assert "taken 4 (4 written, 0 unchanged); status {'ok': 4}" in "\n".join(lines)
     assert f"skipped 1: {sync_lake.SKIP_WITHHELD}" in lines
 
 
@@ -1022,7 +1026,7 @@ def test_the_report_lists_every_requested_ticker_with_its_outcome(lake, store):
         "requested AAPL: on the menu",
         "requested PART: not yet: not vouched by the lake",
         "requested ZZZQ: not yet: not in the lake",
-        "served with an old source: 1: VTI",
+        "served with an old source: 0",
     ]
     for dry_run in (True, False):
         recording = Recording(store)
@@ -1556,3 +1560,124 @@ def test_a_move_whose_report_could_not_be_finished_is_finished_by_the_next_poll(
     assert (row["state"], row["archive_key"]) == ("moved", "archive/prices/BND.seed.parquet")
     assert store.list("archive/") == ["archive/prices/BND.seed.parquet"]  # archived once
     assert _manifest(store)["BND"]["source"] == "lake"
+
+
+# -- the lake wins; nothing is released to seed (P2.2) ---------------------------------------------
+
+
+def test_the_lake_takes_a_tier_2_fund_a_provider_kept(lake, store):
+    entries = _manifest(store)
+    entries["BND"] = {
+        **entries["BND"],
+        "source": "tiingo",
+        "last_date": "2026-10-13",
+        "adjusted_through": "2026-10-13",
+        "status": "ok",
+        "reason": None,
+    }
+    store_mod.put_json(store, manifest_mod.MANIFEST_KEY, {"symbols": entries})
+    code, lines = _sync(lake, store)
+    assert code == 0, lines
+    bnd = _manifest(store)["BND"]
+    assert (bnd["source"], bnd["status"]) == ("lake", "ok")
+    assert _manifest(store)["VTI"]["source"] == "lake"  # tier 1, kept by the provider before
+    assert not any("kept current by the provider" in line for line in lines)
+
+
+def test_a_tiingo_fund_the_lake_vouches_is_moved_whole(lake, store):
+    entries = _manifest(store)
+    entries["BND"] = {**entries["BND"], "source": "tiingo", "status": "ok", "reason": None}
+    store_mod.put_json(store, manifest_mod.MANIFEST_KEY, {"symbols": entries})
+    store.put("prices/BND.parquet", _old_bytes())
+    code, lines = _sync(lake, store)
+    assert code == 0, lines
+    assert store.get("prices/BND.parquet") == _lake_record_bytes(lake, "BND", LATEST)
+    assert store.get("archive/prices/BND.tiingo.parquet") == _old_bytes()
+    bnd = _manifest(store)["BND"]
+    assert (bnd["source"], bnd["name"]) == ("lake", "Vanguard Total Bond Market ETF")
+    row = _rows(store)["BND"]
+    assert (row["state"], row["old_source"]) == ("moved", "tiingo")
+
+
+def _seeds(store) -> set[str]:
+    return {s for s, e in _manifest(store).items() if e["source"] == "seed"}
+
+
+def test_a_taken_symbol_that_falls_behind_stays_lake_and_stale_and_comes_back(lake, store):
+    assert _sync(lake, store)[0] == 0
+    seeds = [_seeds(store)]
+    stored = store.get("prices/MSFT.parquet")
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    # Tuesday 2026-10-20: the lake no longer vouches MSFT, now past the served rule.
+    unvouched = {s: d for s, d in vouched.items() if s != "MSFT"}
+    _write_lake(lake, unvouched, generated="2026-10-20T13:50:00+00:00")
+    code, lines = _sync(lake, store, now=datetime(2026, 10, 20, 14, 30, tzinfo=UTC))
+    assert code == 0, lines
+    seeds.append(_seeds(store))
+    msft = _manifest(store)["MSFT"]
+    assert (msft["source"], msft["status"]) == ("lake", "stale")
+    assert msft["reason"] == "no data since 2026-10-13"
+    assert store.get("prices/MSFT.parquet") == stored
+    assert "MSFT" in lake_mod.load_lake(store).symbols
+    assert "MSFT" not in _listed(store)
+    # A later run of the same morning vouches it again, through 2026-10-19.
+    sessions = xcals.get_calendar("XNYS").sessions_in_range("2026-01-02", "2026-10-19")
+    days = [str(d)[:10] for d in sessions]
+    rng = np.random.default_rng(7)
+    close = 100.0 * np.cumprod(1.0 + rng.normal(0.0004, 0.01, len(days)))
+    pd.DataFrame(
+        {
+            "date": pd.to_datetime(days),
+            "open": close,
+            "high": close,
+            "low": close,
+            "close": close,
+            "adj_close": close,
+            "volume": np.full(len(days), 1000, dtype="int64"),
+        }
+    ).to_parquet(lake / "eod_history" / "MSFT.parquet", index=False)
+    _write_lake(lake, {**unvouched, "MSFT": "2026-10-19"}, generated="2026-10-20T14:40:00+00:00")
+    code, lines = _sync(lake, store, now=datetime(2026, 10, 20, 14, 50, tzinfo=UTC))
+    assert code == 0, lines
+    seeds.append(_seeds(store))
+    msft = _manifest(store)["MSFT"]
+    assert (msft["source"], msft["status"], msft["last_date"]) == ("lake", "ok", "2026-10-19")
+    assert "MSFT" in _listed(store)
+    # No run writes seed: the seeds after each run are among those before it.
+    for before, after in zip(seeds, seeds[1:], strict=False):
+        assert after <= before
+
+
+def test_no_run_writes_seed(lake, store):
+    """Across taking, falling behind, being withheld and released from the list, and coming
+    back, no sync turns any entry into a seed."""
+    runs = [
+        (NOW, None, {}),
+        (datetime(2026, 10, 21, 14, 30, tzinfo=UTC), {"MSFT", "AAPL"}, {}),
+        (datetime(2026, 10, 21, 14, 40, tzinfo=UTC), {"MSFT", "AAPL"}, {"PART": HELD}),
+        (NOW, None, {}),
+    ]
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    seeds = _seeds(store)
+    for n, (now, dropped, held) in enumerate(runs):
+        kept = {s: d for s, d in vouched.items() if not dropped or s not in dropped}
+        stamp = now.replace(hour=13, minute=50 + n)
+        _write_lake(lake, kept, generated=stamp.isoformat())
+        _sync(lake, store, now=now, withheld=held, force=True)
+        after = _seeds(store)
+        assert after <= seeds, (n, after - seeds)
+        seeds = after
+
+
+def test_a_lake_entry_in_the_catalog_but_not_the_overlay_stays_lake(lake, store):
+    """An entry another writer left marked ``lake`` with no overlay entry is kept, not released,
+    and the overlay adopts it so the next poll has nothing to redo."""
+    entries = _manifest(store)
+    entries["OLD"] = {**entries["OLD"], "source": "lake", "status": "stale"}
+    store_mod.put_json(store, manifest_mod.MANIFEST_KEY, {"symbols": entries})
+    assert _sync(lake, store)[0] == 0
+    assert _manifest(store)["OLD"]["source"] == "lake"
+    assert "OLD" in lake_mod.load_lake(store).symbols
+    recording = Recording(store)
+    code, lines = _sync(lake, recording)
+    assert code == 0 and recording.puts == [], lines

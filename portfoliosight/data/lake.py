@@ -32,7 +32,6 @@ DEFAULT_LAKE = "~/tft-quantile-forecaster/data/tft/raw/eodhd/datalake_us_core"
 FUNDAMENTALS_DIR = "fundamentals_full"
 LISTING_FILE = "symbols/US_active.csv"
 
-RELEASED_SOURCE = "seed"
 EOD_COLUMNS = ["date", "close", "adj_close"]
 
 
@@ -174,13 +173,12 @@ def catalog_entry(entry: LakeEntry) -> ManifestEntry:
 
 
 def apply_lake(manifest: Manifest, overlay: LakeOverlay, d_g: date) -> list[str]:
-    """Make ``manifest`` carry ``overlay``; returns the symbols released from the lake.
+    """Make ``manifest`` carry ``overlay``; returns the ``lake`` entries the overlay lacks.
 
     Every overlay entry replaces the manifest's, with its status and reason against ``d_g``; a
-    withheld entry is ``unavailable`` with its withheld reason, whatever its dates. An entry
-    still marked ``lake`` that the overlay no longer holds is released: it becomes a seed
-    (``pending``) whose record is verified through its ``adjusted_through``, so a provider's tail
-    refresh can take it over from there.
+    withheld entry is ``unavailable`` with its withheld reason, whatever its dates. Nothing is
+    released (spec 2026-11-16 section 6): an entry marked ``lake`` that the overlay does not
+    hold is left as it is, the lake's, its status by its dates when a writer restatuses it.
     """
     for symbol, lake_entry in overlay.symbols.items():
         entry = catalog_entry(lake_entry)
@@ -191,15 +189,8 @@ def apply_lake(manifest: Manifest, overlay: LakeOverlay, d_g: date) -> list[str]
             entry.status = manifest_mod.status_for(entry, d_g)
             entry.reason = manifest_mod.reason_for(entry, entry.status, d_g)
         manifest.symbols[symbol] = entry
-    released: list[str] = []
-    for symbol, entry in manifest.symbols.items():
-        if entry.source == LAKE_SOURCE and symbol not in overlay.symbols:
-            entry.source = RELEASED_SOURCE
-            entry.status = manifest_mod.status_for(entry, d_g)
-            entry.reason = (
-                manifest_mod.REASON_UNVERIFIED.format(date=entry.adjusted_through.isoformat())
-                if entry.adjusted_through is not None
-                else manifest_mod.REASON_NO_DATA
-            )
-            released.append(symbol)
-    return sorted(released)
+    return sorted(
+        symbol
+        for symbol, entry in manifest.symbols.items()
+        if entry.source == LAKE_SOURCE and symbol not in overlay.symbols
+    )
