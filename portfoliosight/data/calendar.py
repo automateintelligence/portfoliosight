@@ -45,6 +45,24 @@ def generation_date(run_at: datetime) -> date:
     raise RuntimeError(f"no {EXCHANGE} session in the {_LOOKBACK.days} days before {run_day}")
 
 
+def latest_closed_session(now: datetime) -> date:
+    """The last XNYS session whose close is at or before ``now``.
+
+    In the evening sync window that is the day's own session, while ``generation_date`` of the
+    same instant is still the session before it.
+    """
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    moment = pd.Timestamp(now).tz_convert("UTC")
+    day = now.astimezone(UTC).date()
+    calendar = _calendar()
+    sessions = calendar.sessions_in_range((day - _LOOKBACK).isoformat(), day.isoformat())
+    for session in reversed([_iso(stamp) for stamp in sessions]):
+        if calendar.session_close(session) <= moment:
+            return date.fromisoformat(session)
+    raise RuntimeError(f"no {EXCHANGE} session closed in the {_LOOKBACK.days} days before {day}")
+
+
 def refresh_deadline(run_at: datetime, minutes_before: int) -> datetime:
     """The first instant after ``run_at`` that is ``minutes_before`` a scheduled start (UTC).
 

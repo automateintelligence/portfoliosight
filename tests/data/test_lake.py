@@ -55,7 +55,7 @@ def test_a_lake_entry_without_dates_is_unavailable():
     assert manifest_mod.status_for(entry, D) == "unavailable"
 
 
-def test_apply_lake_replaces_restatuses_and_releases():
+def test_apply_lake_replaces_restatuses_and_keeps_what_it_does_not_hold():
     manifest = manifest_mod.Manifest(
         symbols={
             "AAPL": manifest_mod.ManifestEntry(
@@ -85,9 +85,10 @@ def test_apply_lake_replaces_restatuses_and_releases():
     assert "digest" not in manifest.to_json()["symbols"]["AAPL"]
     # The overlay's own status is recomputed against D_G.
     assert manifest.symbols["XOM"].status == "stale"
+    # Not released (plan P2.2): MSFT stays the lake's, as it was.
     msft = manifest.symbols["MSFT"]
-    assert (msft.source, msft.status) == ("seed", "pending")
-    assert msft.reason == f"corporate actions not yet verified after {D.isoformat()}"
+    assert (msft.source, msft.status) == ("lake", "ok")
+    assert msft.reason is None
     assert msft.relies_on_yfinance is True  # its record still holds the lake's history
 
 
@@ -513,13 +514,13 @@ def test_restatus_keeps_a_withheld_entry_unavailable_with_its_reason():
     assert (ctva.status, ctva.reason) == ("unavailable", HELD_REASON)
 
 
-def test_a_withheld_symbol_the_overlay_drops_is_released_unserved():
-    """Off the list while the lake no longer vouches it: released to the provider, not served."""
+def test_a_withheld_symbol_the_overlay_drops_is_kept_unserved():
+    """Off the list while the lake no longer vouches it: kept the lake's, not served."""
     manifest = manifest_mod.Manifest(symbols={"CTVA": _served_ctva()})
     lake_mod.apply_lake(manifest, lake_mod.LakeOverlay(symbols={"CTVA": _held_entry()}), D)
     assert lake_mod.apply_lake(manifest, lake_mod.LakeOverlay(), D) == ["CTVA"]
     ctva = manifest.symbols["CTVA"]
-    assert (ctva.source, ctva.status) == ("seed", "pending")
+    assert (ctva.source, ctva.status) == ("lake", "unavailable")
     view = manifest_mod.symbols_view(manifest, datetime.combine(D, time(15), tzinfo=UTC))
     assert view["symbols"] == []
 
@@ -600,3 +601,22 @@ def test_a_full_fetch_does_not_store_over_a_record_the_sync_held_during_the_fetc
     assert store.get(store_mod.record_key("CTVA")) == held_record
     ctva = store_mod.get_json(store, manifest_mod.MANIFEST_KEY)["symbols"]["CTVA"]
     assert (ctva["source"], ctva["status"], ctva["reason"]) == ("lake", "unavailable", HELD_REASON)
+
+
+def test_apply_lake_keeps_a_lake_entry_the_overlay_no_longer_holds():
+    """Nothing is released to ``seed``: the entry stays the lake's, its status by its dates."""
+    msft = manifest_mod.ManifestEntry(
+        name="MSFT",
+        kind="stock",
+        tier=3,
+        source="lake",
+        last_date=session_back(D, 4),
+        adjusted_through=session_back(D, 4),
+        status="ok",
+        relies_on_yfinance=True,
+    )
+    manifest = manifest_mod.Manifest(symbols={"MSFT": msft})
+    lake_mod.apply_lake(manifest, lake_mod.LakeOverlay(symbols={}), D)
+    kept = manifest.symbols["MSFT"]
+    assert (kept.source, kept.last_date) == ("lake", session_back(D, 4))
+    assert kept.relies_on_yfinance is True

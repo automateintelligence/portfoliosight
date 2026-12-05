@@ -198,3 +198,18 @@ def test_sync_cron_installer_adds_one_line_and_keeps_every_other(box):
     assert box.run(INSTALLER).returncode == 0
     assert box.crontab.read_text() == "\n".join([*SEEDED, SYNC_LINE, CRON_LINE]) + "\n"
     assert (box.home / ".local" / "state" / "portfoliosight").is_dir()
+
+
+def test_sync_cron_hours_come_from_the_setting_and_stay_one_line(box):
+    box.crontab.write_text("\n".join(SEEDED) + "\n")
+    both = SYNC_LINE.replace("*/10 7-9 ", "*/10 7-9,18-21 ")
+    assert box.run(SYNC_INSTALLER, PS_SYNC_CRON_HOURS="7-9,18-21").returncode == 0
+    assert box.crontab.read_text() == "\n".join([*SEEDED, both]) + "\n"
+    assert box.run(SYNC_INSTALLER, PS_SYNC_CRON_HOURS="5-6").returncode == 0
+    early = SYNC_LINE.replace("*/10 7-9 ", "*/10 5-6 ")
+    assert box.crontab.read_text() == "\n".join([*SEEDED, early]) + "\n"
+    # A value that is not a cron hour list is refused and the crontab is left as it was.
+    for bad in ("7-9 * * * rm -rf /;", "7-9\n0 0", "", "24", "9-7"):
+        proc = box.run(SYNC_INSTALLER, PS_SYNC_CRON_HOURS=bad)
+        assert proc.returncode != 0 and "PS_SYNC_CRON_HOURS" in proc.stderr, bad
+        assert box.crontab.read_text() == "\n".join([*SEEDED, early]) + "\n"
