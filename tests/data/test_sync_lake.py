@@ -779,3 +779,212 @@ def test_a_symbol_with_a_note_is_never_taken(lake, store):
     assert store.get("prices/MSFT.parquet") == b"the old record"
     assert "MSFT" not in lake_mod.load_lake(store).symbols
     assert "skipped 1: data ended" in lines
+
+
+# -- archive before replace (P2.3) ---------------------------------------------------------------
+
+OLD_DAYS = ["2025-06-02", "2026-01-02", "2026-01-05", "2026-01-06", "2026-10-12", "2026-10-13"]
+
+
+def _old_bytes(days: list[str] = OLD_DAYS, scale: float = 1.0) -> bytes:
+    """A small Tiingo-era record (six rows) in the canonical format."""
+    tr = np.linspace(1.0, 1.5, len(days)) * scale
+    return store_mod.record_to_bytes(
+        pd.DataFrame(
+            {
+                "date": pd.to_datetime(days),
+                "close": tr * 50.0,
+                "tr_index": tr,
+                "div_cash": 0.0,
+                "split_factor": 1.0,
+            }
+        )
+    )
+
+
+def _lake_record_bytes(lake: Path, symbol: str, through: date) -> bytes:
+    frame = lake_mod.read_eod(lake / "eod_history" / f"{symbol}.parquet")
+    return store_mod.record_to_bytes(lake_mod.eod_to_record(frame, through))
+
+
+def _rows(store) -> dict[str, dict]:
+    return store_mod.get_json(store, "meta/migration.json")["rows"]
+
+
+def test_a_stored_record_the_lake_vouches_is_archived_then_moved_whole(lake, store):
+    """AAPL (``seed+tiingo``), BND (``seed``) and PART (price-only newest row) have stored
+    records the lake did not write: each is archived byte for byte, then replaced whole."""
+    old = {"AAPL": _old_bytes(), "BND": _old_bytes(scale=2.0), "PART": _old_bytes(scale=3.0)}
+    for symbol, data in old.items():
+        store.put(f"prices/{symbol}.parquet", data)
+    store_mod.put_json(
+        store,
+        manifest_mod.MANIFEST_KEY,
+        {"symbols": {**_manifest(store), "PART": {**_seed_entry("PART", 3, "stock")}}},
+    )
+    code, lines = _sync(lake, store)
+    assert code == 0, lines
+    entries, rows = _manifest(store), _rows(store)
+    for symbol, source in (("AAPL", "seed+tiingo"), ("BND", "seed"), ("PART", "seed")):
+        through = date(2026, 10, 12) if symbol == "PART" else LATEST
+        assert store.get(f"prices/{symbol}.parquet") == _lake_record_bytes(lake, symbol, through)
+        assert entries[symbol]["source"] == "lake" and entries[symbol]["status"] == "ok"
+        key = f"archive/prices/{symbol}.{source}.parquet"
+        assert store.get(key) == old[symbol]
+        row = rows[symbol]
+        assert (row["state"], row["old_source"], row["archive_key"]) == ("moved", source, key)
+        assert row["moved_at"] == NOW.isoformat()
+    part = store_mod.get_record(store, "PART")
+    assert np.isnan(part["tr_index"].iloc[-1]) and part["date"].iloc[-1] == pd.Timestamp(LATEST)
+    assert entries["BND"]["name"] == "Vanguard Total Bond Market ETF"
+    assert "MSFT" not in rows  # no stored record: written, nothing to archive
+    moves = [line for line in lines if line.startswith("moves ")]
+    assert moves == [
+        "moves 3: stored records the lake did not write, archived before the lake's replace "
+        "them: AAPL, BND, PART"
+    ]
+
+
+def test_the_report_shows_a_first_date_that_moved(lake, store):
+    store.put("prices/BND.parquet", _old_bytes())
+    assert _sync(lake, store)[0] == 0
+    row = _rows(store)["BND"]
+    assert (row["old_first_date"], row["new_first_date"]) == ("2025-06-02", "2026-01-02")
+    assert (row["overlap_start"], row["overlap_end"]) == ("2026-01-02", "2026-10-13")
+    assert row["growth_old"] == pytest.approx(1.5 / 1.1)
+    lake_tr = store_mod.get_record(store, "BND").set_index("date")["tr_index"]
+    assert row["growth_new"] == pytest.approx(lake_tr.iloc[-1] / lake_tr.iloc[0])
+    assert row["largest_year_difference"]["year"] == 2026
+
+
+class ArchiveUnwritable(LocalStore):
+    def put(self, key, data):
+        if key.startswith("archive/"):
+            raise OSError("R2 kept answering 500")
+        super().put(key, data)
+
+
+class ArchiveGarbled(LocalStore):
+    def get(self, key):
+        data = super().get(key)
+        return data + b"!" if key.startswith("archive/") else data
+
+
+@pytest.mark.parametrize("kind", [ArchiveUnwritable, ArchiveGarbled])
+def test_an_archive_that_fails_leaves_record_and_label(lake, store, kind):
+    """``test_an_archive_that_cannot_be_written_leaves_record_and_label`` and
+    ``test_an_archive_that_reads_back_different_leaves_record_and_label`` of the plan."""
+    store.put("prices/BND.parquet", _old_bytes())
+    before = _manifest(store)["BND"]
+    broken = kind(store.root)
+    code, lines = _sync(lake, broken)
+    assert code == 1
+    alerts = [line for line in lines if line.startswith("ALERT sync_lake: 1 old record(s)")]
+    assert len(alerts) == 1 and "BND" in alerts[0]
+    assert store.get("prices/BND.parquet") == _old_bytes()
+    after = _manifest(store)["BND"]
+    assert {k: after[k] for k in before} == before
+    assert "BND" not in lake_mod.load_lake(store).symbols
+    assert _manifest(store)["AAPL"]["source"] == "lake"  # the other funds still sync
+    assert lake_mod.load_lake(store).generated_at is None  # not recorded as synced
+
+
+class RewritesAfterArchive(LocalStore):
+    """The Tiingo walk rewrites BND's record right after the sync archived it."""
+
+    rewrites = 1
+
+    def put(self, key, data):
+        super().put(key, data)
+        if key.startswith("archive/prices/BND.") and self.rewrites:
+            self.rewrites -= 1
+            super().put("prices/BND.parquet", _old_bytes(scale=4.0))
+
+
+def test_a_record_that_changes_during_the_move_is_not_replaced(lake, store):
+    store.put("prices/BND.parquet", _old_bytes())
+    racing = RewritesAfterArchive(store.root)
+    code, lines = _sync(lake, racing)
+    assert code == 1
+    assert any(line.startswith("ALERT sync_lake: 1 record(s) changed during") for line in lines)
+    assert store.get("prices/BND.parquet") == _old_bytes(scale=4.0)
+    assert _manifest(store)["BND"]["source"] == "seed"
+    assert "BND" not in lake_mod.load_lake(store).symbols
+    assert _rows(store)["BND"]["state"] == "archived"
+
+    code, lines = _sync(lake, racing)
+    assert code == 0, lines
+    digest = hashlib.sha256(_old_bytes(scale=4.0)).hexdigest()[:12]
+    assert store.get("archive/prices/BND.seed.parquet") == _old_bytes()
+    assert store.get(f"archive/prices/BND.seed.{digest}.parquet") == _old_bytes(scale=4.0)
+    assert store.get("prices/BND.parquet") == _lake_record_bytes(lake, "BND", LATEST)
+    assert _manifest(store)["BND"]["source"] == "lake"
+    row = _rows(store)["BND"]
+    assert (row["state"], row["archive_key"]) == (
+        "moved",
+        f"archive/prices/BND.seed.{digest}.parquet",
+    )
+
+
+def test_an_archive_key_is_never_overwritten(lake, store):
+    store.put("archive/prices/BND.seed.parquet", b"an earlier archive")
+    store.put("prices/BND.parquet", _old_bytes())
+    assert _sync(lake, store)[0] == 0
+    assert store.get("archive/prices/BND.seed.parquet") == b"an earlier archive"
+    assert store.get(_rows(store)["BND"]["archive_key"]) == _old_bytes()
+
+
+def test_a_fund_the_lake_does_not_vouch_keeps_bytes_and_label(lake, store):
+    """OLD (vouched in March, behind) and MSFT with a note (as FIENX) are not touched."""
+    noted = Tiers(**{**TIERS.__dict__, "notes": {"MSFT": "converted to an ETF"}})
+    for symbol in ("OLD", "MSFT"):
+        store.put(f"prices/{symbol}.parquet", _old_bytes())
+    before = _manifest(store)
+    path = lake.parent / "withheld.json"
+    path.write_text("{}")
+    lines: list[str] = []
+    code = sync_lake.sync(
+        lake=lake, store=store, now=NOW, tiers=noted, withheld_file=path, emit=lines.append
+    )
+    assert code == 0, lines
+    after = _manifest(store)
+    for symbol in ("OLD", "MSFT"):
+        assert store.get(f"prices/{symbol}.parquet") == _old_bytes()
+        assert {k: after[symbol][k] for k in before[symbol]} == before[symbol]
+        assert not any(key.startswith(f"archive/prices/{symbol}.") for key in store.list())
+    assert not store.exists("meta/migration.json")  # no report row
+
+
+def test_after_any_run_the_store_holds_every_key_it_held_before(lake, store):
+    store.put("prices/BND.parquet", _old_bytes())
+    store.put("prices/AAPL.parquet", _old_bytes(scale=2.0))
+    racing = RewritesAfterArchive(store.root)
+    runs = [
+        (racing, NOW),
+        (racing, NOW),
+        (ArchiveUnwritable(store.root), datetime(2026, 10, 15, 14, 30, tzinfo=UTC)),
+        (store, datetime(2026, 10, 15, 14, 30, tzinfo=UTC)),
+    ]
+    for target, now in runs:
+        held = set(store.list())
+        _sync(lake, target, now=now)
+        assert held <= set(store.list())
+
+
+def test_the_dry_run_counts_the_moves_and_writes_nothing(lake, store):
+    store.put("prices/BND.parquet", _old_bytes())
+    recording = Recording(store)
+    code, lines = _sync(lake, recording, dry_run=True)
+    assert code == 0 and recording.puts == []
+    assert (
+        "moves 1: stored records the lake did not write, archived before the lake's replace "
+        "them: BND"
+    ) in lines
+
+
+def test_a_migration_report_that_is_not_allowed_stops_the_sync_before_any_write(lake, store):
+    store_mod.put_json(store, "meta/migration.json", {"rows": {"BND": {"state": "half"}}})
+    recording = Recording(store)
+    code, lines = _sync(lake, recording)
+    assert code == 1 and recording.puts == []
+    assert any(line.startswith("ALERT sync_lake: meta/migration.json is refused") for line in lines)

@@ -29,7 +29,10 @@ qualifies is released to ``seed``/``pending``. A symbol on the owner's withheld 
 (``data/universes/withheld.json``, checked whole first; a malformed list stops the sync before
 anything is written) is not taken: its entry is held ``unavailable`` with the reason
 ``{note}; no data since {good_through}``, and its stored record is left as it is. A symbol with
-a note in ``tiers.json`` (its data ended, as FIENX) is never taken. The R2 keys
+a note in ``tiers.json`` (its data ended, as FIENX) is never taken. A stored record the lake did
+not write is archived before the lake's replaces it (``portfoliosight/data/migration.py``): copied
+to ``archive/prices/{SYMBOL}.{old source}.parquet`` and read back, reported in
+``meta/migration.json``, then replaced only while it still holds the archived bytes. The R2 keys
 come from ``~/.secrets/portfoliosight.env`` and are never printed.
 """
 
@@ -58,6 +61,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from portfoliosight.data import lake as lake_mod  # noqa: E402
 from portfoliosight.data import manifest as manifest_mod  # noqa: E402
+from portfoliosight.data import migration  # noqa: E402
 from portfoliosight.data import store as store_mod  # noqa: E402
 from portfoliosight.data.calendar import (  # noqa: E402
     SCHEDULE_ZONE,
@@ -110,10 +114,19 @@ SKIP_TAIL = "vouched date is after the last price row"
 SKIP_UNUSABLE = "unusable prices"
 SKIP_WITHHELD = "withheld by the owner until its prices are repaired"
 SKIP_NOTED = "data ended"
+# The old source of a stored record that has no catalog entry.
+UNCATALOGUED = "uncatalogued"
 
 logger = logging.getLogger("sync_lake")
 install_redaction([logger.name])
 Emit = Callable[[str], None]
+
+
+@dataclass(frozen=True)
+class ArchiveRefused:
+    """Why the old record of a move could not be archived."""
+
+    text: str
 
 
 class LakeUnreadable(Exception):
@@ -127,12 +140,36 @@ class LakeRun:
 
 
 @dataclass(frozen=True)
+class OldRecord:
+    """A stored record the lake did not write, read before the lake's replaces it."""
+
+    data: bytes
+    tag: str  # the store's tag of ``data``: the replace is conditional on it
+    source: str  # the old source, which names its archive key
+    comparison: dict[str, Any]  # ``compare_records``, or ``{"comparison_error": text}``
+
+
+@dataclass(frozen=True)
 class Outcome:
     symbol: str
     action: str  # written | unchanged | skipped
     reason: str | None = None
     entry: LakeEntry | None = None
     record: bytes | None = None  # the canonical record to store (written outcomes only)
+    # Written outcomes: the stored record is the lake's own (the previous overlay holds the
+    # symbol with a digest), so it is replaced as it is; otherwise ``old`` is the stored record
+    # to archive first, or ``None`` when there is no stored record.
+    owned: bool = False
+    old: OldRecord | None = None
+
+
+@dataclass(frozen=True)
+class StoreFailure:
+    """Why a record was not stored: ``changed`` when the record changed after it was read
+    (the conditional replace was refused), else a store error."""
+
+    changed: bool
+    text: str
 
 
 def read_lake_run(lake: Path) -> LakeRun:
@@ -239,6 +276,7 @@ class _Sync:
     names: lake_mod.LakeNames
     withheld: Mapping[str, Withheld]
     funds: Mapping[str, FundMeta]
+    report: Mapping[str, Mapping[str, Any]]
 
     def __post_init__(self) -> None:
         self.d_g = generation_date(self.now)
@@ -298,6 +336,8 @@ class _Sync:
         if lake_mod.unusable_reason(frame) is not None:
             return Outcome(symbol, "skipped", SKIP_UNUSABLE)
         record = lake_mod.eod_to_record(frame, day)
+        owned = before is not None and before.digest != ""
+        old = None if owned else self.old_record(symbol, record)
         entry = LakeEntry(
             name=name,
             kind=self.kind_for(symbol, base),
@@ -314,7 +354,40 @@ class _Sync:
         )
         self._settle(entry)
         data = None if self.dry_run else store_mod.record_to_bytes(record)
-        return Outcome(symbol, "written", entry=entry, record=data)
+        return Outcome(symbol, "written", entry=entry, record=data, owned=owned, old=old)
+
+    def old_record(self, symbol: str, record: pd.DataFrame) -> OldRecord | None:
+        """The stored record of ``symbol`` with its tag, old source and comparison with the
+        lake's ``record``; ``None`` when nothing is stored. An old record that cannot be read
+        as one is still archived; its row carries why it could not be compared."""
+        found = store_mod.read_tagged(self.store, store_mod.record_key(symbol))
+        if found is None:
+            return None
+        data, tag = found
+        try:
+            comparison = migration.compare_records(store_mod.record_from_bytes(data), record)
+        except (ValueError, TypeError, KeyError, OSError) as exc:
+            comparison = {"comparison_error": f"{type(exc).__name__}: {exc}"[:300]}
+        return OldRecord(data, tag, self.old_source(symbol), comparison)
+
+    def old_source(self, symbol: str) -> str:
+        """The catalog's source of the stored record; a move that was archived and then
+        interrupted keeps the source its report row names (its claim relabelled the entry)."""
+        row = self.report.get(symbol)
+        if row is not None and row.get("state") == "archived":
+            return str(row["old_source"])
+        base = self.base.symbols.get(symbol)
+        return base.source if base is not None else UNCATALOGUED
+
+    def archive(self, outcome: Outcome) -> str | ArchiveRefused:
+        """Archive the old record of a move; its key, or why it could not be archived."""
+        assert outcome.old is not None
+        try:
+            return migration.archive_record(
+                self.store, outcome.symbol, outcome.old.source, outcome.old.data
+            )
+        except migration.ArchiveFailed as exc:
+            return ArchiveRefused(str(exc))
 
     def hold(self, symbol: str, held: Withheld) -> LakeEntry:
         """The entry of a withheld symbol: ``unavailable`` with the withheld reason, its
@@ -359,14 +432,25 @@ class _Sync:
         fields = base.model_dump(exclude={"source"})
         return LakeEntry(**fields, source=lake_mod.LAKE_SOURCE, digest="")
 
-    def store_record(self, outcome: Outcome) -> str | None:
-        """Store one record; the store's error text when it cannot, else ``None``."""
+    def store_record(self, outcome: Outcome) -> StoreFailure | None:
+        """Store one record; ``None`` when stored.
+
+        The lake's own record is replaced as it is. Any other stored record is replaced only
+        while it still holds the bytes that were read and archived, and an absent one only
+        while it is still absent (conditional writes): a refusal is a ``changed`` failure.
+        """
         assert outcome.record is not None
+        key = store_mod.record_key(outcome.symbol)
         try:
-            self.store.put(store_mod.record_key(outcome.symbol), outcome.record)
+            if outcome.owned:
+                self.store.put(key, outcome.record)
+                return None
+            tag = outcome.old.tag if outcome.old is not None else None
+            if store_mod.put_if(self.store, key, outcome.record, tag):
+                return None
         except store_mod.STORE_ERRORS as exc:
-            return f"{type(exc).__name__}: {exc}"
-        return None
+            return StoreFailure(False, f"{type(exc).__name__}: {exc}")
+        return StoreFailure(True, "the stored record changed after it was archived")
 
     def _settle(self, entry: LakeEntry) -> None:
         entry.status = manifest_mod.status_for(entry, self.d_g)
@@ -478,6 +562,11 @@ def sync(
     except WithheldError as exc:
         emit(f"ALERT sync_lake: the withheld list is refused, nothing uploaded: {exc}")
         return 1
+    try:
+        report = migration.read_report(store)
+    except migration.MigrationReportInvalid as exc:
+        emit(f"ALERT sync_lake: {migration.MIGRATION_KEY} is refused, nothing uploaded: {exc}")
+        return 1
     previous = lake_mod.load_lake(store)
     base = manifest_mod.load_manifest(store)
     recheck = {s for s, e in previous.symbols.items() if mismatched(base.symbols.get(s), e)}
@@ -502,7 +591,19 @@ def sync(
 
     names = lake_mod.LakeNames(lake)
     job = _Sync(
-        lake, store, now, dry_run, run, info, base, previous, recheck, names, withheld, funds
+        lake,
+        store,
+        now,
+        dry_run,
+        run,
+        info,
+        base,
+        previous,
+        recheck,
+        names,
+        withheld,
+        funds,
+        report,
     )
     emit(
         f"lake {lake}: {len(run.vouched)} symbols vouched, latest session "
@@ -521,6 +622,11 @@ def sync(
         and (name := names.name(symbol)) is not None
     }
     _report(outcomes, released, sorted(fills), emit)
+    moves = sorted(o.symbol for o in outcomes if o.old is not None)
+    emit(
+        f"moves {len(moves)}: stored records the lake did not write, archived before the "
+        f"lake's replace them{': ' + ', '.join(moves[:20]) if moves else ''}"
+    )
     if dry_run:
         emit("dry run: nothing written")
         return 0
@@ -535,34 +641,77 @@ def sync(
         store_mod.put_json(store, lake_mod.LAKE_KEY, overlay.to_json())
         return overlay
 
-    # 1. Claim the symbols whose records are about to change, so that a provider walk running
-    #    now neither fetches them nor writes a tail over the record being stored.
+    def hold_back(symbol: str) -> None:
+        """A fund whose move stopped keeps what the previous overlay held for it, or none."""
+        if symbol in previous.symbols:
+            taken[symbol] = previous.symbols[symbol]
+        else:
+            taken.pop(symbol, None)
+
     writes = [o for o in outcomes if o.action == "written"]
+    # 1. Archive every stored record the lake did not write before anything replaces it, and
+    #    report each archived one. A record that cannot be archived and checked is not moved:
+    #    its record and label stay as they are.
+    moving = [o for o in writes if o.old is not None]
+    with ThreadPoolExecutor(THREADS) as pool:
+        archived = dict(zip([o.symbol for o in moving], pool.map(job.archive, moving), strict=True))
+    unarchived = {s: r.text for s, r in archived.items() if isinstance(r, ArchiveRefused)}
+    keys = {s: key for s, key in archived.items() if isinstance(key, str)}
+    migration.write_rows(
+        store,
+        {
+            o.symbol: {
+                "old_source": o.old.source,
+                **o.old.comparison,
+                "state": "archived",
+                "archive_key": keys[o.symbol],
+            }
+            for o in moving
+            if o.old is not None and o.symbol in keys
+        },
+    )
+    for symbol in unarchived:
+        hold_back(symbol)
+    writes = [o for o in writes if o.symbol not in unarchived]
+    # 2. Claim the symbols whose records are about to change, so that a provider walk running
+    #    now neither fetches them nor writes a tail over the record being stored.
     claims = {o.symbol: job.claim(o.symbol) for o in writes}
     if writes:
         claimed = {s: e for s, e in claims.items() if e is not None}
         kept = {o.symbol: o.entry for o in outcomes if o.action != "written" and o.entry}
-        publish_overlay({**kept, **claimed}, previous.generated_at)
-    # 2. Store the records; one that cannot be stored keeps its claim (its old record).
+        held = {s: previous.symbols[s] for s in unarchived if s in previous.symbols}
+        publish_overlay({**kept, **held, **claimed}, previous.generated_at)
+    # 3. Store the records. One that cannot be stored keeps its claim (its old record); one
+    #    that changed after it was archived is not replaced, and its claim is withdrawn.
     with ThreadPoolExecutor(THREADS) as pool:
-        errors = list(pool.map(job.store_record, writes))
-    failures = dict(zip([o.symbol for o in writes], errors, strict=True))
-    failed = {symbol: error for symbol, error in failures.items() if error is not None}
+        results = list(pool.map(job.store_record, writes))
+    failures = dict(zip([o.symbol for o in writes], results, strict=True))
+    failed = {s: f.text for s, f in failures.items() if f is not None and not f.changed}
+    changed = {s: f.text for s, f in failures.items() if f is not None and f.changed}
     for symbol in failed:
         claim = claims[symbol]
         if claim is None:
             taken.pop(symbol, None)
         else:
             taken[symbol] = claim
-    # 3. The overlay of this run, then the catalog. A run with failures is not recorded as
+    for symbol in changed:
+        hold_back(symbol)
+    restore = {s for s in changed if s not in previous.symbols and s in base.symbols}
+    # 4. The overlay of this run, then the catalog. A run with failures is not recorded as
     #    synced, so the next poll stores what is missing (the rest is unchanged by digest).
+    problems = bool(failed or changed or unarchived)
     overlay = publish_overlay(
-        taken, previous.generated_at if failed else run.generated_at.isoformat()
+        taken, previous.generated_at if problems else run.generated_at.isoformat()
     )
 
     def change(document: Any) -> dict[str, Any]:
         manifest = Manifest.model_validate(document or {})
         lake_mod.apply_lake(manifest, overlay, job.d_g)
+        for symbol in restore:
+            # A claim published in step 2 may have reached the catalog through another writer.
+            current = manifest.symbols.get(symbol)
+            if current is None or current.source in (lake_mod.LAKE_SOURCE, "seed"):
+                manifest.symbols[symbol] = base.symbols[symbol].model_copy()
         manifest_mod.fill_names(manifest, fills)
         return manifest.to_json()
 
@@ -574,12 +723,43 @@ def sync(
         manifest_mod.SYMBOLS_KEY,
         manifest_mod.symbols_view(written, now.astimezone(UTC)),
     )
+    # 5. The report rows of the records moved.
+    moved_at = now.astimezone(UTC).isoformat()
+    migration.write_rows(
+        store,
+        {
+            o.symbol: {
+                "old_source": o.old.source,
+                **o.old.comparison,
+                "state": "moved",
+                "archive_key": keys[o.symbol],
+                "moved_at": moved_at,
+            }
+            for o in writes
+            if o.old is not None and failures[o.symbol] is None
+        },
+    )
+    redact = RedactingFilter().redact
+
+    def sample(found: dict[str, str]) -> str:
+        return redact("; ".join(f"{s}: {text}" for s, text in sorted(found.items())[:5]))[:600]
+
+    if unarchived:
+        emit(
+            f"ALERT sync_lake: {len(unarchived)} old record(s) could not be archived; record "
+            f"and label left as they are, the next poll retries: {sample(unarchived)}"
+        )
+    if changed:
+        emit(
+            f"ALERT sync_lake: {len(changed)} record(s) changed during the move and were not "
+            f"replaced, the next poll retries them: {sample(changed)}"
+        )
     if failed:
-        sample = "; ".join(f"{symbol}: {error}" for symbol, error in sorted(failed.items())[:5])
         emit(
             f"ALERT sync_lake: {len(failed)} record(s) could not be stored, the next poll "
-            f"retries them: {RedactingFilter().redact(sample)[:600]}"
+            f"retries them: {sample(failed)}"
         )
+    if problems:
         return 1
     emit(f"synced the lake run generated at {run.generated_at.isoformat()}")
     return 0
