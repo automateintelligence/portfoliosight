@@ -3,11 +3,13 @@
 
     python scripts/sync_lake.py [--lake PATH] [--dry-run] [--force] [--lock PATH]
 
-A laptop job (cron, weekdays every 10 minutes from 07:00 to 09:50 PT). It reads the lake only.
-QSE's price stitch (weekdays 06:45 PT) rewrites every price file and then, last, rewrites
-``_adjusted_through.json`` with a fresh ``generated_at``; a lake run is complete for today once
-that timestamp is at or after today 06:45 America/Los_Angeles. Until then the job waits (exit 0);
-from 09:50 PT it logs an ``ALERT`` line and exits 1, and uploads nothing. On Saturday and Sunday
+A laptop job (cron, weekdays every 10 minutes in each sync window). It reads the lake only.
+A QSE lake run rewrites every price file and then, last, rewrites ``_adjusted_through.json``
+with a fresh ``generated_at``. The sync windows are the setting ``PS_SYNC_WINDOWS``, default
+``06:45-09:50,18:00-21:50`` (America/Los_Angeles): the window in force is the latest one whose
+start has passed today, and its lake run is complete once that timestamp is at or after the
+start. Until then the job waits (exit 0); from the window's last poll it logs an ``ALERT`` line
+and exits 1, and uploads nothing. On Saturday and Sunday
 there is no stitch and it exits 0 at once. ``--force`` syncs the lake run there is, whatever the
 time, day or what was synced before.
 
@@ -47,6 +49,8 @@ import fcntl
 import hashlib
 import json
 import logging
+import os
+import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
@@ -101,8 +105,11 @@ STATE_FILE = "_corporate_actions_state.json"
 # none for it); a symbol without the field is priced from Schwab. Spelled in two parts because
 # the code may not name that library as a word (tests/test_hygiene.py).
 YAHOO_PRICED = "y" + "finance"
-READY_AT = time(6, 45)  # QSE's stitch starts then (America/Los_Angeles, weekdays)
-ALERT_AFTER = time(9, 50)  # the last poll of the day: a run still missing then is an alert
+# The sync windows (America/Los_Angeles, weekdays): each starts when a QSE lake run starts and
+# ends at the window's last poll, where a run still missing is an alert. A setting.
+WINDOWS_ENV = "PS_SYNC_WINDOWS"
+DEFAULT_WINDOWS = "06:45-09:50,18:00-21:50"
+_WINDOW_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$")
 DIGEST_VERSION = b"lake-record-1"
 THREADS = 8
 NO_FUNDS: Mapping[str, FundMeta] = MappingProxyType({})
@@ -238,28 +245,86 @@ def read_price_sources(lake: Path, generated_at: datetime) -> frozenset[str]:
     return frozenset(priced)
 
 
-def gate(now: datetime, generated_at: datetime, force: bool) -> tuple[bool, int, str]:
-    """``(go, exit_code, message)``: whether today's lake run is complete and may be synced."""
+@dataclass(frozen=True)
+class Window:
+    """One sync window: its lake run starts at ``ready``; ``last_poll`` is its last poll."""
+
+    ready: time
+    last_poll: time
+
+
+def windows_from_env(env: Mapping[str, str]) -> tuple[Window, ...]:
+    """The windows of ``PS_SYNC_WINDOWS`` (``HH:MM-HH:MM`` separated by commas, in order, not
+    overlapping), default ``06:45-09:50,18:00-21:50``; ``ValueError`` for any other value."""
+    text = env.get(WINDOWS_ENV, DEFAULT_WINDOWS)
+    windows: list[Window] = []
+    for part in text.split(","):
+        found = _WINDOW_RE.match(part.strip())
+        if found is None:
+            raise ValueError(f"{WINDOWS_ENV}: {part!r} is not HH:MM-HH:MM")
+        hour, minute, last_hour, last_minute = (int(group) for group in found.groups())
+        window = Window(time(hour, minute), time(last_hour, last_minute))
+        if window.ready >= window.last_poll:
+            raise ValueError(f"{WINDOWS_ENV}: {part!r} ends before it starts")
+        if windows and window.ready <= windows[-1].last_poll:
+            raise ValueError(f"{WINDOWS_ENV}: {part!r} starts before the window before it ends")
+        windows.append(window)
+    return tuple(windows)
+
+
+STANDARD_WINDOWS = windows_from_env({})
+
+
+def _hhmm(moment: time) -> str:
+    return moment.strftime("%H:%M")
+
+
+def gate(
+    now: datetime,
+    generated_at: datetime,
+    force: bool,
+    windows: tuple[Window, ...] = STANDARD_WINDOWS,
+) -> tuple[bool, int, str]:
+    """``(go, exit_code, message)``: whether the lake run of the window in force is complete.
+
+    The window in force is the latest one whose start has passed today; its run is complete
+    once ``generated_at`` is at or after that start. From the window's last poll a run still
+    missing is an alert (exit 1). Before the first window it waits.
+    """
     if force:
         return True, 0, f"--force: syncing the lake run generated at {generated_at.isoformat()}"
     local = now.astimezone(SCHEDULE_ZONE)
     if local.weekday() >= 5:
         return False, 0, "weekend: QSE's price stitch does not run; nothing to do"
-    ready = datetime.combine(local.date(), READY_AT, tzinfo=SCHEDULE_ZONE)
+    started = [window for window in windows if local.time() >= window.ready]
+    if not started:
+        return (
+            False,
+            0,
+            f"waiting: the first sync window of {local.date()} starts at "
+            f"{_hhmm(windows[0].ready)} PT",
+        )
+    window = started[-1]
+    span = f"{_hhmm(window.ready)}-{_hhmm(window.last_poll)} PT"
+    ready = datetime.combine(local.date(), window.ready, tzinfo=SCHEDULE_ZONE)
     if generated_at >= ready:
-        return True, 0, f"the lake run of {local.date()} is complete ({generated_at.isoformat()})"
-    if local.time() >= ALERT_AFTER:
+        return (
+            True,
+            0,
+            f"the lake run of {local.date()} {span} is complete ({generated_at.isoformat()})",
+        )
+    if local.time() >= window.last_poll:
         return (
             False,
             1,
-            f"ALERT sync_lake: the lake run of {local.date()} is not complete by "
-            f"{ALERT_AFTER.strftime('%H:%M')} PT (generated_at {generated_at.isoformat()}); "
-            "nothing uploaded",
+            f"ALERT sync_lake: the lake run of {local.date()} for the {span} window is not "
+            f"complete by {_hhmm(window.last_poll)} PT (generated_at "
+            f"{generated_at.isoformat()}); nothing uploaded",
         )
     return (
         False,
         0,
-        f"waiting: the lake run of {local.date()} is not complete yet "
+        f"waiting: the lake run of {local.date()} {span} is not complete yet "
         f"(generated_at {generated_at.isoformat()})",
     )
 
@@ -642,6 +707,7 @@ def sync(
     tiers: Tiers | None = None,
     withheld_file: Path = WITHHELD_FILE,
     funds: Mapping[str, FundMeta] = NO_FUNDS,
+    windows: tuple[Window, ...] = STANDARD_WINDOWS,
     emit: Emit = logger.info,
 ) -> int:
     """One sync; returns the exit code (0 also for waiting, weekend and already synced).
@@ -650,7 +716,7 @@ def sync(
     symbol it lists; ``main`` passes the committed file.
     """
     run = read_lake_run(lake)
-    go, code, message = gate(now, run.generated_at, force)
+    go, code, message = gate(now, run.generated_at, force, windows)
     emit(message)
     if not go:
         return code
@@ -878,6 +944,11 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
             level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
         )
     moment = now or datetime.now(UTC)
+    try:
+        windows = windows_from_env(os.environ)
+    except ValueError as exc:
+        logger.error("ALERT sync_lake: %s; nothing uploaded", exc)
+        return 1
     with _single_run(Path(args.lock).expanduser()) as alone:
         if not alone:
             logger.info("another sync holds %s; nothing to do", args.lock)
@@ -891,6 +962,7 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
                 force=args.force,
                 dry_run=args.dry_run,
                 funds=load_funds(),
+                windows=windows,
             )
         except LakeUnreadable as exc:
             logger.error("ALERT sync_lake: %s", exc)

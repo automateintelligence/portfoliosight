@@ -6,8 +6,9 @@ import hashlib
 import importlib.util
 import json
 import sys
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import exchange_calendars as xcals
 import numpy as np
@@ -1089,3 +1090,60 @@ def test_an_unreadable_state_file_uploads_nothing(lake, store, tmp_path, monkeyp
     args = ["--lake", str(lake), "--lock", str(tmp_path / "sync.lock"), "--force"]
     assert sync_lake.main(args, now=NOW) == 1
     assert _snapshot(store.root) == before
+
+
+# -- two sync windows (P2.6) ---------------------------------------------------------------------
+
+
+def _pdt(day: int, hour: int, minute: int) -> datetime:
+    """2026-10-{day} at hour:minute on the laptop's clock (America/Los_Angeles, PDT)."""
+    return datetime(2026, 10, day, hour, minute, tzinfo=ZoneInfo("America/Los_Angeles"))
+
+
+def _poll(lake: Path, store, now: datetime, generated: datetime) -> tuple[int, list[str]]:
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    _write_lake(lake, vouched, generated=generated.isoformat())
+    return _sync(lake, store, now=now)
+
+
+def test_each_window_takes_only_a_run_written_after_its_start(lake, store):
+    recording = Recording(store)
+    code, lines = _poll(lake, recording, _pdt(14, 18, 10), _pdt(14, 17, 59))
+    assert code == 0 and recording.puts == [] and lines[0].startswith("waiting")
+    code, lines = _poll(lake, recording, _pdt(14, 18, 10), _pdt(14, 18, 7))
+    assert code == 0 and "prices/AAPL.parquet" in recording.puts, lines
+    code, lines = _poll(lake, store, _pdt(15, 7, 30), _pdt(15, 6, 50))
+    assert code == 0 and lake_mod.load_lake(store).generated_at == _pdt(15, 6, 50).isoformat()
+
+
+def test_each_windows_last_poll_is_an_alert(lake, store):
+    recording = Recording(store)
+    code, lines = _poll(lake, recording, _pdt(14, 21, 50), _pdt(14, 6, 50))
+    assert code == 1 and recording.puts == [] and lines[0].startswith("ALERT sync_lake")
+    assert "18:00" in lines[0] and "21:50" in lines[0]
+    code, lines = _poll(lake, recording, _pdt(15, 9, 50), _pdt(14, 18, 7))
+    assert code == 1 and recording.puts == [] and lines[0].startswith("ALERT sync_lake")
+    assert "06:45" in lines[0] and "09:50" in lines[0]
+
+
+def test_windows_come_from_the_setting():
+    window = sync_lake.Window
+    assert sync_lake.windows_from_env({"PS_SYNC_WINDOWS": "05:00-06:00"}) == (
+        window(time(5, 0), time(6, 0)),
+    )
+    assert sync_lake.windows_from_env({}) == (
+        window(time(6, 45), time(9, 50)),
+        window(time(18, 0), time(21, 50)),
+    )
+    for bad in ("", "5:00-6:00", "06:00-05:00", "06:00-09:00,08:00-10:00", "06:00-25:00", "x"):
+        with pytest.raises(ValueError):
+            sync_lake.windows_from_env({"PS_SYNC_WINDOWS": bad})
+
+
+def test_main_refuses_a_malformed_window_setting(tmp_path, monkeypatch, lake):
+    monkeypatch.setenv("PS_STORE", "local")
+    monkeypatch.setenv("PS_LOCAL_STORE_DIR", str(tmp_path / "store"))
+    monkeypatch.setenv("PS_SYNC_WINDOWS", "18:00-17:00")
+    args = ["--lake", str(lake), "--lock", str(tmp_path / "sync.lock")]
+    assert sync_lake.main(args, now=NOW) == 1
+    assert not (tmp_path / "store").exists()
