@@ -803,7 +803,7 @@ def requested_outcomes(
         )
         if entry is not None and entry.status == "ok":
             lines[symbol] = "on the menu"
-        elif entry is not None and (taken or symbol in retained):
+        elif entry is not None:
             lines[symbol] = f"not yet: {entry.reason or entry.status}"
         elif outcome is not None:
             lines[symbol] = f"not yet: {outcome.reason}"

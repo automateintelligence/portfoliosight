@@ -1860,3 +1860,23 @@ def test_a_kept_symbol_whose_record_is_still_the_lakes_stays_kept_after_a_catalo
     assert code == 0, lines
     assert _manifest(store)["MSFT"]["source"] == "lake"
     assert "MSFT" in lake_mod.load_lake(store).symbols
+
+
+def test_a_requested_ticker_with_an_unserved_entry_reports_that_entrys_reason(lake, store):
+    """GONE has a stale provider entry and is not in the lake's vouched list."""
+    entries = _manifest(store)
+    entries["GONE"] = {
+        **_seed_entry("GONE", 3, "stock"),
+        "source": "tiingo",
+        "status": "stale",
+        "reason": "no data since 2026-03-27",
+    }
+    store_mod.put_json(store, manifest_mod.MANIFEST_KEY, {"symbols": entries})
+    asked = Tiers(**{**TIERS.__dict__, "requested": ("GONE",)})
+    path = lake.parent / "withheld.json"
+    path.write_text("{}")
+    lines: list[str] = []
+    sync_lake.sync(
+        lake=lake, store=store, now=NOW, tiers=asked, withheld_file=path, emit=lines.append
+    )
+    assert "requested GONE: not yet: no data since 2026-03-27" in lines, lines
