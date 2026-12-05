@@ -759,3 +759,23 @@ def test_name_and_kind_come_from_funds_json(lake, store):
     assert lake_mod.load_lake(store).symbols["BND"].kind == "mutual_fund"
     aapl = _manifest(store)["AAPL"]
     assert (aapl["name"], aapl["kind"]) == ("Apple Inc.", "stock")
+
+
+def test_a_symbol_with_a_note_is_never_taken(lake, store):
+    """A fund whose data ended (a note in ``tiers.json``, as FIENX) is not taken even when the
+    lake vouches it: its entry and record stay as they are."""
+    noted = Tiers(**{**TIERS.__dict__, "notes": {"MSFT": "converted to an ETF"}})
+    store.put("prices/MSFT.parquet", b"the old record")
+    before = _manifest(store)["MSFT"]
+    lines: list[str] = []
+    path = lake.parent / "withheld.json"
+    path.write_text("{}")
+    code = sync_lake.sync(
+        lake=lake, store=store, now=NOW, tiers=noted, withheld_file=path, emit=lines.append
+    )
+    assert code == 0, lines
+    after = _manifest(store)["MSFT"]
+    assert {k: after[k] for k in before} == before
+    assert store.get("prices/MSFT.parquet") == b"the old record"
+    assert "MSFT" not in lake_mod.load_lake(store).symbols
+    assert "skipped 1: data ended" in lines

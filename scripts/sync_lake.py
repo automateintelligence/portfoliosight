@@ -28,7 +28,8 @@ a write it did not read), then ``meta/symbols.json``. A symbol that was taken an
 qualifies is released to ``seed``/``pending``. A symbol on the owner's withheld list
 (``data/universes/withheld.json``, checked whole first; a malformed list stops the sync before
 anything is written) is not taken: its entry is held ``unavailable`` with the reason
-``{note}; no data since {good_through}``, and its stored record is left as it is. The R2 keys
+``{note}; no data since {good_through}``, and its stored record is left as it is. A symbol with
+a note in ``tiers.json`` (its data ended, as FIENX) is never taken. The R2 keys
 come from ``~/.secrets/portfoliosight.env`` and are never printed.
 """
 
@@ -108,6 +109,7 @@ SKIP_BEHIND = "more than 3 sessions behind the lake's latest session"
 SKIP_TAIL = "vouched date is after the last price row"
 SKIP_UNUSABLE = "unusable prices"
 SKIP_WITHHELD = "withheld by the owner until its prices are repaired"
+SKIP_NOTED = "data ended"
 
 logger = logging.getLogger("sync_lake")
 install_redaction([logger.name])
@@ -261,6 +263,8 @@ class _Sync:
         held = self.withheld.get(symbol)
         if held is not None:
             return Outcome(symbol, "skipped", SKIP_WITHHELD, entry=self.hold(symbol, held))
+        if self.info[symbol].note is not None:
+            return Outcome(symbol, "skipped", SKIP_NOTED)
         eod = self.lake / "eod_history" / f"{symbol}.parquet"
         if not eod.is_file():
             return Outcome(symbol, "skipped", SKIP_NOT_IN_LAKE)
