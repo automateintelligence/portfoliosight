@@ -988,3 +988,43 @@ def test_a_migration_report_that_is_not_allowed_stops_the_sync_before_any_write(
     code, lines = _sync(lake, recording)
     assert code == 1 and recording.puts == []
     assert any(line.startswith("ALERT sync_lake: meta/migration.json is refused") for line in lines)
+
+
+# -- the report lists every requested ticker (P2.4) ----------------------------------------------
+
+
+def test_the_report_lists_every_requested_ticker_with_its_outcome(lake, store):
+    asked = Tiers(
+        **{
+            **TIERS.__dict__,
+            "tier3": (*TIERS.tier3, "ZZZQ"),
+            "requested": ("AAPL", "PART", "ZZZQ"),
+        }
+    )
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    del vouched["PART"]
+    _write_lake(lake, vouched)
+    path = lake.parent / "withheld.json"
+    path.write_text("{}")
+    expected = [
+        "requested AAPL: on the menu",
+        "requested PART: not yet: not vouched by the lake",
+        "requested ZZZQ: not yet: not in the lake",
+        "served with an old source: 1: VTI",
+    ]
+    for dry_run in (True, False):
+        recording = Recording(store)
+        lines: list[str] = []
+        code = sync_lake.sync(
+            lake=lake,
+            store=recording,
+            now=NOW,
+            tiers=asked,
+            withheld_file=path,
+            dry_run=dry_run,
+            emit=lines.append,
+        )
+        assert code == 0, lines
+        for line in expected:
+            assert line in lines, (line, lines)
+        assert (recording.puts == []) is dry_run

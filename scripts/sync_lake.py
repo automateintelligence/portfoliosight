@@ -473,8 +473,49 @@ def _single_run(lock: Path) -> Iterator[bool]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def requested_outcomes(
+    outcomes: list[Outcome], base: Manifest, requested: tuple[str, ...]
+) -> dict[str, str]:
+    """Each requested ticker's line: ``on the menu``, or ``not yet: {reason}`` with the skip
+    reason or the reason of the entry this run gives it."""
+    by_symbol = {o.symbol: o for o in outcomes}
+    lines: dict[str, str] = {}
+    for symbol in requested:
+        outcome = by_symbol.get(symbol)
+        if outcome is None:
+            lines[symbol] = "not yet: not a symbol the lake sync covers"
+        elif outcome.action != "skipped" and outcome.entry is not None:
+            entry = outcome.entry
+            served = entry.status == "ok"
+            lines[symbol] = "on the menu" if served else f"not yet: {entry.reason or entry.status}"
+        else:
+            kept = base.symbols.get(symbol)
+            if outcome.reason == SKIP_PROVIDER and kept is not None and kept.status == "ok":
+                lines[symbol] = "on the menu"  # served from its provider's record
+            else:
+                lines[symbol] = f"not yet: {outcome.reason}"
+    return lines
+
+
+def old_source_served(outcomes: list[Outcome], base: Manifest) -> list[str]:
+    """The served entries whose source is still an old one, once this run's entries are in."""
+    catalog: dict[str, ManifestEntry] = dict(base.symbols)
+    catalog.update({o.symbol: o.entry for o in outcomes if o.entry is not None})
+    return sorted(
+        symbol
+        for symbol, entry in catalog.items()
+        if entry.status == "ok" and entry.source in migration.OLD_SOURCES
+    )
+
+
 def _report(
-    outcomes: list[Outcome], released: list[str], named: list[str], emit: Emit
+    outcomes: list[Outcome],
+    released: list[str],
+    named: list[str],
+    emit: Emit,
+    *,
+    base: Manifest,
+    requested: tuple[str, ...],
 ) -> dict[str, Any]:
     taken = [o.entry for o in outcomes if o.entry is not None and o.action != "skipped"]
     counts = {
@@ -496,6 +537,8 @@ def _report(
             sorted(Counter(o.reason for o in outcomes if o.action == "skipped").items())
         ),
         "released": len(released),
+        "requested": requested_outcomes(outcomes, base, requested),
+        "old_source_ok": old_source_served(outcomes, base),
     }
     emit(
         f"taken {len(taken)} ({counts['written']} written, {counts['unchanged']} unchanged); "
@@ -510,6 +553,10 @@ def _report(
         emit(f"skipped {count}: {reason}")
     if released:
         emit(f"released {len(released)} to seed: {', '.join(released[:20])}")
+    for symbol, line in counts["requested"].items():
+        emit(f"requested {symbol}: {line}")
+    old = counts["old_source_ok"]
+    emit(f"served with an old source: {len(old)}{': ' + ', '.join(old[:20]) if old else ''}")
     return counts
 
 
@@ -621,7 +668,7 @@ def sync(
         and manifest_mod.unnamed(symbol, entry.name)
         and (name := names.name(symbol)) is not None
     }
-    _report(outcomes, released, sorted(fills), emit)
+    _report(outcomes, released, sorted(fills), emit, base=base, requested=universe.requested)
     moves = sorted(o.symbol for o in outcomes if o.old is not None)
     emit(
         f"moves {len(moves)}: stored records the lake did not write, archived before the "
