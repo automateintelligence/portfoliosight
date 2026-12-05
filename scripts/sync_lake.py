@@ -267,8 +267,18 @@ def read_price_sources(lake: Path, generated_at: datetime) -> frozenset[str]:
     priced from that library can be served without its label.
     """
     path = lake / STATE_FILE
+
+    def no_repeats(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        keys = [key for key, _ in pairs]
+        repeated = sorted({key for key in keys if keys.count(key) > 1})
+        if repeated:
+            raise LakeUnreadable(f"{path}: {', '.join(repeated)} listed twice")
+        return dict(pairs)
+
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=no_repeats)
+    except LakeUnreadable:
+        raise
     except (OSError, ValueError) as exc:
         raise LakeUnreadable(f"cannot read {path}: {type(exc).__name__}: {exc}") from exc
     if not isinstance(doc, dict) or not isinstance(doc.get("symbols"), dict):
@@ -460,12 +470,13 @@ def provider_keeps(entry: ManifestEntry | None) -> bool:
 
 
 def _is_claim(entry: ManifestEntry | None, claim: LakeEntry) -> bool:
-    """The catalog entry is the claim's (another writer applied the claim overlay)."""
-    return (
-        entry is not None
-        and entry.source == lake_mod.LAKE_SOURCE
-        and (entry.first_date, entry.last_date, entry.adjusted_through, entry.fetched_at)
-        == (claim.first_date, claim.last_date, claim.adjusted_through, claim.fetched_at)
+    """The catalog entry is exactly the claim's, as another writer applying the claim overlay
+    writes it (every field; the status and reason it recomputes against its own date aside)."""
+    if entry is None:
+        return False
+    fields = {"status", "reason"}
+    return entry.model_dump(exclude=fields) == lake_mod.catalog_entry(claim).model_dump(
+        exclude=fields
     )
 
 

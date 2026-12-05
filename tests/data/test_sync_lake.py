@@ -1477,3 +1477,37 @@ def test_a_state_file_with_every_key_qse_writes_is_read(lake):
         json.dumps({"generated_at": GENERATED, "symbols": {"PART": row, "AAPL": ROW_KEYS_STATE}})
     )
     assert sync_lake.read_lake_run(lake).yfinance_priced == frozenset({"PART"})
+
+
+def test_a_state_file_that_repeats_a_symbol_is_refused(lake):
+    row = json.dumps(_state_row(YAHOO))
+    text = f'{{"generated_at": "{GENERATED}", "symbols": {{"PART": {row}, "PART": {{}}}}}}'
+    (lake / "_corporate_actions_state.json").write_text(text)
+    with pytest.raises(sync_lake.LakeUnreadable, match="twice"):
+        sync_lake.read_lake_run(lake)
+
+
+def test_a_refused_move_keeps_an_entry_another_writer_renamed(lake, store):
+    """The other writer applied the claim and then renamed the entry; the restore leaves it."""
+
+    class RenamesAfterClaim(LocalStore):
+        rewrites = 1
+
+        def put(self, key, data):
+            super().put(key, data)
+            if key == lake_mod.LAKE_KEY and self.rewrites:
+                overlay = json.loads(data)
+                if "BND" in overlay["symbols"] and overlay["symbols"]["BND"]["digest"] == "":
+                    self.rewrites -= 1
+                    claim = lake_mod.catalog_entry(
+                        lake_mod.LakeEntry.model_validate(overlay["symbols"]["BND"])
+                    ).model_dump(mode="json")
+                    entries = _manifest(self)
+                    entries["BND"] = {**claim, "name": "Renamed By The Other Writer"}
+                    store_mod.put_json(self, manifest_mod.MANIFEST_KEY, {"symbols": entries})
+                    super().put("prices/BND.parquet", _old_bytes(scale=4.0))
+
+    store.put("prices/BND.parquet", _old_bytes())
+    code, _ = _sync(lake, RenamesAfterClaim(store.root))
+    assert code == 1
+    assert _manifest(store)["BND"]["name"] == "Renamed By The Other Writer"

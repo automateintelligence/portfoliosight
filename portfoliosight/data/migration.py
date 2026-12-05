@@ -13,6 +13,7 @@ whole document with its reason.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 from collections.abc import Mapping
@@ -232,9 +233,9 @@ def _check_row(symbol: str, row: Any) -> None:
     if unknown:
         raise MigrationReportInvalid(f"{symbol}: unknown key(s) {', '.join(unknown)}")
     source = row.get("old_source")
-    if source not in ARCHIVE_SOURCES:
+    if not isinstance(source, str) or source not in ARCHIVE_SOURCES:
         raise MigrationReportInvalid(f"{symbol}: old_source {source!r} is not an archive source")
-    if row.get("state") not in STATES:
+    if not isinstance(row.get("state"), str) or row.get("state") not in STATES:
         state = row.get("state")
         raise MigrationReportInvalid(f"{symbol}: state {state!r} not in {sorted(STATES)}")
     key = row.get("archive_key")
@@ -271,6 +272,15 @@ def _check_row(symbol: str, row: Any) -> None:
     _check_number(f"{symbol}: largest_year_difference.new", year["new"])
 
 
+def _no_repeats(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in out:
+            raise MigrationReportInvalid(f"{MIGRATION_KEY}: {key} is listed twice")
+        out[key] = value
+    return out
+
+
 def check_report(document: Any) -> dict[str, dict[str, Any]]:
     """The rows of ``meta/migration.json`` (none when it does not exist yet), checked whole;
     ``MigrationReportInvalid`` names the first thing that is not allowed."""
@@ -289,9 +299,11 @@ def check_report(document: Any) -> dict[str, dict[str, Any]]:
 def read_report(store: store_mod.Store) -> dict[str, dict[str, Any]]:
     """The stored rows, checked whole (``MigrationReportInvalid``); none before the first move."""
     try:
-        document = store_mod.get_json(store, MIGRATION_KEY)
+        document = json.loads(store.get(MIGRATION_KEY), object_pairs_hook=_no_repeats)
     except KeyError:
         return {}
+    except MigrationReportInvalid:
+        raise
     except ValueError as exc:
         raise MigrationReportInvalid(f"{MIGRATION_KEY} is not JSON: {exc}") from None
     if document is None:

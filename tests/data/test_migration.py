@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 
 import numpy as np
 import pandas as pd
@@ -204,3 +205,17 @@ def test_a_stored_null_report_is_refused(tmp_path):
 def test_the_archive_refuses_a_source_it_does_not_know(tmp_path):
     with pytest.raises(ArchiveFailed, match="bogus"):
         archive_record(LocalStore(tmp_path), "BND", "bogus", b"old")
+
+
+@pytest.mark.parametrize("field", ["old_source", "state", "archive_key"])
+def test_a_value_of_the_wrong_type_is_refused_by_name(field):
+    with pytest.raises(MigrationReportInvalid, match=field):
+        check_report({"rows": {"BND": {**ROW, field: []}}})
+
+
+def test_a_stored_report_that_repeats_a_symbol_is_refused(tmp_path):
+    store = LocalStore(tmp_path)
+    row = json.dumps(ROW)
+    store.put(MIGRATION_KEY, f'{{"rows": {{"BND": {row}, "BND": {row}}}}}'.encode())
+    with pytest.raises(MigrationReportInvalid, match="twice"):
+        read_report(store)
