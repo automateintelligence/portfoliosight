@@ -171,3 +171,36 @@ def test_a_stored_report_that_is_not_allowed_stops_the_merge(tmp_path):
     with pytest.raises(MigrationReportInvalid):
         write_rows(store, {"VTI": {**ROW, "archive_key": "archive/prices/VTI.tiingo.parquet"}})
     assert store_mod.get_json(store, MIGRATION_KEY)["rows"]["BND"]["state"] == "half"
+
+
+@pytest.mark.parametrize(
+    ("row", "says"),
+    [
+        ({**ROW, "old_source": "bogus"}, "old_source"),
+        ({**ROW, "archive_key": "archive/prices/BND.anything"}, "archive_key"),
+        ({**ROW, "archive_key": "archive/prices/BND.seed.parquet"}, "archive_key"),
+        ({**ROW, "old_first_date": "2026-13-45"}, "date"),
+        ({**ROW, "state": "moved", "moved_at": "yesterday"}, "moved_at"),
+        ({**ROW, "state": "moved", "moved_at": "2026-10-14T14:30:00"}, "moved_at"),
+    ],
+)
+def test_a_row_that_does_not_hold_together_is_refused(row, says):
+    with pytest.raises(MigrationReportInvalid, match=says):
+        check_report({"rows": {"BND": row}})
+
+
+def test_a_row_with_a_digest_key_is_accepted():
+    key = "archive/prices/BND.tiingo.0123456789ab.parquet"
+    assert check_report({"rows": {"BND": {**ROW, "archive_key": key}}})["BND"]["archive_key"] == key
+
+
+def test_a_stored_null_report_is_refused(tmp_path):
+    store = LocalStore(tmp_path)
+    store.put(MIGRATION_KEY, b"null")
+    with pytest.raises(MigrationReportInvalid):
+        read_report(store)
+
+
+def test_the_archive_refuses_a_source_it_does_not_know(tmp_path):
+    with pytest.raises(ArchiveFailed, match="bogus"):
+        archive_record(LocalStore(tmp_path), "BND", "bogus", b"old")

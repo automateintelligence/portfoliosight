@@ -16,6 +16,7 @@ import hashlib
 import math
 import re
 from collections.abc import Mapping
+from datetime import date, datetime
 from typing import Any
 
 import numpy as np
@@ -26,12 +27,15 @@ from portfoliosight.data import store as store_mod
 MIGRATION_KEY = "meta/migration.json"
 ARCHIVE_PREFIX = "archive/prices/"
 OLD_SOURCES = frozenset({"tiingo", "seed+tiingo", "seed"})
+# Every source a stored record can be archived under: the catalog's sources, and
+# ``uncatalogued`` for a stored record without a catalog entry.
+ARCHIVE_SOURCES = frozenset({*OLD_SOURCES, "tsp", "lake", "uncatalogued"})
 STATES = frozenset({"archived", "moved"})
 DIGEST_CHARS = 12
 
 _SYMBOL_RE = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,19}$")
-_SOURCE_RE = re.compile(r"^[a-z]+(\+[a-z]+)*$")
 _DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DIGEST_RE = re.compile(f"^[0-9a-f]{{{DIGEST_CHARS}}}$")
 COMPARISON_KEYS = (
     "old_first_date",
     "new_first_date",
@@ -60,8 +64,8 @@ def archive_key(symbol: str, old_source: str, digest: str | None = None) -> str:
     that is not a plain ticker or source name, so no key can leave the archive prefix."""
     if not _SYMBOL_RE.match(symbol):
         raise ArchiveFailed(f"{symbol!r} is not a ticker the archive takes")
-    if not _SOURCE_RE.match(old_source):
-        raise ArchiveFailed(f"{symbol}: old source {old_source!r} is not a source name")
+    if old_source not in ARCHIVE_SOURCES:
+        raise ArchiveFailed(f"{symbol}: old source {old_source!r} is not one the archive takes")
     tail = f".{digest}" if digest is not None else ""
     return f"{ARCHIVE_PREFIX}{symbol}.{old_source}{tail}.parquet"
 
@@ -177,8 +181,39 @@ def compare_records(old: pd.DataFrame, new: pd.DataFrame) -> dict[str, Any]:
 
 
 def _check_day(where: str, value: Any) -> None:
-    if value is not None and not (isinstance(value, str) and _DAY_RE.match(value)):
-        raise MigrationReportInvalid(f"{where} must be a YYYY-MM-DD date or null, not {value!r}")
+    if value is None:
+        return
+    try:
+        if not (isinstance(value, str) and _DAY_RE.match(value)):
+            raise ValueError
+        date.fromisoformat(value)
+    except ValueError:
+        raise MigrationReportInvalid(
+            f"{where} must be a YYYY-MM-DD date or null, not {value!r}"
+        ) from None
+
+
+def _check_moment(where: str, value: Any) -> None:
+    try:
+        if not isinstance(value, str):
+            raise ValueError
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        raise MigrationReportInvalid(f"{where} must be an ISO timestamp, not {value!r}") from None
+    if moment.tzinfo is None:
+        raise MigrationReportInvalid(f"{where} {value!r} carries no UTC offset")
+
+
+def _is_archive_key(key: Any, symbol: str, source: str) -> bool:
+    """``key`` is ``symbol``'s archive key for ``source``: plain, or with a 12-hex digest."""
+    if not isinstance(key, str):
+        return False
+    if key == archive_key(symbol, source):
+        return True
+    head, tail = f"{ARCHIVE_PREFIX}{symbol}.{source}.", ".parquet"
+    if not (key.startswith(head) and key.endswith(tail)):
+        return False
+    return bool(_DIGEST_RE.match(key[len(head) : -len(tail)]))
 
 
 def _check_number(where: str, value: Any) -> None:
@@ -197,17 +232,19 @@ def _check_row(symbol: str, row: Any) -> None:
     if unknown:
         raise MigrationReportInvalid(f"{symbol}: unknown key(s) {', '.join(unknown)}")
     source = row.get("old_source")
-    if not isinstance(source, str) or not _SOURCE_RE.match(source):
-        raise MigrationReportInvalid(f"{symbol}: old_source {source!r} is not a source name")
+    if source not in ARCHIVE_SOURCES:
+        raise MigrationReportInvalid(f"{symbol}: old_source {source!r} is not an archive source")
     if row.get("state") not in STATES:
         state = row.get("state")
         raise MigrationReportInvalid(f"{symbol}: state {state!r} not in {sorted(STATES)}")
     key = row.get("archive_key")
-    if not isinstance(key, str) or not key.startswith(f"{ARCHIVE_PREFIX}{symbol}."):
-        raise MigrationReportInvalid(f"{symbol}: archive_key {key!r} is not this symbol's archive")
+    if not _is_archive_key(key, symbol, str(source)):
+        raise MigrationReportInvalid(
+            f"{symbol}: archive_key {key!r} is not this symbol's archive for {source}"
+        )
     moved_at = row.get("moved_at")
-    if row["state"] == "moved" and not isinstance(moved_at, str):
-        raise MigrationReportInvalid(f"{symbol}: a moved row needs moved_at")
+    if row["state"] == "moved":
+        _check_moment(f"{symbol}: moved_at", moved_at)
     if row["state"] == "archived" and moved_at is not None:
         raise MigrationReportInvalid(f"{symbol}: an archived row has no moved_at")
     error = row.get("comparison_error")
@@ -257,6 +294,8 @@ def read_report(store: store_mod.Store) -> dict[str, dict[str, Any]]:
         return {}
     except ValueError as exc:
         raise MigrationReportInvalid(f"{MIGRATION_KEY} is not JSON: {exc}") from None
+    if document is None:
+        raise MigrationReportInvalid(f"{MIGRATION_KEY} holds null, not a report")
     return check_report(document)
 
 
