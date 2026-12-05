@@ -135,11 +135,14 @@ class LakeEntry(ManifestEntry):
     """A catalog entry the sync took from the lake, with the digest of the files it came from.
 
     ``withheld`` is set on the entry of a symbol on the owner's withheld list: it is held by the
-    sync, never served, and its dates end at the last trustworthy day.
+    sync, never served, and its dates end at the last trustworthy day. ``record_sha`` is the
+    sha256 of the record bytes the sync stored for it, ``None`` when it stored none it knows of:
+    a stored record with any other bytes is not the lake's and is archived before a rewrite.
     """
 
     digest: str
     withheld: Withheld | None = None
+    record_sha: str | None = None
 
 
 class LakeOverlay(BaseModel):
@@ -165,7 +168,9 @@ def load_lake(store: store_mod.Store) -> LakeOverlay:
 
 def catalog_entry(entry: LakeEntry) -> ManifestEntry:
     """The manifest entry of an overlay entry (the digest stays in ``meta/lake.json``)."""
-    return ManifestEntry.model_validate(entry.model_dump(exclude={"digest", "withheld"}))
+    return ManifestEntry.model_validate(
+        entry.model_dump(exclude={"digest", "withheld", "record_sha"})
+    )
 
 
 def apply_lake(manifest: Manifest, overlay: LakeOverlay, d_g: date) -> list[str]:

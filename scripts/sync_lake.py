@@ -61,7 +61,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -80,6 +80,7 @@ from portfoliosight.data.alerts import Post, send_alert  # noqa: E402
 from portfoliosight.data.calendar import (  # noqa: E402
     SCHEDULE_ZONE,
     generation_date,
+    latest_closed_session,
     session_back,
     trading_days_behind,
 )
@@ -115,13 +116,41 @@ STATE_FILE = "_corporate_actions_state.json"
 # none for it); a symbol without the field is priced from Schwab. Spelled in two parts because
 # the code may not name that library as a word (tests/test_hygiene.py).
 YAHOO_PRICED = "y" + "finance"
+# The keys QSE's ``save_book`` writes (``total_return_lake.py``: ``_state_row``); a key outside
+# them refuses the state file, so a misspelled ``price_source`` cannot pass as absent.
+STATE_KEYS = frozenset({"generated_at", "symbols"})
+STATE_ROW_KEYS = frozenset(
+    {
+        "last_capture",
+        "frozen",
+        "blocked",
+        "expects_dividends",
+        "conflict",
+        "conflict_attempts",
+        "retry_after",
+        "conflict_origin",
+        "needs_repair",
+        "gaps_accepted_through",
+        "schwab_lower_logged",
+        "last_reconcile",
+        "last_reconcile_failed",
+        "provisional_hold_logged",
+        "retired_after",
+        "price_source",
+        "history_unverified",
+        "historical_splits_source",
+        "uncounted_actions",
+    }
+)
 # The sync windows (America/Los_Angeles, weekdays): each starts when a QSE lake run starts and
 # ends at the window's last poll, where a run still missing is an alert. A setting.
 WINDOWS_ENV = "PS_SYNC_WINDOWS"
 DEFAULT_WINDOWS = "06:45-09:50,18:00-21:50"
+_STATE_SYMBOL_RE = re.compile(r"^[A-Za-z0-9^][A-Za-z0-9.\-^=]{0,29}$")
 _WINDOW_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$")
 DIGEST_VERSION = b"lake-record-1"
 LATE_ALERT_SESSIONS = 5
+CLOCK_SKEW = timedelta(minutes=5)  # how far a lake run's stamp may run ahead of this clock
 ALERT_TITLE = "PortfolioSight lake sync"
 THREADS = 8
 NO_FUNDS: Mapping[str, FundMeta] = MappingProxyType({})
@@ -184,7 +213,6 @@ class OldRecord:
     """A stored record the lake did not write, read before the lake's replaces it."""
 
     data: bytes
-    tag: str  # the store's tag of ``data``: the replace is conditional on it
     source: str  # the old source, which names its archive key
     comparison: dict[str, Any]  # ``compare_records``, or ``{"comparison_error": text}``
 
@@ -196,10 +224,10 @@ class Outcome:
     reason: str | None = None
     entry: LakeEntry | None = None
     record: bytes | None = None  # the canonical record to store (written outcomes only)
-    # Written outcomes: the stored record is the lake's own (the previous overlay holds the
-    # symbol with a digest), so it is replaced as it is; otherwise ``old`` is the stored record
-    # to archive first, or ``None`` when there is no stored record.
-    owned: bool = False
+    # Written outcomes: the store's tag of the record stored now (``None``: nothing is stored);
+    # the replace is conditional on it. ``old`` is that record when it is not the lake's own
+    # (its bytes are not the ones the previous overlay says the sync stored): archived first.
+    stored_tag: str | None = None
     old: OldRecord | None = None
 
 
@@ -245,6 +273,9 @@ def read_price_sources(lake: Path, generated_at: datetime) -> frozenset[str]:
         raise LakeUnreadable(f"cannot read {path}: {type(exc).__name__}: {exc}") from exc
     if not isinstance(doc, dict) or not isinstance(doc.get("symbols"), dict):
         raise LakeUnreadable(f"{path}: needs an object of symbol to state under 'symbols'")
+    unknown = sorted(set(doc) - STATE_KEYS)
+    if unknown:
+        raise LakeUnreadable(f"{path}: unknown key(s) {', '.join(unknown)}")
     try:
         stamped = datetime.fromisoformat(str(doc.get("generated_at")))
         same_run = stamped == generated_at
@@ -256,15 +287,24 @@ def read_price_sources(lake: Path, generated_at: datetime) -> frozenset[str]:
             f"{generated_at.isoformat()}"
         )
     priced: set[str] = set()
+    seen: set[str] = set()
     for symbol, row in doc["symbols"].items():
-        if not isinstance(symbol, str) or not symbol.strip() or not isinstance(row, dict):
-            raise LakeUnreadable(f"{path}: {symbol!r} needs an object of its state")
+        if not isinstance(symbol, str) or not _STATE_SYMBOL_RE.match(symbol):
+            raise LakeUnreadable(f"{path}: {symbol!r} is not a symbol")
+        if symbol.upper() in seen:
+            raise LakeUnreadable(f"{path}: {symbol} is listed twice")
+        seen.add(symbol.upper())
+        if not isinstance(row, dict):
+            raise LakeUnreadable(f"{path}: {symbol} needs an object of its state")
+        unknown = sorted(set(row) - STATE_ROW_KEYS)
+        if unknown:
+            raise LakeUnreadable(f"{path}: {symbol}: unknown key(s) {', '.join(unknown)}")
         source = row.get("price_source")
         if source is None:
             continue
         if source != YAHOO_PRICED:
             raise LakeUnreadable(f"{path}: {symbol} price_source {source!r} is not known")
-        priced.add(symbol.strip().upper())
+        priced.add(symbol.upper())
     return frozenset(priced)
 
 
@@ -334,8 +374,16 @@ def gate(
 
     The window in force is the latest one whose start has passed today; its run is complete
     once ``generated_at`` is at or after that start. From the window's last poll a run still
-    missing is an alert (exit 1). Before the first window it waits.
+    missing is an alert (exit 1). Before the first window it waits. A run stamped later than
+    ``now`` (beyond ``CLOCK_SKEW``) is refused, with ``--force`` too: it has not happened.
     """
+    if generated_at > now + CLOCK_SKEW:
+        return (
+            False,
+            1,
+            f"ALERT sync_lake: the lake run is stamped in the future ({generated_at.isoformat()} "
+            f"at {now.astimezone(UTC).isoformat()}); nothing uploaded",
+        )
     if force:
         return True, 0, f"--force: syncing the lake run generated at {generated_at.isoformat()}"
     local = now.astimezone(SCHEDULE_ZONE)
@@ -409,6 +457,16 @@ def action_sources(paths: list[Path], since: date = SECONDARY_SINCE) -> list[str
 def provider_keeps(entry: ManifestEntry | None) -> bool:
     """A provider has refreshed this entry and still serves or retries it."""
     return entry is not None and entry.source not in NOT_PROVIDER and entry.status != "unavailable"
+
+
+def _is_claim(entry: ManifestEntry | None, claim: LakeEntry) -> bool:
+    """The catalog entry is the claim's (another writer applied the claim overlay)."""
+    return (
+        entry is not None
+        and entry.source == lake_mod.LAKE_SOURCE
+        and (entry.first_date, entry.last_date, entry.adjusted_through, entry.fetched_at)
+        == (claim.first_date, claim.last_date, claim.adjusted_through, claim.fetched_at)
+    )
 
 
 def mismatched(entry: ManifestEntry | None, taken: LakeEntry) -> bool:
@@ -496,8 +554,13 @@ class _Sync:
         if lake_mod.unusable_reason(frame) is not None:
             return Outcome(symbol, "skipped", SKIP_UNUSABLE)
         record = lake_mod.eod_to_record(frame, day)
-        owned = before is not None and before.digest != ""
-        old = None if owned else self.old_record(symbol, record)
+        data = None if self.dry_run else store_mod.record_to_bytes(record)
+        stored = store_mod.read_tagged(self.store, store_mod.record_key(symbol))
+        old = None
+        if stored is not None:
+            ours = before.record_sha if before is not None else None
+            if ours is None or hashlib.sha256(stored[0]).hexdigest() != ours:
+                old = self.old_record(symbol, stored[0], record)
         entry = LakeEntry(
             name=name,
             kind=self.kind_for(symbol, base),
@@ -512,24 +575,21 @@ class _Sync:
             relies_on_yfinance=not PRIMARY_SOURCES.issuperset(action_sources(actions)),
             prices_from_yfinance=symbol in self.run.yfinance_priced,
             digest=digest,
+            record_sha=None if data is None else hashlib.sha256(data).hexdigest(),
         )
         self._settle(entry)
-        data = None if self.dry_run else store_mod.record_to_bytes(record)
-        return Outcome(symbol, "written", entry=entry, record=data, owned=owned, old=old)
+        tag = stored[1] if stored is not None else None
+        return Outcome(symbol, "written", entry=entry, record=data, stored_tag=tag, old=old)
 
-    def old_record(self, symbol: str, record: pd.DataFrame) -> OldRecord | None:
-        """The stored record of ``symbol`` with its tag, old source and comparison with the
-        lake's ``record``; ``None`` when nothing is stored. An old record that cannot be read
-        as one is still archived; its row carries why it could not be compared."""
-        found = store_mod.read_tagged(self.store, store_mod.record_key(symbol))
-        if found is None:
-            return None
-        data, tag = found
+    def old_record(self, symbol: str, data: bytes, record: pd.DataFrame) -> OldRecord:
+        """A stored record that is not the lake's own, with its old source and its comparison
+        with the lake's ``record``. One that cannot be read as a record is still archived; its
+        row carries why it could not be compared."""
         try:
             comparison = migration.compare_records(store_mod.record_from_bytes(data), record)
         except (ValueError, TypeError, KeyError, OSError) as exc:
             comparison = {"comparison_error": f"{type(exc).__name__}: {exc}"[:300]}
-        return OldRecord(data, tag, self.old_source(symbol), comparison)
+        return OldRecord(data, self.old_source(symbol), comparison)
 
     def old_source(self, symbol: str) -> str:
         """The catalog's source of the stored record; a move that was archived and then
@@ -577,42 +637,52 @@ class _Sync:
             prices_from_yfinance=symbol in self.run.yfinance_priced,
             digest="",
             withheld=held,
+            record_sha=before.record_sha if (before := self.previous.symbols.get(symbol)) else None,
         )
 
-    def claim(self, symbol: str) -> LakeEntry | None:
-        """The entry that marks ``symbol`` as the lake's while its new record is stored.
+    def claim(self, outcome: Outcome) -> LakeEntry:
+        """The entry that marks the symbol as the lake's while its new record is stored.
 
         Its dates are those of the record now stored (the previous lake entry's, or the
         catalog's), and its digest is empty, so a run that fails to store the record rewrites it.
+        A symbol with no dated entry gets one with no dates, which is never served.
         """
+        symbol = outcome.symbol
         before = self.previous.symbols.get(symbol)
         if before is not None:
             return before.model_copy(update={"digest": ""})
         base = self.base.symbols.get(symbol)
-        if base is None or base.last_date is None or base.adjusted_through is None:
-            return None
-        fields = base.model_dump(exclude={"source"})
-        return LakeEntry(**fields, source=lake_mod.LAKE_SOURCE, digest="")
+        if base is not None and base.last_date is not None and base.adjusted_through is not None:
+            fields = base.model_dump(exclude={"source"})
+            return LakeEntry(**fields, source=lake_mod.LAKE_SOURCE, digest="")
+        assert outcome.entry is not None
+        return outcome.entry.model_copy(
+            update={
+                "first_date": None,
+                "last_date": None,
+                "adjusted_through": None,
+                "status": "unavailable",
+                "reason": manifest_mod.REASON_NO_DATA,
+                "digest": "",
+                "record_sha": None,
+            }
+        )
 
     def store_record(self, outcome: Outcome) -> StoreFailure | None:
         """Store one record; ``None`` when stored.
 
-        The lake's own record is replaced as it is. Any other stored record is replaced only
-        while it still holds the bytes that were read and archived, and an absent one only
-        while it is still absent (conditional writes): a refusal is a ``changed`` failure.
+        A stored record is replaced only while it still holds the bytes that were read (and
+        archived when they were not the lake's), an absent one only while it is still absent
+        (conditional writes): a refusal is a ``changed`` failure.
         """
         assert outcome.record is not None
         key = store_mod.record_key(outcome.symbol)
         try:
-            if outcome.owned:
-                self.store.put(key, outcome.record)
-                return None
-            tag = outcome.old.tag if outcome.old is not None else None
-            if store_mod.put_if(self.store, key, outcome.record, tag):
+            if store_mod.put_if(self.store, key, outcome.record, outcome.stored_tag):
                 return None
         except store_mod.STORE_ERRORS as exc:
             return StoreFailure(False, f"{type(exc).__name__}: {exc}")
-        return StoreFailure(True, "the stored record changed after it was archived")
+        return StoreFailure(True, "the stored record changed after it was read")
 
     def _settle(self, entry: LakeEntry) -> None:
         entry.status = manifest_mod.status_for(entry, self.d_g)
@@ -845,6 +915,9 @@ def run_sync(
         f"moves {len(moves)}: stored records the lake did not write, archived before the "
         f"lake's replace them{': ' + ', '.join(moves[:20]) if moves else ''}"
     )
+    if moves:
+        sources = Counter(o.old.source for o in outcomes if o.old is not None)
+        emit(f"moves by old source: {dict(sorted(sources.items()))}")
     if dry_run:
         emit("dry run: nothing written")
         return SyncResult(0, synced=False)
@@ -893,9 +966,9 @@ def run_sync(
     writes = [o for o in writes if o.symbol not in unarchived]
     # 2. Claim the symbols whose records are about to change, so that a provider walk running
     #    now neither fetches them nor writes a tail over the record being stored.
-    claims = {o.symbol: job.claim(o.symbol) for o in writes}
+    claims = {o.symbol: job.claim(o) for o in writes}
     if writes:
-        claimed = {s: e for s, e in claims.items() if e is not None}
+        claimed = dict(claims)
         kept = {o.symbol: o.entry for o in outcomes if o.action != "written" and o.entry}
         held = {s: previous.symbols[s] for s in unarchived if s in previous.symbols}
         publish_overlay({**kept, **held, **claimed}, previous.generated_at)
@@ -907,14 +980,10 @@ def run_sync(
     failed = {s: f.text for s, f in failures.items() if f is not None and not f.changed}
     changed = {s: f.text for s, f in failures.items() if f is not None and f.changed}
     for symbol in failed:
-        claim = claims[symbol]
-        if claim is None:
-            taken.pop(symbol, None)
-        else:
-            taken[symbol] = claim
+        taken[symbol] = claims[symbol]
     for symbol in changed:
         hold_back(symbol)
-    restore = {s for s in changed if s not in previous.symbols and s in base.symbols}
+    withdrawn = {s: claims[s] for s in changed if s not in previous.symbols}
     # 4. The overlay of this run, then the catalog. A run with failures is not recorded as
     #    synced, so the next poll stores what is missing (the rest is unchanged by digest).
     problems = bool(failed or changed or unarchived)
@@ -924,12 +993,19 @@ def run_sync(
 
     def change(document: Any) -> dict[str, Any]:
         manifest = Manifest.model_validate(document or {})
+        # A withdrawn claim may have reached the catalog through another writer: where the
+        # catalog holds exactly that claim, the entry read at the start goes back (or none).
+        reached = {
+            symbol
+            for symbol, claim in withdrawn.items()
+            if _is_claim(manifest.symbols.get(symbol), claim)
+        }
         lake_mod.apply_lake(manifest, overlay, job.d_g)
-        for symbol in restore:
-            # A claim published in step 2 may have reached the catalog through another writer.
-            current = manifest.symbols.get(symbol)
-            if current is None or current.source in (lake_mod.LAKE_SOURCE, "seed"):
+        for symbol in reached:
+            if symbol in base.symbols:
                 manifest.symbols[symbol] = base.symbols[symbol].model_copy()
+            else:
+                manifest.symbols.pop(symbol, None)
         manifest_mod.fill_names(manifest, fills)
         return manifest.to_json()
 
@@ -1093,8 +1169,12 @@ def _poll_steps(
     if step.store_error is not None:
         emit(f"ALERT sync_lake: TSP record(s) could not be stored: {step.store_error}")
         code = 1
-    if step.error is not None and not step.current and at_last_poll(now, windows):
-        emit(f"ALERT sync_lake: the TSP funds are behind at the window's last poll: {step.error}")
+    if not step.current and at_last_poll(now, windows):
+        why = step.error or step.store_error or "the tsp.gov file does not reach it yet"
+        emit(
+            f"ALERT sync_lake: the TSP funds are behind {latest_closed_session(now)} at the "
+            f"window's last poll: {why}"
+        )
         code = 1
     d_g = generation_date(now)
     late = late_funds(manifest_mod.load_manifest(store), result.watched, d_g)
