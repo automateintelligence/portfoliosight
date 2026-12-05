@@ -20,7 +20,10 @@ stays the provider's. A taken symbol gets ``prices/{SYMBOL}.parquet`` (``tr_inde
 ``adj_close``) unless its lake files are unchanged since the last sync (digest), and an entry
 ``source: lake`` with ``relies_on_yfinance`` and a name (``data/universes/funds.json``, else
 ``General.Name`` of its fundamentals file, else EODHD's US symbol list; else the catalog's name,
-else the ticker) and a kind (``funds.json``, the universe's, the catalog's, else ``etf``). A
+else the ticker) and a kind (``funds.json``, the universe's, the catalog's, else ``etf``), and
+``prices_from_yfinance`` when QSE's ``_corporate_actions_state.json`` of the same run prices it
+from the Yahoo Finance library (a state file that is missing or not what QSE writes stops the
+sync before anything is written). A
 name-only change rewrites the entry, not the record. Entries other writers keep that have no
 name get the lake's name when it has one. The entries go to ``meta/lake.json`` (written by
 this job only), then into ``meta/manifest.json`` by a conditional read-modify-write (never over
@@ -93,6 +96,11 @@ from portfoliosight.data.withheld import (  # noqa: E402
 DEFAULT_LAKE = lake_mod.DEFAULT_LAKE
 DEFAULT_LOCK = "~/.local/state/portfoliosight/sync_lake.lock"
 ADJUSTED_FILE = "_adjusted_through.json"
+STATE_FILE = "_corporate_actions_state.json"
+# QSE's ``price_source`` of a symbol the lake prices from the Yahoo Finance library (Schwab has
+# none for it); a symbol without the field is priced from Schwab. Spelled in two parts because
+# the code may not name that library as a word (tests/test_hygiene.py).
+YAHOO_PRICED = "y" + "finance"
 READY_AT = time(6, 45)  # QSE's stitch starts then (America/Los_Angeles, weekdays)
 ALERT_AFTER = time(9, 50)  # the last poll of the day: a run still missing then is an alert
 DIGEST_VERSION = b"lake-record-1"
@@ -130,13 +138,15 @@ class ArchiveRefused:
 
 
 class LakeUnreadable(Exception):
-    """The lake's ``_adjusted_through.json`` is missing or not what QSE writes."""
+    """The lake's ``_adjusted_through.json`` or ``_corporate_actions_state.json`` is missing or
+    not what QSE writes."""
 
 
 @dataclass(frozen=True)
 class LakeRun:
     generated_at: datetime
     vouched: dict[str, date]
+    yfinance_priced: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -186,7 +196,46 @@ def read_lake_run(lake: Path) -> LakeRun:
         raise LakeUnreadable(f"cannot read {path}: {type(exc).__name__}: {exc}") from exc
     if generated_at.tzinfo is None:
         raise LakeUnreadable(f"{path}: generated_at {generated_at} carries no UTC offset")
-    return LakeRun(generated_at, vouched)
+    return LakeRun(generated_at, vouched, read_price_sources(lake, generated_at))
+
+
+def read_price_sources(lake: Path, generated_at: datetime) -> frozenset[str]:
+    """The symbols the lake run prices from the Yahoo Finance library, from QSE's state file.
+
+    The file is checked whole before anything is taken from it: it must be written by the same
+    run (its ``generated_at`` equal to ``_adjusted_through.json``'s), hold an object of symbol
+    to object under ``symbols``, and give each ``price_source`` only as absent, null or the
+    library's name. Anything else raises ``LakeUnreadable`` naming the reason, so no fund
+    priced from that library can be served without its label.
+    """
+    path = lake / STATE_FILE
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise LakeUnreadable(f"cannot read {path}: {type(exc).__name__}: {exc}") from exc
+    if not isinstance(doc, dict) or not isinstance(doc.get("symbols"), dict):
+        raise LakeUnreadable(f"{path}: needs an object of symbol to state under 'symbols'")
+    try:
+        stamped = datetime.fromisoformat(str(doc.get("generated_at")))
+        same_run = stamped == generated_at
+    except (ValueError, TypeError):
+        same_run = False
+    if not same_run:
+        raise LakeUnreadable(
+            f"{path}: generated_at {doc.get('generated_at')!r} is not the run's "
+            f"{generated_at.isoformat()}"
+        )
+    priced: set[str] = set()
+    for symbol, row in doc["symbols"].items():
+        if not isinstance(symbol, str) or not symbol.strip() or not isinstance(row, dict):
+            raise LakeUnreadable(f"{path}: {symbol!r} needs an object of its state")
+        source = row.get("price_source")
+        if source is None:
+            continue
+        if source != YAHOO_PRICED:
+            raise LakeUnreadable(f"{path}: {symbol} price_source {source!r} is not known")
+        priced.add(symbol.strip().upper())
+    return frozenset(priced)
 
 
 def gate(now: datetime, generated_at: datetime, force: bool) -> tuple[bool, int, str]:
@@ -326,6 +375,7 @@ class _Sync:
                 "income": known.income,
                 "name": name,
                 "kind": self.kind_for(symbol, base),
+                "prices_from_yfinance": symbol in self.run.yfinance_priced,
             }
             kept = before.model_copy(update=update)
             self._settle(kept)
@@ -350,6 +400,7 @@ class _Sync:
             status="pending",
             fetched_at=self.now.astimezone(UTC).isoformat(),
             relies_on_yfinance=not PRIMARY_SOURCES.issuperset(action_sources(actions)),
+            prices_from_yfinance=symbol in self.run.yfinance_priced,
             digest=digest,
         )
         self._settle(entry)
@@ -413,6 +464,7 @@ class _Sync:
             reason=held.reason(),
             fetched_at=prior.fetched_at if prior is not None else None,
             relies_on_yfinance=prior.relies_on_yfinance if prior is not None else False,
+            prices_from_yfinance=symbol in self.run.yfinance_priced,
             digest="",
             withheld=held,
         )

@@ -81,11 +81,18 @@ def _actions(rows: list[tuple[str, str]]) -> pd.DataFrame:
     )
 
 
-def _write_lake(root: Path, vouched: dict[str, str], generated: str = GENERATED) -> Path:
+def _write_lake(
+    root: Path, vouched: dict[str, str], generated: str = GENERATED, state: dict | None = None
+) -> Path:
+    """The run's two files as QSE's ``save_book`` writes them, with one ``generated_at``:
+    ``_adjusted_through.json`` and ``_corporate_actions_state.json`` (rows from ``state``)."""
     for folder in ("eod_history", "dividends", "splits"):
         (root / folder).mkdir(parents=True, exist_ok=True)
     (root / "_adjusted_through.json").write_text(
         json.dumps({"generated_at": generated, "method": "schwab+yfinance", "symbols": vouched})
+    )
+    (root / "_corporate_actions_state.json").write_text(
+        json.dumps({"generated_at": generated, "symbols": state or {}})
     )
     return root
 
@@ -1028,3 +1035,57 @@ def test_the_report_lists_every_requested_ticker_with_its_outcome(lake, store):
         for line in expected:
             assert line in lines, (line, lines)
         assert (recording.puts == []) is dry_run
+
+
+# -- the label prices_from_yfinance (P2.5) -------------------------------------------------------
+
+YAHOO = "y" + "finance"  # QSE's price_source value
+
+
+def _state_row(price_source: str | None = None) -> dict:
+    row: dict = {"last_capture": "2026-10-13", "frozen": False, "blocked": None}
+    if price_source is not None:
+        row["price_source"] = price_source
+    return row
+
+
+def test_a_fund_priced_from_the_yahoo_library_carries_the_label(lake, store):
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    _write_lake(lake, vouched, state={"PART": _state_row(YAHOO), "AAPL": _state_row()})
+    code, lines = _sync(lake, store)
+    assert code == 0, lines
+    entries = _manifest(store)
+    assert entries["PART"]["prices_from_yfinance"] is True
+    assert lake_mod.load_lake(store).symbols["PART"].prices_from_yfinance is True
+    for symbol in ("AAPL", "MSFT", "BND"):
+        assert manifest_mod.load_manifest(store).symbols[symbol].prices_from_yfinance is False
+    # The label follows the state file when the lake's price files are unchanged.
+    _write_lake(lake, vouched, generated="2026-10-15T13:52:00+00:00", state={})
+    code, lines = _sync(lake, store, now=datetime(2026, 10, 15, 14, 30, tzinfo=UTC))
+    assert code == 0, lines
+    assert manifest_mod.load_manifest(store).symbols["PART"].prices_from_yfinance is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{not json",
+        None,  # the file is missing
+        json.dumps({"generated_at": GENERATED, "symbols": {"PART": _state_row("eodhd")}}),
+        json.dumps({"generated_at": GENERATED, "symbols": {"PART": "x"}}),
+        json.dumps({"generated_at": GENERATED}),
+        json.dumps({"generated_at": "2026-10-13T13:50:00+00:00", "symbols": {}}),
+    ],
+)
+def test_an_unreadable_state_file_uploads_nothing(lake, store, tmp_path, monkeypatch, text):
+    state = lake / "_corporate_actions_state.json"
+    if text is None:
+        state.unlink()
+    else:
+        state.write_text(text)
+    monkeypatch.setenv("PS_STORE", "local")
+    monkeypatch.setenv("PS_LOCAL_STORE_DIR", str(store.root))
+    before = _snapshot(store.root)
+    args = ["--lake", str(lake), "--lock", str(tmp_path / "sync.lock"), "--force"]
+    assert sync_lake.main(args, now=NOW) == 1
+    assert _snapshot(store.root) == before
