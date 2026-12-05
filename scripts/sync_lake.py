@@ -52,6 +52,7 @@ import logging
 import os
 import re
 import sys
+import time as time_mod
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -77,11 +78,13 @@ from portfoliosight.data.calendar import (  # noqa: E402
 )
 from portfoliosight.data.lake import LakeEntry, LakeOverlay  # noqa: E402
 from portfoliosight.data.manifest import Manifest, ManifestEntry  # noqa: E402
+from portfoliosight.data.providers.tsp import TspProvider  # noqa: E402
 from portfoliosight.data.secrets import (  # noqa: E402
     RedactingFilter,
     install_redaction,
     redacted_traceback,
 )
+from portfoliosight.data.tsp_sync import TspFile, sync_tsp  # noqa: E402
 from portfoliosight.data.universe import (  # noqa: E402
     FundMeta,
     SymbolInfo,
@@ -147,6 +150,15 @@ class ArchiveRefused:
 class LakeUnreadable(Exception):
     """The lake's ``_adjusted_through.json`` or ``_corporate_actions_state.json`` is missing or
     not what QSE writes."""
+
+
+@dataclass(frozen=True)
+class SyncResult:
+    """A sync's exit code, and whether the lake run of the window in force is synced (by this
+    sync or an earlier one)."""
+
+    code: int
+    synced: bool
 
 
 @dataclass(frozen=True)
@@ -697,7 +709,7 @@ def _unheld(store: store_mod.Store, base: Manifest, withheld: Mapping[str, Withh
     }
 
 
-def sync(
+def run_sync(
     *,
     lake: Path,
     store: store_mod.Store,
@@ -709,8 +721,9 @@ def sync(
     funds: Mapping[str, FundMeta] = NO_FUNDS,
     windows: tuple[Window, ...] = STANDARD_WINDOWS,
     emit: Emit = logger.info,
-) -> int:
-    """One sync; returns the exit code (0 also for waiting, weekend and already synced).
+) -> SyncResult:
+    """One sync: its exit code (0 also for waiting, weekend and already synced) and whether the
+    lake run of the window in force is now synced.
 
     ``funds`` is ``funds.json`` (``load_funds``): its name and kind come first for a taken
     symbol it lists; ``main`` passes the committed file.
@@ -719,19 +732,19 @@ def sync(
     go, code, message = gate(now, run.generated_at, force, windows)
     emit(message)
     if not go:
-        return code
+        return SyncResult(code, synced=False)
     universe = tiers or load_tiers()
     info = {s: known for s, known in universe.info().items() if not is_tsp(s)}
     try:
         withheld = load_withheld(withheld_file, info)
     except WithheldError as exc:
         emit(f"ALERT sync_lake: the withheld list is refused, nothing uploaded: {exc}")
-        return 1
+        return SyncResult(1, synced=False)
     try:
         report = migration.read_report(store)
     except migration.MigrationReportInvalid as exc:
         emit(f"ALERT sync_lake: {migration.MIGRATION_KEY} is refused, nothing uploaded: {exc}")
-        return 1
+        return SyncResult(1, synced=False)
     previous = lake_mod.load_lake(store)
     base = manifest_mod.load_manifest(store)
     recheck = {s for s, e in previous.symbols.items() if mismatched(base.symbols.get(s), e)}
@@ -746,7 +759,7 @@ def sync(
     unheld = _unheld(store, base, withheld)
     if synced and not force and not recheck and not strays and not relisted and not unheld:
         emit(f"the lake run generated at {run.generated_at.isoformat()} is already synced")
-        return 0
+        return SyncResult(0, synced=True)
     if recheck:
         emit(f"{len(recheck)} lake entries were replaced in the manifest; rewriting them")
     if relisted:
@@ -794,10 +807,10 @@ def sync(
     )
     if dry_run:
         emit("dry run: nothing written")
-        return 0
+        return SyncResult(0, synced=False)
     if read_lake_run(lake).generated_at != run.generated_at:
         emit("ALERT sync_lake: the lake changed during the sync; catalog not updated, rerun")
-        return 1
+        return SyncResult(1, synced=False)
 
     def publish_overlay(symbols: dict[str, LakeEntry], generated_at: str | None) -> LakeOverlay:
         overlay = LakeOverlay(
@@ -925,9 +938,58 @@ def sync(
             f"retries them: {sample(failed)}"
         )
     if problems:
-        return 1
+        return SyncResult(1, synced=False)
     emit(f"synced the lake run generated at {run.generated_at.isoformat()}")
-    return 0
+    return SyncResult(0, synced=True)
+
+
+def sync(**kwargs: Any) -> int:
+    """``run_sync``'s exit code."""
+    return run_sync(**kwargs).code
+
+
+def poll(
+    *,
+    lake: Path,
+    store: store_mod.Store,
+    now: datetime,
+    tsp: TspFile,
+    sleep: Callable[[float], None] = time_mod.sleep,
+    force: bool = False,
+    dry_run: bool = False,
+    tiers: Tiers | None = None,
+    withheld_file: Path = WITHHELD_FILE,
+    funds: Mapping[str, FundMeta] = NO_FUNDS,
+    windows: tuple[Window, ...] = STANDARD_WINDOWS,
+    emit: Emit = logger.info,
+) -> int:
+    """One poll of the job: the lake sync, then, once the window's lake run is synced, the TSP
+    funds (``sync_tsp``). The dry run fetches nothing from tsp.gov."""
+    result = run_sync(
+        lake=lake,
+        store=store,
+        now=now,
+        force=force,
+        dry_run=dry_run,
+        tiers=tiers,
+        withheld_file=withheld_file,
+        funds=funds,
+        windows=windows,
+        emit=emit,
+    )
+    if not result.synced or dry_run:
+        return result.code
+    step = sync_tsp(store, now, tsp, sleep)
+    if not step.requested:
+        emit("tsp: every TSP fund reaches the latest closed session; nothing asked")
+    elif step.error is not None:
+        emit(f"tsp: {step.error}; the funds stay on their dates, the next poll asks again")
+    else:
+        emit(f"tsp: downloaded; records stored: {step.stored}; current: {step.current}")
+    if step.store_error is not None:
+        emit(f"ALERT sync_lake: TSP record(s) could not be stored: {step.store_error}")
+        return 1
+    return result.code
 
 
 def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
@@ -955,10 +1017,11 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
             return 0
         try:
             store = store_mod.store_from_env()
-            return sync(
+            return poll(
                 lake=Path(args.lake).expanduser(),
                 store=store,
                 now=moment,
+                tsp=TspProvider(),
                 force=args.force,
                 dry_run=args.dry_run,
                 funds=load_funds(),

@@ -20,8 +20,9 @@ from portfoliosight.data import lake as lake_mod
 from portfoliosight.data import manifest as manifest_mod
 from portfoliosight.data import store as store_mod
 from portfoliosight.data.store import LocalStore
-from portfoliosight.data.universe import FundMeta, Tiers
+from portfoliosight.data.universe import TSP_FUNDS, FundMeta, Tiers
 from tests.data.test_download import Clock, FakeProvider
+from tests.data.test_tsp_sync import FakeTsp
 
 ROOT = Path(__file__).resolve().parents[2]
 LATEST = date(2026, 10, 13)
@@ -1147,3 +1148,68 @@ def test_main_refuses_a_malformed_window_setting(tmp_path, monkeypatch, lake):
     args = ["--lake", str(lake), "--lock", str(tmp_path / "sync.lock")]
     assert sync_lake.main(args, now=NOW) == 1
     assert not (tmp_path / "store").exists()
+
+
+# -- TSP on the laptop (P2.7) --------------------------------------------------------------------
+
+
+def _tsp_poll(lake: Path, store, now: datetime, generated: datetime, provider) -> tuple[int, list]:
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    _write_lake(lake, vouched, generated=generated.isoformat())
+    path = lake.parent / "withheld.json"
+    if not path.exists():
+        path.write_text("{}")
+    lines: list[str] = []
+    code = sync_lake.poll(
+        lake=lake,
+        store=store,
+        now=now,
+        tsp=provider,
+        sleep=lambda _: None,
+        tiers=TIERS,
+        withheld_file=path,
+        emit=lines.append,
+    )
+    return code, lines
+
+
+def test_tsp_is_fetched_after_the_lake_sync_and_stored(lake, store):
+    provider = FakeTsp(days=["2026-10-12", "2026-10-13", "2026-10-14"])
+    code, lines = _tsp_poll(lake, store, _pdt(14, 18, 10), _pdt(14, 18, 7), provider)
+    assert code == 0, lines
+    assert len(provider.calls) == 1
+    entries = _manifest(store)
+    assert entries["AAPL"]["source"] == "lake"  # the lake run was synced first
+    for symbol in TSP_FUNDS:
+        record = store_mod.get_record(store, symbol)
+        assert record["date"].iloc[-1] == pd.Timestamp("2026-10-14")
+        assert (entries[symbol]["source"], entries[symbol]["status"]) == ("tsp", "ok")
+    # The next poll: the run is already synced and TSP is current, so nothing is asked.
+    code, lines = _tsp_poll(lake, store, _pdt(14, 18, 20), _pdt(14, 18, 7), provider)
+    assert code == 0 and len(provider.calls) == 1, lines
+
+
+def test_tsp_is_not_fetched_while_the_lake_run_is_missing(lake, store):
+    provider = FakeTsp(days=["2026-10-13", "2026-10-14"])
+    recording = Recording(store)
+    code, lines = _tsp_poll(lake, recording, _pdt(14, 18, 10), _pdt(14, 17, 59), provider)
+    assert code == 0 and lines[0].startswith("waiting")
+    assert provider.calls == [] and recording.puts == []
+
+
+def test_the_dry_run_asks_tsp_nothing(lake, store):
+    provider = FakeTsp(days=["2026-10-13", "2026-10-14"])
+    recording = Recording(store)
+    path = lake.parent / "withheld.json"
+    path.write_text("{}")
+    code = sync_lake.poll(
+        lake=lake,
+        store=recording,
+        now=NOW,
+        tsp=provider,
+        dry_run=True,
+        tiers=TIERS,
+        withheld_file=path,
+        emit=lambda _: None,
+    )
+    assert code == 0 and provider.calls == [] and recording.puts == []
