@@ -18,8 +18,9 @@ vouched session; except that a tier 1 or 2 fund a
 provider already keeps (source ``tiingo``, ``seed+tiingo`` or ``tsp``, not ``unavailable``)
 stays the provider's. A taken symbol gets ``prices/{SYMBOL}.parquet`` (``tr_index`` from
 ``adj_close``) unless its lake files are unchanged since the last sync (digest), and an entry
-``source: lake`` with ``relies_on_yfinance`` and the lake's name for it (``General.Name`` of its
-fundamentals file, else EODHD's US symbol list; else the catalog's name, else the ticker). A
+``source: lake`` with ``relies_on_yfinance`` and a name (``data/universes/funds.json``, else
+``General.Name`` of its fundamentals file, else EODHD's US symbol list; else the catalog's name,
+else the ticker) and a kind (``funds.json``, the universe's, the catalog's, else ``etf``). A
 name-only change rewrites the entry, not the record. Entries other writers keep that have no
 name get the lake's name when it has one. The entries go to ``meta/lake.json`` (written by
 this job only), then into ``meta/manifest.json`` by a conditional read-modify-write (never over
@@ -46,6 +47,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pandas as pd
@@ -68,7 +70,14 @@ from portfoliosight.data.secrets import (  # noqa: E402
     install_redaction,
     redacted_traceback,
 )
-from portfoliosight.data.universe import SymbolInfo, Tiers, is_tsp, load_tiers  # noqa: E402
+from portfoliosight.data.universe import (  # noqa: E402
+    FundMeta,
+    SymbolInfo,
+    Tiers,
+    is_tsp,
+    load_funds,
+    load_tiers,
+)
 from portfoliosight.data.withheld import (  # noqa: E402
     WITHHELD_FILE,
     Withheld,
@@ -83,6 +92,7 @@ READY_AT = time(6, 45)  # QSE's stitch starts then (America/Los_Angeles, weekday
 ALERT_AFTER = time(9, 50)  # the last poll of the day: a run still missing then is an alert
 DIGEST_VERSION = b"lake-record-1"
 THREADS = 8
+NO_FUNDS: Mapping[str, FundMeta] = MappingProxyType({})
 # QSE's repair filled the lake's dividend and split rows after this day partly from the Yahoo
 # Finance library. Only these two sources are primary; an entry with any other source among its
 # rows after the day is flagged ``relies_on_yfinance`` (an allow-list: a new source is flagged too).
@@ -226,11 +236,26 @@ class _Sync:
     recheck: set[str]
     names: lake_mod.LakeNames
     withheld: Mapping[str, Withheld]
+    funds: Mapping[str, FundMeta]
 
     def __post_init__(self) -> None:
         self.d_g = generation_date(self.now)
         latest = max(self.run.vouched.values())
         self.floor = session_back(latest, manifest_mod.SERVED_WITHIN_SESSIONS)
+
+    def name_for(self, symbol: str, prior: ManifestEntry | None) -> str:
+        """``funds.json``, the lake's files, the catalog's current name, then the ticker."""
+        listed = self.funds.get(symbol)
+        if listed is not None:
+            return listed.name
+        return self.names.name(symbol) or (prior.name if prior is not None else None) or symbol
+
+    def kind_for(self, symbol: str, prior: ManifestEntry | None) -> str:
+        """``funds.json``, the universe's kind, the catalog's, then ``etf``."""
+        listed = self.funds.get(symbol)
+        if listed is not None:
+            return listed.kind
+        return self.info[symbol].kind or (prior.kind if prior is not None else "etf")
 
     def take(self, symbol: str) -> Outcome:
         held = self.withheld.get(symbol)
@@ -250,11 +275,16 @@ class _Sync:
             return Outcome(symbol, "skipped", SKIP_BEHIND)
         actions = [self.lake / folder / f"{symbol}.parquet" for folder in ("dividends", "splits")]
         digest = file_digest(day, [eod, *actions])
-        name = self.names.name(symbol) or (base.name if base is not None else None) or symbol
+        name = self.name_for(symbol, base)
         before = self.previous.symbols.get(symbol)
         if before is not None and before.digest == digest and symbol not in self.recheck:
             # The record is unchanged; the entry still carries the lake's current name.
-            update = {"tier": known.tier, "income": known.income, "name": name}
+            update = {
+                "tier": known.tier,
+                "income": known.income,
+                "name": name,
+                "kind": self.kind_for(symbol, base),
+            }
             kept = before.model_copy(update=update)
             self._settle(kept)
             return Outcome(symbol, "unchanged", entry=kept)
@@ -266,7 +296,7 @@ class _Sync:
         record = lake_mod.eod_to_record(frame, day)
         entry = LakeEntry(
             name=name,
-            kind=known.kind or (base.kind if base is not None else "etf"),
+            kind=self.kind_for(symbol, base),
             tier=known.tier,
             income=known.income,
             source=lake_mod.LAKE_SOURCE,
@@ -294,8 +324,8 @@ class _Sync:
             return None if day is None else min(day, held.good_through)
 
         return LakeEntry(
-            name=self.names.name(symbol) or (prior.name if prior is not None else None) or symbol,
-            kind=known.kind or (prior.kind if prior is not None else "etf"),
+            name=self.name_for(symbol, prior),
+            kind=self.kind_for(symbol, prior),
             tier=known.tier,
             income=known.income,
             source=lake_mod.LAKE_SOURCE,
@@ -424,9 +454,14 @@ def sync(
     dry_run: bool = False,
     tiers: Tiers | None = None,
     withheld_file: Path = WITHHELD_FILE,
+    funds: Mapping[str, FundMeta] = NO_FUNDS,
     emit: Emit = logger.info,
 ) -> int:
-    """One sync; returns the exit code (0 also for waiting, weekend and already synced)."""
+    """One sync; returns the exit code (0 also for waiting, weekend and already synced).
+
+    ``funds`` is ``funds.json`` (``load_funds``): its name and kind come first for a taken
+    symbol it lists; ``main`` passes the committed file.
+    """
     run = read_lake_run(lake)
     go, code, message = gate(now, run.generated_at, force)
     emit(message)
@@ -462,7 +497,9 @@ def sync(
         emit(f"withheld but served or not catalogued as withheld: {', '.join(sorted(unheld))}")
 
     names = lake_mod.LakeNames(lake)
-    job = _Sync(lake, store, now, dry_run, run, info, base, previous, recheck, names, withheld)
+    job = _Sync(
+        lake, store, now, dry_run, run, info, base, previous, recheck, names, withheld, funds
+    )
     emit(
         f"lake {lake}: {len(run.vouched)} symbols vouched, latest session "
         f"{max(run.vouched.values())}, taken from {job.floor}; D_G {job.d_g}"
@@ -570,6 +607,7 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
                 now=moment,
                 force=args.force,
                 dry_run=args.dry_run,
+                funds=load_funds(),
             )
         except LakeUnreadable as exc:
             logger.error("ALERT sync_lake: %s", exc)

@@ -19,7 +19,7 @@ from portfoliosight.data import lake as lake_mod
 from portfoliosight.data import manifest as manifest_mod
 from portfoliosight.data import store as store_mod
 from portfoliosight.data.store import LocalStore
-from portfoliosight.data.universe import Tiers
+from portfoliosight.data.universe import FundMeta, Tiers
 from tests.data.test_download import Clock, FakeProvider
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -745,3 +745,17 @@ def test_a_first_view_write_that_failed_is_redone_by_the_next_poll(lake, store):
     code, lines = _sync(lake, store)
     assert code == 0, lines
     assert "MSFT" in _listed(store) and "AAPL" not in _listed(store)
+
+
+def test_name_and_kind_come_from_funds_json(lake, store):
+    """``funds.json`` names and kinds a taken fund before the lake's files; a symbol outside
+    it keeps the lake's name."""
+    _fundamentals(lake, {"BND": _general("Lake Name For BND"), "AAPL": _general("Apple Inc.")})
+    funds = {"BND": FundMeta("Vanguard Total Bond Market ETF", "mutual_fund")}
+    code, lines = _sync(lake, store, funds=funds)
+    assert code == 0, lines
+    bnd = _manifest(store)["BND"]
+    assert (bnd["name"], bnd["kind"]) == ("Vanguard Total Bond Market ETF", "mutual_fund")
+    assert lake_mod.load_lake(store).symbols["BND"].kind == "mutual_fund"
+    aapl = _manifest(store)["AAPL"]
+    assert (aapl["name"], aapl["kind"]) == ("Apple Inc.", "stock")
