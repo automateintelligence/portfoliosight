@@ -157,6 +157,22 @@ class _Planned:
     revised: bytes | None = None
 
 
+KEPT_COLUMNS = ("close", "tr_index", "div_cash", "split_factor")
+# The index of a whole record rebuilt from the file and of one the nightly extended agree to
+# rounding; a larger difference is a revision.
+INDEX_RTOL = 1e-9
+
+
+def _keeps(old: Mapping[str, np.ndarray], new: Mapping[str, np.ndarray]) -> bool:
+    """The new record holds every stored value on the stored dates: prices, cash and splits
+    exactly, the total-return index to rounding."""
+    exact = all(
+        np.array_equal(old[c], new[c], equal_nan=True) for c in KEPT_COLUMNS if c != "tr_index"
+    )
+    index = np.allclose(old["tr_index"], new["tr_index"], rtol=INDEX_RTOL, atol=0.0, equal_nan=True)
+    return exact and bool(index)
+
+
 def _plan(store: store_mod.Store, frames: Mapping[str, pd.DataFrame]) -> list[_Planned]:
     """Each fund's whole record from the file, checked against the stored one before anything
     is written: a stored date the file no longer holds refuses the whole file."""
@@ -173,7 +189,7 @@ def _plan(store: store_mod.Store, frames: Mapping[str, pd.DataFrame]) -> list[_P
         try:
             stored = store_mod.record_from_bytes(old)
             old_days = pd.DatetimeIndex(stored["date"])
-            old_close = stored["close"].to_numpy(dtype=float)
+            old_values = {c: stored[c].to_numpy(dtype=float) for c in KEPT_COLUMNS}
         except (ValueError, KeyError, TypeError, OSError) as exc:
             raise TspAnswerRefused(f"{symbol}: the stored record cannot be read: {exc}") from exc
         new_days = pd.DatetimeIndex(record["date"])
@@ -181,8 +197,9 @@ def _plan(store: store_mod.Store, frames: Mapping[str, pd.DataFrame]) -> list[_P
         if len(gone):
             lost.append(f"{symbol} lacks {len(gone)} stored date(s) from {gone[0].date()}")
             continue
-        new_close = record["close"].to_numpy(dtype=float)[new_days.get_indexer(old_days)]
-        revised = None if np.array_equal(new_close, old_close) else old
+        rows = new_days.get_indexer(old_days)
+        new_values = {c: record[c].to_numpy(dtype=float)[rows] for c in KEPT_COLUMNS}
+        revised = None if _keeps(old_values, new_values) else old
         planned.append(_Planned(symbol, record, data, tag, data == old, revised))
     if lost:
         raise TspAnswerRefused("the file lost history, nothing replaced: " + "; ".join(lost))

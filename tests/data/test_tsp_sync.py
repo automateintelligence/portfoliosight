@@ -280,3 +280,15 @@ def test_a_revised_price_whose_archive_fails_is_not_replaced(tmp_path):
     assert store.get("prices/TSP-C.parquet") == old_c
     assert result.store_error is not None and "TSP-C" in result.store_error
     assert manifest_mod.load_manifest(store).symbols["TSP-C"].last_date == date(2026, 11, 16)
+
+
+def test_a_stored_record_whose_index_differs_is_archived_before_the_replace(tmp_path):
+    store = _store(tmp_path)
+    frame = store_mod.get_record(store, "TSP-F")
+    frame["tr_index"] = frame["tr_index"] * 2.0  # same prices, another total-return index
+    store_mod.put_record(store, "TSP-F", frame)
+    old_f = store.get("prices/TSP-F.parquet")
+    result = sync_tsp(store, EVENING, FakeTsp(), lambda _: None)
+    assert result.stored and result.store_error is None
+    assert store.list("archive/") == ["archive/prices/TSP-F.tsp.parquet"]
+    assert store.get("archive/prices/TSP-F.tsp.parquet") == old_f
