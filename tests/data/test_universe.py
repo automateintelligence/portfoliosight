@@ -78,16 +78,30 @@ def test_tier2_is_appendix_a_with_income_tags():
 def test_tier3_is_the_qse_core_list_then_the_qse_portfoliosight_list():
     tiers = universe.load_tiers()
     core, added = _file_symbols(QSE_CORE), _file_symbols(QSE_PORTFOLIOSIGHT)
-    assert len(core) == 1038 and len(added) == 356 == len(set(added))
+    assert len(core) == 1038 and len(added) == 633 == len(set(added))
+    header = QSE_PORTFOLIOSIGHT.read_text(encoding="utf-8").splitlines()[0]
+    assert re.search(r"\(633 symbols\)\.$", header), header  # the header counts what the file holds
     assert not set(core) & set(added)
-    asked = [s for s in REQUESTED if s not in core]  # FCX, TSM, WMT and B are on the core list
-    assert len(asked) == 29
+    # Every requested ticker is on one of QSE's lists now, so none is left for the third file.
+    asked = [s for s in REQUESTED if s not in core and s not in added]
+    assert asked == []
     assert list(tiers.tier3) == core + added + asked
     overlap = set(tiers.tier3) & set(tiers.tier2)
-    assert len(tiers.tier3_only()) == 1038 + 356 + 29 - len(overlap)
+    assert len(tiers.tier3_only()) == 1038 + 633 + 0 - len(overlap)
     assert not set(tiers.tier3_only()) & set(tiers.tier2)
     assert {"VTI", "SGOV", "AGG", "IWB"} <= overlap  # IWB is in the added list and in tier 2
-    assert list(tiers.tier3_only()[-2:]) == ["IXN", "TW"]
+    assert list(tiers.tier3_only()[-3:]) == ["XRAY", "YETI", "ZION"]  # the end of QSE's list
+
+
+def test_every_wanted_symbol_is_on_a_qse_list():
+    """QSE's lake fetches only what its two lists name, so a wanted symbol on neither list has no
+    prices (spec 2026-11-16 section 4)."""
+    tiers = universe.load_tiers()
+    on_a_qse_list = set(_file_symbols(QSE_CORE)) | set(_file_symbols(QSE_PORTFOLIOSIGHT))
+    wanted = {*tiers.tier1, *tiers.tier2, *tiers.requested}
+    checked = {s for s in wanted if not universe.is_tsp(s) and s not in tiers.notes}
+    assert "VTSAX" in checked and "NSRGY" in checked and "FIENX" not in checked
+    assert sorted(checked - on_a_qse_list) == []
 
 
 def test_the_starter_slice_stays_inside_the_qse_core_list():
@@ -96,7 +110,7 @@ def test_the_starter_slice_stays_inside_the_qse_core_list():
     tier2, tier1 = set(tiers.tier2), set(tiers.tier1)
     core_only = [s for s in core if s not in tier2]
     added_only = [s for s in added if s not in tier2]
-    asked_only = [s for s in REQUESTED if s not in core and s not in tier2]
+    asked_only = [s for s in REQUESTED if s not in core and s not in added and s not in tier2]
     assert universe.priority_order("starter", tiers, only_tiers=(3,)) == core_only[:130]
     assert not set(added_only + asked_only) & set(universe.priority_order("starter", tiers))
     # Power walks them last, but for the preset stocks tier 1 already holds; the walk itself
@@ -509,11 +523,14 @@ def test_a_requested_ticker_already_listed_keeps_its_place():
     for symbol in ("FCX", "TSM", "WMT", "B"):
         assert list(tiers.tier3).count(symbol) == 1
         assert symbol in _file_symbols(QSE_CORE)
-    core_end = len(_file_symbols(QSE_CORE)) + len(_file_symbols(QSE_PORTFOLIOSIGHT))
-    on_core = {"FCX", "TSM", "WMT", "B"}
-    assert list(tiers.tier3[core_end:]) == [s for s in REQUESTED if s not in on_core]
+    core, added = _file_symbols(QSE_CORE), _file_symbols(QSE_PORTFOLIOSIGHT)
+    for symbol in REQUESTED:  # on QSE's second list too: listed once, in the place QSE's list gives
+        assert list(tiers.tier3).count(symbol) == 1
+        assert symbol in core or symbol in added
+    qse_end = len(core) + len(added)
+    assert list(tiers.tier3[qse_end:]) == [s for s in REQUESTED if s not in core and s not in added]
     assert len(tiers.requested) == 33
-    assert len(tiers.tier3) == 1038 + 356 + 29
+    assert len(tiers.tier3) == 1038 + 633
 
 
 def test_requested_file_is_the_third_tier_3_file_and_is_named_in_tiers_json(tmp_path):
