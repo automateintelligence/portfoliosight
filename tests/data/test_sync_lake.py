@@ -1816,3 +1816,47 @@ def test_a_requested_ticker_kept_from_an_earlier_run_reports_its_own_reason(lake
     )
     lines = run(datetime(2026, 10, 20, 14, 30, tzinfo=UTC))
     assert "requested MSFT: not yet: no data since 2026-10-13" in lines, lines
+
+
+def test_a_kept_symbol_whose_record_another_writer_replaced_is_handed_back(lake, store):
+    """Another writer replaced MSFT's entry and record while the lake no longer vouches it: the
+    sync does not put its old lake entry over that record. It leaves the other writer's entry,
+    stops holding MSFT, and says so once."""
+    assert _sync(lake, store)[0] == 0
+    entries = _manifest(store)
+    entries["MSFT"] = {**_seed_entry("MSFT", 3, "stock"), "source": "tiingo", "status": "ok"}
+    store_mod.put_json(store, manifest_mod.MANIFEST_KEY, {"symbols": entries})
+    store.put("prices/MSFT.parquet", b"the other writer's record")
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    _write_lake(
+        lake,
+        {s: d for s, d in vouched.items() if s != "MSFT"},
+        generated="2026-10-15T13:52:00+00:00",
+    )
+    now = datetime(2026, 10, 15, 14, 30, tzinfo=UTC)
+    code, lines = _sync(lake, store, now=now)
+    assert code == 1
+    assert any(line.startswith("ALERT sync_lake: 1 kept") and "MSFT" in line for line in lines)
+    assert _manifest(store)["MSFT"]["source"] == "tiingo"
+    assert store.get("prices/MSFT.parquet") == b"the other writer's record"
+    assert "MSFT" not in lake_mod.load_lake(store).symbols
+    assert _sync(lake, store, now=now)[0] == 0  # said once
+
+
+def test_a_kept_symbol_whose_record_is_still_the_lakes_stays_kept_after_a_catalog_change(
+    lake, store
+):
+    assert _sync(lake, store)[0] == 0
+    entries = _manifest(store)
+    entries["MSFT"] = {**entries["MSFT"], "fetched_at": "2026-10-14T20:00:00+00:00"}
+    store_mod.put_json(store, manifest_mod.MANIFEST_KEY, {"symbols": entries})
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    _write_lake(
+        lake,
+        {s: d for s, d in vouched.items() if s != "MSFT"},
+        generated="2026-10-15T13:52:00+00:00",
+    )
+    code, lines = _sync(lake, store, now=datetime(2026, 10, 15, 14, 30, tzinfo=UTC))
+    assert code == 0, lines
+    assert _manifest(store)["MSFT"]["source"] == "lake"
+    assert "MSFT" in lake_mod.load_lake(store).symbols

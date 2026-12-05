@@ -705,6 +705,14 @@ class _Sync:
             record_sha=before.record_sha if (before := self.previous.symbols.get(symbol)) else None,
         )
 
+    def holds_its_record(self, symbol: str) -> bool:
+        """The stored record is the one the sync stored for ``symbol`` (its ``record_sha``)."""
+        before = self.previous.symbols.get(symbol)
+        if before is None or before.record_sha is None:
+            return False
+        stored = store_mod.read_tagged(self.store, store_mod.record_key(symbol))
+        return stored is not None and hashlib.sha256(stored[0]).hexdigest() == before.record_sha
+
     def claim(self, outcome: Outcome) -> LakeEntry:
         """The entry that marks the symbol as the lake's while its new record is stored.
 
@@ -985,7 +993,13 @@ def run_sync(
     # Nothing is released: a symbol the lake took earlier and does not take now keeps its entry
     # and record, its status by the date rule; a ``lake`` entry the overlay lacked is adopted.
     retained: dict[str, LakeEntry] = {}
+    handed_back: list[str] = []
     for symbol in sorted((set(previous.symbols) | strays) - set(taken)):
+        if symbol in recheck and not job.holds_its_record(symbol):
+            # Another writer replaced the entry and the record is not the one the sync stored:
+            # its old lake entry is not put over that record. It is the other writer's now.
+            handed_back.append(symbol)
+            continue
         if symbol in previous.symbols:
             # A symbol now off the withheld list loses the mark; its entry, ended at its last
             # trustworthy day with no vouched date, stays unserved.
@@ -1102,7 +1116,7 @@ def run_sync(
     )
     # 5. The overlay of this run, then the catalog. A run with failures is not recorded as
     #    synced, so the next poll stores what is missing (the rest is unchanged by digest).
-    problems = bool(failed or changed or unarchived)
+    problems = bool(failed or changed or unarchived or handed_back)
     overlay = publish_overlay(
         taken, previous.generated_at if problems else run.generated_at.isoformat()
     )
@@ -1138,6 +1152,11 @@ def run_sync(
     def sample(found: dict[str, str]) -> str:
         return redact("; ".join(f"{s}: {text}" for s, text in sorted(found.items())[:5]))[:600]
 
+    if handed_back:
+        emit(
+            f"ALERT sync_lake: {len(handed_back)} kept symbol(s) whose record another writer "
+            f"replaced are left to it and no longer held: {', '.join(handed_back[:20])}"
+        )
     if unarchived:
         emit(
             f"ALERT sync_lake: {len(unarchived)} old record(s) could not be archived; record "
