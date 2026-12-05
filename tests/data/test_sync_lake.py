@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import logging
 import sys
 from datetime import UTC, date, datetime, time
 from pathlib import Path
@@ -1213,3 +1214,103 @@ def test_the_dry_run_asks_tsp_nothing(lake, store):
         emit=lambda _: None,
     )
     assert code == 0 and provider.calls == [] and recording.puts == []
+
+
+# -- alerts from the sync (P2.8) -----------------------------------------------------------------
+
+HC_URL = "https://hc.example/ping/5b7c-sync-check"
+
+
+class Pings:
+    """A ``post`` that records each request and answers 200, or raises ``fail``."""
+
+    def __init__(self, fail: Exception | None = None):
+        self.calls: list[tuple[str, object]] = []
+        self.fail = fail
+
+    def __call__(self, url, data=None, timeout=None):
+        self.calls.append((url, data))
+        if self.fail is not None:
+            raise self.fail
+        return type("Answer", (), {"status_code": 200})()
+
+
+def _alert_poll(lake, store, now, generated, pings, provider=None, emit=None) -> int:
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    _write_lake(lake, vouched, generated=generated.isoformat())
+    path = lake.parent / "withheld.json"
+    if not path.exists():
+        path.write_text("{}")
+    return sync_lake.poll(
+        lake=lake,
+        store=store,
+        now=now,
+        tsp=provider or FakeTsp(days=["2026-10-13", "2026-10-14", "2026-10-15"]),
+        sleep=lambda _: None,
+        tiers=TIERS,
+        withheld_file=path,
+        env={"PS_SYNC_HC_URL": HC_URL},
+        post=pings,
+        emit=emit or (lambda _: None),
+    )
+
+
+def test_a_run_missing_at_the_last_poll_is_a_failure_and_a_synced_run_a_success(lake, store):
+    pings = Pings()
+    assert _alert_poll(lake, store, _pdt(14, 21, 50), _pdt(14, 6, 50), pings) == 1
+    assert [url for url, _ in pings.calls] == [f"{HC_URL}/fail"]
+    assert b"not complete by 21:50" in pings.calls[0][1]
+    pings = Pings()
+    assert _alert_poll(lake, store, _pdt(15, 7, 30), _pdt(15, 6, 50), pings) == 0
+    assert [url for url, _ in pings.calls] == [HC_URL]
+    # A poll that waits sends nothing.
+    pings = Pings()
+    assert _alert_poll(lake, store, _pdt(15, 18, 10), _pdt(15, 6, 50), pings) == 0
+    assert pings.calls == []
+
+
+def test_a_fund_five_sessions_late_fails_and_is_named(lake, store):
+    tsp = FakeTsp(days=["2026-10-16", "2026-10-19", "2026-10-20"])
+    assert _sync(lake, store)[0] == 0  # BND is the lake's through 2026-10-13
+    pings = Pings()
+    # Tuesday 2026-10-20: the generation date is 2026-10-19, four sessions after 2026-10-13.
+    assert _alert_poll(lake, store, _pdt(20, 7, 30), _pdt(20, 6, 50), pings, tsp) == 0
+    assert [url for url, _ in pings.calls] == [HC_URL]
+    pings = Pings()
+    # Wednesday 2026-10-21: five sessions late.
+    assert _alert_poll(lake, store, _pdt(21, 7, 30), _pdt(21, 6, 50), pings, tsp) == 0
+    assert [url for url, _ in pings.calls] == [f"{HC_URL}/fail"]
+    message = pings.calls[0][1]
+    assert isinstance(message, bytes) and b"5 or more sessions late" in message
+    assert b"BND" in message and b"AAPL" not in message  # tier 3 is not watched
+
+
+def test_a_tsp_file_missing_at_the_windows_last_poll_is_a_failure(lake, store):
+    pings = Pings()
+    failing = FakeTsp(failures=99)
+    assert _alert_poll(lake, store, _pdt(14, 18, 10), _pdt(14, 18, 7), pings, failing) == 0
+    assert [url for url, _ in pings.calls] == [HC_URL]  # not the last poll yet
+    pings = Pings()
+    assert _alert_poll(lake, store, _pdt(14, 21, 50), _pdt(14, 18, 7), pings, failing) == 1
+    assert [url for url, _ in pings.calls] == [f"{HC_URL}/fail"]
+    assert b"tsp.gov" in pings.calls[0][1]
+
+
+def test_the_alert_address_never_reaches_the_log(lake, store, caplog):
+    lines: list[str] = []
+    pings = Pings(fail=ConnectionError(f"Max retries exceeded with url: {HC_URL}"))
+    with caplog.at_level(logging.DEBUG):
+        _alert_poll(lake, store, _pdt(14, 21, 50), _pdt(14, 6, 50), pings, emit=lines.append)
+        _alert_poll(lake, store, _pdt(15, 7, 30), _pdt(15, 6, 50), Pings(), emit=lines.append)
+    assert len(pings.calls) == 1
+    assert "5b7c-sync-check" not in caplog.text and "5b7c-sync-check" not in "\n".join(lines)
+
+
+def test_a_crashed_sync_sends_a_failure(tmp_path, monkeypatch):
+    monkeypatch.setenv("PS_STORE", "local")
+    monkeypatch.setenv("PS_LOCAL_STORE_DIR", str(tmp_path / "store"))
+    monkeypatch.setenv("PS_SYNC_HC_URL", HC_URL)
+    pings = Pings()
+    args = ["--lake", str(tmp_path / "missing"), "--lock", str(tmp_path / "sync.lock")]
+    assert sync_lake.main(args, now=NOW, post=pings) == 1
+    assert [url for url, _ in pings.calls] == [f"{HC_URL}/fail"]

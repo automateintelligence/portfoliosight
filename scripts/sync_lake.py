@@ -37,7 +37,11 @@ anything is written) is not taken: its entry is held ``unavailable`` with the re
 a note in ``tiers.json`` (its data ended, as FIENX) is never taken. A stored record the lake did
 not write is archived before the lake's replaces it (``portfoliosight/data/migration.py``): copied
 to ``archive/prices/{SYMBOL}.{old source}.parquet`` and read back, reported in
-``meta/migration.json``, then replaced only while it still holds the archived bytes. The R2 keys
+``meta/migration.json``, then replaced only while it still holds the archived bytes.
+
+Once a window's lake run is synced, the job fetches the 16 TSP funds from tsp.gov
+(``portfoliosight/data/tsp_sync.py``). Each poll ends with at most one alert ping
+(``portfoliosight/data/alerts.py``; ``poll`` says when). The R2 keys and the alert addresses
 come from ``~/.secrets/portfoliosight.env`` and are never printed.
 """
 
@@ -63,6 +67,7 @@ from types import MappingProxyType
 from typing import Any
 
 import pandas as pd
+import requests
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
@@ -71,10 +76,12 @@ from portfoliosight.data import lake as lake_mod  # noqa: E402
 from portfoliosight.data import manifest as manifest_mod  # noqa: E402
 from portfoliosight.data import migration  # noqa: E402
 from portfoliosight.data import store as store_mod  # noqa: E402
+from portfoliosight.data.alerts import Post, send_alert  # noqa: E402
 from portfoliosight.data.calendar import (  # noqa: E402
     SCHEDULE_ZONE,
     generation_date,
     session_back,
+    trading_days_behind,
 )
 from portfoliosight.data.lake import LakeEntry, LakeOverlay  # noqa: E402
 from portfoliosight.data.manifest import Manifest, ManifestEntry  # noqa: E402
@@ -114,6 +121,8 @@ WINDOWS_ENV = "PS_SYNC_WINDOWS"
 DEFAULT_WINDOWS = "06:45-09:50,18:00-21:50"
 _WINDOW_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$")
 DIGEST_VERSION = b"lake-record-1"
+LATE_ALERT_SESSIONS = 5
+ALERT_TITLE = "PortfolioSight lake sync"
 THREADS = 8
 NO_FUNDS: Mapping[str, FundMeta] = MappingProxyType({})
 # QSE's repair filled the lake's dividend and split rows after this day partly from the Yahoo
@@ -159,6 +168,8 @@ class SyncResult:
 
     code: int
     synced: bool
+    # The tier 1 and 2 funds the late rule watches (no note, not withheld); set once synced.
+    watched: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -285,6 +296,28 @@ def windows_from_env(env: Mapping[str, str]) -> tuple[Window, ...]:
 
 
 STANDARD_WINDOWS = windows_from_env({})
+
+
+def at_last_poll(now: datetime, windows: tuple[Window, ...]) -> bool:
+    """True from the last poll of the window in force (the latest one started today)."""
+    local = now.astimezone(SCHEDULE_ZONE)
+    started = [window for window in windows if local.time() >= window.ready]
+    return bool(started) and local.time() >= started[-1].last_poll
+
+
+def late_funds(catalog: Manifest, watched: tuple[str, ...], d_g: date) -> list[str]:
+    """The watched funds whose older date is ``LATE_ALERT_SESSIONS`` or more sessions behind
+    ``d_g``: halfway to the drop (spec 2026-11-16 section 7.3). An entry without dates is not
+    served and cannot drop, so it is not listed."""
+    late: list[str] = []
+    for symbol in watched:
+        entry = catalog.symbols.get(symbol)
+        if entry is None or entry.last_date is None or entry.adjusted_through is None:
+            continue
+        older = min(entry.last_date, entry.adjusted_through)
+        if trading_days_behind(older, d_g) >= LATE_ALERT_SESSIONS:
+            late.append(symbol)
+    return late
 
 
 def _hhmm(moment: time) -> str:
@@ -740,6 +773,13 @@ def run_sync(
     except WithheldError as exc:
         emit(f"ALERT sync_lake: the withheld list is refused, nothing uploaded: {exc}")
         return SyncResult(1, synced=False)
+    watched = tuple(
+        sorted(
+            symbol
+            for symbol, known in universe.info().items()
+            if known.tier in PROVIDER_TIERS and known.note is None and symbol not in withheld
+        )
+    )
     try:
         report = migration.read_report(store)
     except migration.MigrationReportInvalid as exc:
@@ -759,7 +799,7 @@ def run_sync(
     unheld = _unheld(store, base, withheld)
     if synced and not force and not recheck and not strays and not relisted and not unheld:
         emit(f"the lake run generated at {run.generated_at.isoformat()} is already synced")
-        return SyncResult(0, synced=True)
+        return SyncResult(0, synced=True, watched=watched)
     if recheck:
         emit(f"{len(recheck)} lake entries were replaced in the manifest; rewriting them")
     if relisted:
@@ -940,7 +980,7 @@ def run_sync(
     if problems:
         return SyncResult(1, synced=False)
     emit(f"synced the lake run generated at {run.generated_at.isoformat()}")
-    return SyncResult(0, synced=True)
+    return SyncResult(0, synced=True, watched=watched)
 
 
 def sync(**kwargs: Any) -> int:
@@ -961,10 +1001,73 @@ def poll(
     withheld_file: Path = WITHHELD_FILE,
     funds: Mapping[str, FundMeta] = NO_FUNDS,
     windows: tuple[Window, ...] = STANDARD_WINDOWS,
+    env: Mapping[str, str] = MappingProxyType({}),
+    post: Post = requests.post,
     emit: Emit = logger.info,
 ) -> int:
     """One poll of the job: the lake sync, then, once the window's lake run is synced, the TSP
-    funds (``sync_tsp``). The dry run fetches nothing from tsp.gov."""
+    funds (``sync_tsp``), then one alert ping (``send_alert``).
+
+    The ping is a failure when any of these holds: the sync failed (its run missing at the
+    window's last poll, a record not stored, archived or replaced, a list refused); a TSP record
+    could not be stored; at the window's last poll the TSP funds are behind because the file
+    could not be fetched or was refused; a tier 1 or 2 fund is ``LATE_ALERT_SESSIONS`` or more
+    sessions late, listed by ticker. Else it is a success once the window's lake run is synced,
+    else nothing is sent. The dry run fetches nothing from tsp.gov and sends nothing.
+    """
+    alerts: list[str] = []
+
+    def note(line: str) -> None:
+        if line.startswith("ALERT"):
+            alerts.append(line)
+        emit(line)
+
+    outcome = _poll_steps(
+        lake=lake,
+        store=store,
+        now=now,
+        tsp=tsp,
+        sleep=sleep,
+        force=force,
+        dry_run=dry_run,
+        tiers=tiers,
+        withheld_file=withheld_file,
+        funds=funds,
+        windows=windows,
+        emit=note,
+    )
+    if dry_run:
+        return outcome.code
+    if alerts:
+        send_alert(False, ALERT_TITLE, "\n".join(alerts), env=env, post=post)
+    elif outcome.synced:
+        send_alert(True, ALERT_TITLE, outcome.summary, env=env, post=post)
+    return outcome.code
+
+
+@dataclass(frozen=True)
+class _PollResult:
+    code: int
+    synced: bool
+    summary: str
+
+
+def _poll_steps(
+    *,
+    lake: Path,
+    store: store_mod.Store,
+    now: datetime,
+    tsp: TspFile,
+    sleep: Callable[[float], None],
+    force: bool,
+    dry_run: bool,
+    tiers: Tiers | None,
+    withheld_file: Path,
+    funds: Mapping[str, FundMeta],
+    windows: tuple[Window, ...],
+    emit: Emit,
+) -> _PollResult:
+    """The sync, the TSP step and the late rule; every failure is an ``ALERT`` line."""
     result = run_sync(
         lake=lake,
         store=store,
@@ -978,7 +1081,8 @@ def poll(
         emit=emit,
     )
     if not result.synced or dry_run:
-        return result.code
+        return _PollResult(result.code, False, "")
+    code = result.code
     step = sync_tsp(store, now, tsp, sleep)
     if not step.requested:
         emit("tsp: every TSP fund reaches the latest closed session; nothing asked")
@@ -988,11 +1092,24 @@ def poll(
         emit(f"tsp: downloaded; records stored: {step.stored}; current: {step.current}")
     if step.store_error is not None:
         emit(f"ALERT sync_lake: TSP record(s) could not be stored: {step.store_error}")
-        return 1
-    return result.code
+        code = 1
+    if step.error is not None and not step.current and at_last_poll(now, windows):
+        emit(f"ALERT sync_lake: the TSP funds are behind at the window's last poll: {step.error}")
+        code = 1
+    d_g = generation_date(now)
+    late = late_funds(manifest_mod.load_manifest(store), result.watched, d_g)
+    if late:
+        emit(
+            f"ALERT sync_lake: {len(late)} tier 1 or 2 fund(s) {LATE_ALERT_SESSIONS} or more "
+            f"sessions late at {d_g}: {', '.join(late)}"
+        )
+    tsp_state = "current" if step.current else "behind"
+    return _PollResult(code, True, f"lake run synced; D_G {d_g}; TSP {tsp_state}")
 
 
-def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
+def main(
+    argv: list[str] | None = None, now: datetime | None = None, post: Post = requests.post
+) -> int:
     parser = argparse.ArgumentParser(description="Serve the lake's current symbols.")
     parser.add_argument("--lake", default=DEFAULT_LAKE, help="the datalake_us_core directory")
     parser.add_argument("--dry-run", action="store_true", help="report counts, write nothing")
@@ -1006,11 +1123,19 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
             level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
         )
     moment = now or datetime.now(UTC)
+    env = os.environ
+
+    def failed(text: str, code: int = 1) -> int:
+        logger.error("ALERT sync_lake: %s", text)
+        if not args.dry_run:
+            message = RedactingFilter().redact(f"ALERT sync_lake: {text}")
+            send_alert(False, ALERT_TITLE, message, env=env, post=post)
+        return code
+
     try:
-        windows = windows_from_env(os.environ)
+        windows = windows_from_env(env)
     except ValueError as exc:
-        logger.error("ALERT sync_lake: %s; nothing uploaded", exc)
-        return 1
+        return failed(f"{exc}; nothing uploaded")
     with _single_run(Path(args.lock).expanduser()) as alone:
         if not alone:
             logger.info("another sync holds %s; nothing to do", args.lock)
@@ -1026,16 +1151,16 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
                 dry_run=args.dry_run,
                 funds=load_funds(),
                 windows=windows,
+                env=env,
+                post=post,
             )
         except LakeUnreadable as exc:
-            logger.error("ALERT sync_lake: %s", exc)
-            return 1
+            return failed(str(exc))
         except store_mod.StoreConfigError as exc:
-            logger.error("ALERT sync_lake: store not configured: %s", exc)
-            return 2
+            return failed(f"store not configured: {exc}", code=2)
         except Exception as exc:
             logger.error("ALERT sync_lake: failed\n%s", redacted_traceback(exc))
-            return 1
+            return failed(f"the sync crashed: {type(exc).__name__}")
 
 
 if __name__ == "__main__":
