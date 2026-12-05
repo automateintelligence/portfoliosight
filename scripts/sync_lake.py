@@ -229,6 +229,9 @@ class Outcome:
     # (its bytes are not the ones the previous overlay says the sync stored): archived first.
     stored_tag: str | None = None
     old: OldRecord | None = None
+    # The stored record is already this one and the report row of its move still says
+    # ``archived``: the row is finished as ``moved``.
+    finish: bool = False
 
 
 @dataclass(frozen=True)
@@ -255,6 +258,53 @@ def read_lake_run(lake: Path) -> LakeRun:
     if generated_at.tzinfo is None:
         raise LakeUnreadable(f"{path}: generated_at {generated_at} carries no UTC offset")
     return LakeRun(generated_at, vouched, read_price_sources(lake, generated_at))
+
+
+_STATE_DAYS = frozenset(
+    {
+        "last_capture",
+        "retry_after",
+        "gaps_accepted_through",
+        "last_reconcile",
+        "last_reconcile_failed",
+        "retired_after",
+    }
+)
+_STATE_TEXTS = frozenset(
+    {
+        "blocked",
+        "conflict",
+        "conflict_origin",
+        "needs_repair",
+        "schwab_lower_logged",
+        "provisional_hold_logged",
+        "price_source",
+        "history_unverified",
+        "historical_splits_source",
+    }
+)
+
+
+def _state_value_ok(key: str, value: Any) -> bool:
+    """A state row value of the type QSE's ``save_book`` writes for ``key``."""
+    if key in _STATE_DAYS:
+        if value is None:
+            return True
+        try:
+            return isinstance(value, str) and bool(value) and bool(date.fromisoformat(value))
+        except ValueError:
+            return False
+    if key in _STATE_TEXTS:
+        return value is None or isinstance(value, str)
+    if key == "frozen":
+        return isinstance(value, bool)
+    if key == "expects_dividends":
+        return value is None or isinstance(value, bool)
+    if key == "conflict_attempts":
+        return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    if key == "uncounted_actions":
+        return isinstance(value, list) and all(isinstance(item, dict) for item in value)
+    return False
 
 
 def read_price_sources(lake: Path, generated_at: datetime) -> frozenset[str]:
@@ -309,6 +359,9 @@ def read_price_sources(lake: Path, generated_at: datetime) -> frozenset[str]:
         unknown = sorted(set(row) - STATE_ROW_KEYS)
         if unknown:
             raise LakeUnreadable(f"{path}: {symbol}: unknown key(s) {', '.join(unknown)}")
+        for key, value in row.items():
+            if not _state_value_ok(key, value):
+                raise LakeUnreadable(f"{path}: {symbol}: {key} {value!r} is not what QSE writes")
         source = row.get("price_source")
         if source is None:
             continue
@@ -568,9 +621,16 @@ class _Sync:
         data = None if self.dry_run else store_mod.record_to_bytes(record)
         stored = store_mod.read_tagged(self.store, store_mod.record_key(symbol))
         old = None
+        finish = False
         if stored is not None:
             ours = before.record_sha if before is not None else None
-            if ours is None or hashlib.sha256(stored[0]).hexdigest() != ours:
+            observed = hashlib.sha256(stored[0]).hexdigest()
+            if data is not None and stored[0] == data:
+                # Already the lake's record (a move whose report was not finished): nothing
+                # to archive; its archived report row is finished below.
+                row = self.report.get(symbol)
+                finish = row is not None and row.get("state") == "archived"
+            elif ours is None or observed != ours:
                 old = self.old_record(symbol, stored[0], record)
         entry = LakeEntry(
             name=name,
@@ -590,7 +650,9 @@ class _Sync:
         )
         self._settle(entry)
         tag = stored[1] if stored is not None else None
-        return Outcome(symbol, "written", entry=entry, record=data, stored_tag=tag, old=old)
+        return Outcome(
+            symbol, "written", entry=entry, record=data, stored_tag=tag, old=old, finish=finish
+        )
 
     def old_record(self, symbol: str, data: bytes, record: pd.DataFrame) -> OldRecord:
         """A stored record that is not the lake's own, with its old source and its comparison
@@ -995,7 +1057,25 @@ def run_sync(
     for symbol in changed:
         hold_back(symbol)
     withdrawn = {s: claims[s] for s in changed if s not in previous.symbols}
-    # 4. The overlay of this run, then the catalog. A run with failures is not recorded as
+    # 4. The report rows of the records moved, before this run is recorded as synced: a row
+    #    that cannot be written leaves the run unsynced, and the next poll finishes it.
+    moved_at = now.astimezone(UTC).isoformat()
+    moved: dict[str, dict[str, Any]] = {}
+    for o in writes:
+        if failures[o.symbol] is not None:
+            continue
+        if o.old is not None:
+            moved[o.symbol] = {
+                "old_source": o.old.source,
+                **o.old.comparison,
+                "archive_key": keys[o.symbol],
+            }
+        elif o.finish:
+            moved[o.symbol] = {k: v for k, v in report[o.symbol].items() if k != "state"}
+    migration.write_rows(
+        store, {s: {**row, "state": "moved", "moved_at": moved_at} for s, row in moved.items()}
+    )
+    # 5. The overlay of this run, then the catalog. A run with failures is not recorded as
     #    synced, so the next poll stores what is missing (the rest is unchanged by digest).
     problems = bool(failed or changed or unarchived)
     overlay = publish_overlay(
@@ -1027,22 +1107,6 @@ def run_sync(
         store,
         manifest_mod.SYMBOLS_KEY,
         manifest_mod.symbols_view(written, now.astimezone(UTC)),
-    )
-    # 5. The report rows of the records moved.
-    moved_at = now.astimezone(UTC).isoformat()
-    migration.write_rows(
-        store,
-        {
-            o.symbol: {
-                "old_source": o.old.source,
-                **o.old.comparison,
-                "state": "moved",
-                "archive_key": keys[o.symbol],
-                "moved_at": moved_at,
-            }
-            for o in writes
-            if o.old is not None and failures[o.symbol] is None
-        },
     )
     redact = RedactingFilter().redact
 

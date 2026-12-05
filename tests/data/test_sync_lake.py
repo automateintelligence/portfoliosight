@@ -1511,3 +1511,48 @@ def test_a_refused_move_keeps_an_entry_another_writer_renamed(lake, store):
     code, _ = _sync(lake, RenamesAfterClaim(store.root))
     assert code == 1
     assert _manifest(store)["BND"]["name"] == "Renamed By The Other Writer"
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {"frozen": "perhaps"},
+        {"uncounted_actions": 42},
+        {"uncounted_actions": ["x"]},
+        {"last_capture": "yesterday"},
+        {"conflict_attempts": -1},
+        {"conflict_attempts": True},
+        {"expects_dividends": "yes"},
+        {"blocked": 3},
+    ],
+)
+def test_a_state_row_value_qse_does_not_write_is_refused(lake, row):
+    doc = {"generated_at": GENERATED, "symbols": {"PART": {**ROW_KEYS_STATE, **row}}}
+    (lake / "_corporate_actions_state.json").write_text(json.dumps(doc))
+    with pytest.raises(sync_lake.LakeUnreadable, match="PART"):
+        sync_lake.read_lake_run(lake)
+
+
+def test_a_move_whose_report_could_not_be_finished_is_finished_by_the_next_poll(lake, store):
+    class ReportFailsOnce(LocalStore):
+        fails = 1
+        archived = False
+
+        def put_if(self, key, data, tag):
+            if key == "meta/migration.json" and self.archived and self.fails:
+                self.fails -= 1
+                raise OSError("R2 kept answering 500")
+            if key == "meta/migration.json":
+                self.archived = True
+            return super().put_if(key, data, tag)
+
+    store.put("prices/BND.parquet", _old_bytes())
+    with pytest.raises(OSError):
+        _sync(lake, ReportFailsOnce(store.root))
+    assert _rows(store)["BND"]["state"] == "archived"
+    code, lines = _sync(lake, store)
+    assert code == 0, lines
+    row = _rows(store)["BND"]
+    assert (row["state"], row["archive_key"]) == ("moved", "archive/prices/BND.seed.parquet")
+    assert store.list("archive/") == ["archive/prices/BND.seed.parquet"]  # archived once
+    assert _manifest(store)["BND"]["source"] == "lake"
