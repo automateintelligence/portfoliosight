@@ -1771,3 +1771,48 @@ def test_the_dry_run_does_not_count_a_record_whose_bytes_would_not_change(lake, 
     assert any(line.startswith("moves 0:") for line in lines), lines
     assert _sync(lake, store, now=now)[0] == 0
     assert store.list("archive/") == []
+
+
+def test_a_symbol_taken_off_the_list_while_unvouched_is_kept_unserved_without_the_mark(lake, store):
+    assert _sync(lake, store, withheld={"AAPL": HELD})[0] == 0
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    _write_lake(
+        lake,
+        {s: d for s, d in vouched.items() if s != "AAPL"},
+        generated="2026-10-15T13:52:00+00:00",
+    )
+    now = datetime(2026, 10, 15, 14, 30, tzinfo=UTC)
+    code, lines = _sync(lake, store, now=now, withheld={})
+    assert code == 0, lines
+    aapl = _manifest(store)["AAPL"]
+    assert (aapl["source"], aapl["status"]) == ("lake", "unavailable")
+    assert aapl["reason"] != HELD_REASON
+    assert lake_mod.load_lake(store).symbols["AAPL"].withheld is None
+    assert "AAPL" not in _listed(store)
+    recording = Recording(store)
+    code, lines = _sync(lake, recording, now=now, withheld={})
+    assert code == 0 and recording.puts == [] and any("already synced" in x for x in lines)
+
+
+def test_a_requested_ticker_kept_from_an_earlier_run_reports_its_own_reason(lake, store):
+    asked = Tiers(**{**TIERS.__dict__, "requested": ("MSFT",)})
+    path = lake.parent / "withheld.json"
+    path.write_text("{}")
+
+    def run(now: datetime) -> list[str]:
+        lines: list[str] = []
+        code = sync_lake.sync(
+            lake=lake, store=store, now=now, tiers=asked, withheld_file=path, emit=lines.append
+        )
+        assert code == 0, lines
+        return lines
+
+    run(NOW)
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    _write_lake(
+        lake,
+        {s: d for s, d in vouched.items() if s != "MSFT"},
+        generated="2026-10-20T13:50:00+00:00",
+    )
+    lines = run(datetime(2026, 10, 20, 14, 30, tzinfo=UTC))
+    assert "requested MSFT: not yet: no data since 2026-10-13" in lines, lines

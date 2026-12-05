@@ -782,20 +782,25 @@ def requested_outcomes(
     lines: dict[str, str] = {}
     for symbol in requested:
         outcome = by_symbol.get(symbol)
-        if outcome is None:
-            lines[symbol] = "not yet: not a symbol the lake sync covers"
-        elif outcome.action != "skipped" and outcome.entry is not None:
-            entry = outcome.entry
-            served = entry.status == "ok"
-            lines[symbol] = "on the menu" if served else f"not yet: {entry.reason or entry.status}"
+        taken = outcome is not None and outcome.action != "skipped"
+        if outcome is not None and outcome.reason == SKIP_WITHHELD:
+            lines[symbol] = f"not yet: {outcome.reason}"
+            continue
+        # The entry this run publishes: taken now, kept from an earlier run, or another
+        # writer's; its own status and reason say whether it is served and why not.
+        entry = (
+            outcome.entry
+            if taken and outcome is not None
+            else retained.get(symbol) or base.symbols.get(symbol)
+        )
+        if entry is not None and entry.status == "ok":
+            lines[symbol] = "on the menu"
+        elif entry is not None and (taken or symbol in retained):
+            lines[symbol] = f"not yet: {entry.reason or entry.status}"
+        elif outcome is not None:
+            lines[symbol] = f"not yet: {outcome.reason}"
         else:
-            # Not taken now: still served when the lake took it earlier and it is inside the
-            # window, or another writer serves it; a withheld symbol never is.
-            kept = retained.get(symbol) or base.symbols.get(symbol)
-            if outcome.reason != SKIP_WITHHELD and kept is not None and kept.status == "ok":
-                lines[symbol] = "on the menu"
-            else:
-                lines[symbol] = f"not yet: {outcome.reason}"
+            lines[symbol] = "not yet: not a symbol the lake sync covers"
     return lines
 
 
@@ -982,7 +987,9 @@ def run_sync(
     retained: dict[str, LakeEntry] = {}
     for symbol in sorted((set(previous.symbols) | strays) - set(taken)):
         if symbol in previous.symbols:
-            entry = previous.symbols[symbol].model_copy()
+            # A symbol now off the withheld list loses the mark; its entry, ended at its last
+            # trustworthy day with no vouched date, stays unserved.
+            entry = previous.symbols[symbol].model_copy(update={"withheld": None})
         else:
             stray = base.symbols[symbol]
             entry = LakeEntry(
