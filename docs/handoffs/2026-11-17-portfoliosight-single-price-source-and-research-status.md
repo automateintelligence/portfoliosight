@@ -115,3 +115,7 @@ Needs Jeff: merge #190 and #194; approve the order above; a second split-history
 - portfoliosight #221 (plan P2.1-P2.8 plus the rest of P2.2 and the one-time archive, Marshal's y on both): full suite 2416 passed; second Codex loop stopped at round 3 with one open P1, a race with the KS-001 nightly. Merge only with or just before P4, so it waits on D3. More test expectations changed than the plan listed (each listed in the PR body).
 - Locked check A-PS-10 fails on main: FRED URL in `scripts/freeze_fixed_risk_inputs.py:93` (since #190, 2026-11-11). Needs Jeff: read it from the environment, or approve the host.
 - GOLD is still on QSE's fetch list after #214 (the export never removes); harmless, a QSE list edit later.
+
+### Later 2026-12-05 (session "Finish diversification 3")
+
+- QSE plan PR Q3 (evening price run, retries, verdict, alerts) started off QSE main on `feat/evening-price-run-alerts` (worktree `.claude/worktrees/evening-price-run`), opus high. The QSE Step 2 session had no objection: not stacked on its #188/#192/#195/#196/#197; rebase on whichever merges first. Design notes from it are in the build brief (run_at passed from main, breaker count in one place for #192, a raised step counts as not finished for #196).
