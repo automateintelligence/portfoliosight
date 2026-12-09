@@ -1,6 +1,7 @@
 # Done-gate manifest for docs/specs/2026-10-13-portfoliosight-demo-design.md
 # One entry per machine assertion A-PS-01 .. A-PS-68 (H-PS-01 is the owner's manual check, not in the gate),
-# except A-PS-06, retired 2026-12-09 (docs/reviews/2026-12-09_gate-change_a-ps-06-budget-ledger.md).
+# except A-PS-06 and A-PS-14, retired 2026-12-09 (docs/reviews/2026-12-09_gate-change_a-ps-06-budget-ledger.md,
+# docs/reviews/2026-12-09_gate-change_a-ps-14-tiingo-live.md).
 # Interfaces the tests assume: INTERFACES.md in this directory.
 assertions:
   - id: A-PS-01
@@ -97,14 +98,6 @@ assertions:
     setup: ""
     teardown: ""
     timeout: 600
-    level: spec
-    kind: example
-  - id: A-PS-14
-    claim: "Against the real API the adapter returns at least 250 rows with close, adjClose, divCash, splitFactor for VTI and for VBIAX, and download --mode measure-limits writes meta/provider_limits.json with provider, tier, req_per_hour, req_per_day, unique_symbols_per_month, measured_on, method."
-    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_14_tiingo_live_and_measure_limits.py"
-    setup: ""
-    teardown: ""
-    timeout: 300
     level: spec
     kind: example
   - id: A-PS-15

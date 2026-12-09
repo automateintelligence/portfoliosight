@@ -104,8 +104,9 @@ why it is load-bearing.
 - **A-PS-12 — the KS-001 cache never exceeds its cap.** (M5, §5.3) Disk growth on KS-001 is a must-not.
 - **A-PS-13 — the R2 store verify passes against `portfoliosight-data`.** (DoD 28 first half; live)
   Owned by Phase 0 per §12.
-- **A-PS-14 — the Tiingo adapter returns the four fields live and `measure-limits` records the
-  tier.** (DoD 22; live) Owned by Phase 0 per §12.
+- **A-PS-14 — retired 2026-12-09.** The live Tiingo adapter and `measure-limits` it tested retire
+  with the Tiingo code (owner decision PS-Div-Q2, single price source spec 9; see
+  `docs/reviews/2026-12-09_gate-change_a-ps-14-tiingo-live.md`). The id is not reused.
 
 **Phase 1 — engine**
 - **A-PS-15 — minimum-torsion ENB identities hold and violations raise.** (§4.6) The diversification
@@ -259,8 +260,8 @@ why it is load-bearing.
   (Worker routes) refuse any route beyond the spec's tables.
 - **The runtime target as a promise** (§4.12). The spec itself says benchmark, not promise; A-PS-60
   checks the DoD 30 wording (≤ 30 s, or the named fallback grid and ≤ 30 s re-measured).
-- **Tiingo plan tier (Starter vs Power).** Measured and recorded (A-PS-14), not asserted: either
-  tier is acceptable to the spec.
+- **Tiingo plan tier (Starter vs Power).** Measured and recorded (A-PS-14, retired 2026-12-09), not
+  asserted: either tier was acceptable to the spec. Moot: Tiingo is no longer a source.
 - **DoD 29's "owner checkbox ticked".** Superseded by §9.6; A-PS-59 checks the replacement (the
   dated licensing decision in the runbook) as a prose leg, and A-PS-61 checks the real protection
   (private preview on).
@@ -558,21 +559,16 @@ Phase 0 · live (laptop; `~/.secrets/portfoliosight.env`)
   that exits 0 without having deleted the probe. Fail = non-zero exit or a lingering probe.
 - **Kind.** example.
 
-### A-PS-14 — the Tiingo adapter returns the four fields live and `measure-limits` records the tier
-Phase 0 · live (laptop; `~/.secrets/portfoliosight.env`)
-- **Claim.** Against the real API the adapter returns ≥ 250 rows with `close, adjClose, divCash,
-  splitFactor` for VTI and for VBIAX, and `download --mode measure-limits` writes
-  `meta/provider_limits.json` with `provider, tier, req_per_hour, req_per_day,
-  unique_symbols_per_month, measured_on, method`.
-- **Setup.** `PS_LIVE_TESTS=1`, `PS_STORE=local` with a temp `PS_LOCAL_STORE_DIR`; the real
-  `TIINGO_API_KEY`.
-- **Observation.** Both frames have ≥ 250 rows, all four columns non-null on every row, dates
-  tz-naive and strictly increasing, VBIAX has at least one `divCash > 0` row dated 2025-12;
-  the limits file exists with the seven keys, `measured_on` is today's date, `method` is
-  `probe` or `documented`, and the three numeric limits are positive integers. **Must-not-
-  contain:** a frame missing any of the four columns; a limits file with `tier` empty. Fail =
-  any leg.
-- **Kind.** example.
+### A-PS-14 — retired 2026-12-09
+Phase 0 · retired
+- **Was.** Against the real API the Tiingo adapter returns at least 250 rows with `close, adjClose,
+  divCash, splitFactor` for VTI and VBIAX, and the recorded `meta/provider_limits.json` has its
+  seven keys.
+- **Why retired.** Both legs call Tiingo (the live API, and the limits its downloader recorded).
+  Tiingo stops being a source and the server fetches no prices (single price source spec 1,
+  decisions 1 and 2; spec 9, P5). No leg describes live behavior. The live checks of the
+  replacement path are the lake sync's, run on the laptop (P2). Owner decision PS-Div-Q2
+  (answer a), 2026-12-09; `docs/reviews/2026-12-09_gate-change_a-ps-14-tiingo-live.md`.
 
 ### Phase 1 — engine
 

@@ -72,12 +72,6 @@
         "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_13_r2_store_verify_live.py": "1bee5f2dee5d48bce961e2b1ffc4ae5133d8fe0f05a700b62d35479beb7bb039"
       }
     },
-    "A-PS-14": {
-      "entry": "4a736e625d29c83560d3984bb17457d3c88c328601d902f3c6f17a9a03b2535b",
-      "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_14_tiingo_live_and_measure_limits.py": "f3f64560dec396876871d33f2d523254b70bcffc836a91dd1eff8662dd6fc89f"
-      }
-    },
     "A-PS-15": {
       "entry": "bcffdd291594daf6933d103f0775f3a1ef027f0d6a461d31b38de995d64c68b8",
       "files": {
