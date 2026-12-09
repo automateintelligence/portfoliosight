@@ -153,6 +153,10 @@ the docstring is authoritative for that test.
   per-IP share caps (1 per minute, 3 per day); the global daily cap still applies to it. Per-IP
   caps are asserted for requests without the header. The production send uses the header and
   goes only to `PS_SHARE_TEST_RECIPIENT`.
+- A-PS-25 (gate change 2026-12-09, owner decision PS-Div-Q8): engine coverage is measured by
+  running only the engine's tests, `tests/engine/` (the check's `ENGINE_TESTS`), still with an
+  empty coverage configuration and the same 100% bar. Every engine line must be reached from
+  there; the whole suite's pass/fail is A-PS-65's leg.
 - A-PS-65: "on main" is read as "on the checked-out revision the gate runs on" (the run branch
   head during a conductor run). The test never looks at the branch name.
 - A-PS-64: an absent `PS_SHARE_TEST_RECIPIENT` is a failure, not a skip.

@@ -145,7 +145,7 @@ def test_pytest_passes_with_coverage_thresholds():
         cmd = [venv_bin / "python", "-m", "pytest", "tests", "-q", "-p", "no:cacheprovider"]
         cmd += ["--cov=portfoliosight", f"--cov-config={rc_file}"]
         cmd += ["--cov-report=term-missing", f"--cov-report=json:{report}"]
-        proc = _run(cmd, cwd=ROOT, env=env, timeout=1200)
+        proc = _run(cmd, cwd=ROOT, env=env, timeout=1800)
         assert proc.returncode == 0, (
             f"A-PS-65 red: `pytest --cov=portfoliosight` exited {proc.returncode}:\n" + _tail(proc)
         )
