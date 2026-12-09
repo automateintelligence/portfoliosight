@@ -15,7 +15,7 @@ from portfoliosight.data.refresh import as_date
 
 MANIFEST_KEY = "meta/manifest.json"
 SYMBOLS_KEY = "meta/symbols.json"
-SERVED_WITHIN_SESSIONS = 3
+SERVED_WITHIN_SESSIONS = 10  # spec 2026-11-16 section 7.1
 
 # Fixed reason templates of spec 5.6.
 REASON_NO_DATA = "no data"
@@ -37,7 +37,7 @@ class ManifestEntry(BaseModel):
     first_date: date | None = None
     last_date: date | None = None
     adjusted_through: date | None = None
-    status: str  # ok | pending | stale | unavailable
+    status: str  # ok | stale | unavailable (``pending``, from the old rule, is no longer given)
     reason: str | None = None
     fetched_at: str | None = None
     # True when a dividend or split row of the lake record dated after 2026-03-20 came from the
@@ -110,14 +110,12 @@ def _field(entry: Any, name: str) -> Any:
 
 
 def status_for(entry: Any, d_g: date) -> str:
-    """The status the entry's source and dates give against ``d_g`` (spec 5.2).
+    """The status the entry's dates give against ``d_g`` (spec 2026-11-16 sections 6 and 7.1).
 
-    ``pending`` for a seed never tail-refreshed; ``ok`` when prices and corporate actions both
-    reach the session three sessions before ``d_g``; ``stale`` when either is older; and
-    ``unavailable`` when the entry has no data at all.
+    ``ok`` when prices and corporate actions both reach the session ``SERVED_WITHIN_SESSIONS``
+    sessions before ``d_g``; ``stale`` when either is older; and ``unavailable`` when the entry
+    has no data at all. The source plays no part: a seed record follows the same rule.
     """
-    if _field(entry, "source") == "seed":
-        return "pending"
     last = as_date(_field(entry, "last_date"))
     adjusted = as_date(_field(entry, "adjusted_through"))
     if last is None or adjusted is None:

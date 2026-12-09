@@ -17,7 +17,8 @@ from portfoliosight.api.presets import LOOKBACKS, preset_definitions, preset_fun
 from portfoliosight.data import download
 from portfoliosight.data import manifest as manifest_mod
 from portfoliosight.data import store as store_mod
-from portfoliosight.data.providers.base import empty_frame
+from portfoliosight.data.calendar import session_back
+from portfoliosight.data.providers.base import ProviderError, empty_frame
 from portfoliosight.engine import ENGINE_VERSION
 from portfoliosight.engine.tensor import validate_tensor
 from portfoliosight.jobs import nightly
@@ -50,6 +51,20 @@ class _NoData:
         if self.error is not None:
             raise self.error
         return None
+
+
+class _FailsFor(_NoData):
+    """``_NoData``, except that a request for ``symbol`` fails."""
+
+    def __init__(self, name: str, symbol: str):
+        super().__init__(name)
+        self.symbol = symbol
+
+    def fetch_daily(self, symbol, start, end=None):
+        if symbol == self.symbol:
+            self.calls.append(symbol)
+            raise ProviderError(f"{symbol}: no answer")
+        return super().fetch_daily(symbol, start, end)
 
 
 class _Recording:
@@ -660,18 +675,23 @@ def _only_the_research_preset(monkeypatch) -> None:
 
 
 def _set_wmt(store, *, served: bool) -> None:
-    """WMT as the live catalog has it today (a seed not yet refreshed: ``pending``), or served."""
+    """WMT not served (a seed whose corporate actions are verified only through a day more
+    than 10 sessions back: ``stale``), or served."""
     catalog = manifest_mod.load_manifest(store)
     entry = catalog.symbols["WMT"]
-    entry.source, entry.status = ("tiingo", "ok") if served else ("seed", "pending")
-    entry.reason = None if served else f"corporate actions not yet verified after {entry.last_date}"
+    assert entry.last_date is not None
+    entry.source, entry.status = ("tiingo", "ok") if served else ("seed", "stale")
+    entry.adjusted_through = entry.last_date if served else session_back(entry.last_date, 11)
+    entry.reason = (
+        None if served else f"corporate actions not yet verified after {entry.adjusted_through}"
+    )
     manifest_mod.write_catalog(store, catalog, NOW)
 
 
 def test_a_preset_fund_the_catalog_does_not_serve_is_set_aside_and_the_run_still_publishes(
     unpublished, generation, monkeypatch
 ):
-    """WMT is ``pending`` in the live manifest: the nightly must not fail on it, and the next
+    """WMT is ``stale`` in the manifest: the nightly must not fail on it, and the next
     generation after it is served must use it (a published generation is never rewritten)."""
     store = unpublished
     _only_the_research_preset(monkeypatch)
@@ -679,7 +699,9 @@ def test_a_preset_fund_the_catalog_does_not_serve_is_set_aside_and_the_run_still
     uhash = universe_hash(preset_funds(research))
     _set_wmt(store, served=False)
 
-    first = nightly.run(store=store, now=NOW, providers=_providers())
+    # The provider cannot answer for WMT, so it stays unserved with the catalog's reason.
+    providers = {"tiingo": _FailsFor("tiingo", "WMT"), "tsp": _NoData("tsp")}
+    first = nightly.run(store=store, now=NOW, providers=providers)
     problems = [e for e in first["errors"] if e["step"] in ("build", "publish")]
     assert problems == [] and first["published"] is True
     assert first["preset_tensors_built"] == {"research2003": 6}
@@ -721,7 +743,7 @@ def test_a_preset_fund_the_catalog_does_not_serve_is_set_aside_and_the_run_still
         assert [fund["id"] for fund in tensor["universe"]["funds"]] == list(research.funds)
         assert tensor["universe"]["excluded"] == []
         assert tensor["entered"]["set_aside"] == pytest.approx(0.0, abs=1e-12)
-    # and the generation built while WMT was pending still serves it as it was built
+    # and the generation built while WMT was not served still serves it as it was built
     old = json.loads(store.get(tensor_key(generation, uhash, "5y")))
     assert [fund["id"] for fund in old["universe"]["excluded"]] == ["WMT"]
 
@@ -731,7 +753,7 @@ def test_every_preset_tensor_ends_on_the_generation_day_with_each_served_funds_c
 ):
     """The provider has the D_G session of every preset fund the store is one session behind
     on. The tensors are built from it, whatever tier the universe files put a fund in; WMT,
-    ``pending`` and set aside, is not checked."""
+    ``stale`` and set aside, is not checked."""
     store = unpublished
     _set_wmt(store, served=False)
     funds = list(dict.fromkeys(fund for preset in preset_definitions() for fund in preset.funds))

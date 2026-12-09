@@ -288,7 +288,7 @@ def test_dry_run_counts_by_status_and_reason_and_writes_nothing(lake, store):
     assert "served 5 (3 stocks); relies_on_yfinance 1" in text
     assert not any("kept current by the provider" in line for line in lines)
     for line in (
-        "skipped 1: more than 3 sessions behind the lake's latest session",
+        "skipped 1: more than 10 sessions behind the lake's latest session",
         "skipped 1: not vouched by the lake",
         "skipped 1: vouched date is after the last price row",
         "skipped 1: not in the lake",
@@ -1608,10 +1608,11 @@ def test_a_taken_symbol_that_falls_behind_stays_lake_and_stale_and_comes_back(la
     seeds = [_seeds(store)]
     stored = store.get("prices/MSFT.parquet")
     vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
-    # Tuesday 2026-10-20: the lake no longer vouches MSFT, now past the served rule.
+    # Thursday 2026-10-29 (D_G 10-28): the lake no longer vouches MSFT, whose 2026-10-13 is
+    # now eleven sessions back, past the served rule.
     unvouched = {s: d for s, d in vouched.items() if s != "MSFT"}
-    _write_lake(lake, unvouched, generated="2026-10-20T13:50:00+00:00")
-    code, lines = _sync(lake, store, now=datetime(2026, 10, 20, 14, 30, tzinfo=UTC))
+    _write_lake(lake, unvouched, generated="2026-10-29T13:50:00+00:00")
+    code, lines = _sync(lake, store, now=datetime(2026, 10, 29, 14, 30, tzinfo=UTC))
     assert code == 0, lines
     seeds.append(_seeds(store))
     msft = _manifest(store)["MSFT"]
@@ -1636,8 +1637,8 @@ def test_a_taken_symbol_that_falls_behind_stays_lake_and_stale_and_comes_back(la
             "volume": np.full(len(days), 1000, dtype="int64"),
         }
     ).to_parquet(lake / "eod_history" / "MSFT.parquet", index=False)
-    _write_lake(lake, {**unvouched, "MSFT": "2026-10-19"}, generated="2026-10-20T14:40:00+00:00")
-    code, lines = _sync(lake, store, now=datetime(2026, 10, 20, 14, 50, tzinfo=UTC))
+    _write_lake(lake, {**unvouched, "MSFT": "2026-10-19"}, generated="2026-10-29T14:40:00+00:00")
+    code, lines = _sync(lake, store, now=datetime(2026, 10, 29, 14, 50, tzinfo=UTC))
     assert code == 0, lines
     seeds.append(_seeds(store))
     msft = _manifest(store)["MSFT"]
@@ -1809,12 +1810,13 @@ def test_a_requested_ticker_kept_from_an_earlier_run_reports_its_own_reason(lake
 
     run(NOW)
     vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    # 2026-10-29 (D_G 10-28): MSFT's 2026-10-13 is eleven sessions back, past the served rule.
     _write_lake(
         lake,
         {s: d for s, d in vouched.items() if s != "MSFT"},
-        generated="2026-10-20T13:50:00+00:00",
+        generated="2026-10-29T13:50:00+00:00",
     )
-    lines = run(datetime(2026, 10, 20, 14, 30, tzinfo=UTC))
+    lines = run(datetime(2026, 10, 29, 14, 30, tzinfo=UTC))
     assert "requested MSFT: not yet: no data since 2026-10-13" in lines, lines
 
 

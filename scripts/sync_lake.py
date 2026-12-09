@@ -15,7 +15,7 @@ time, day or what was synced before.
 
 For every symbol of tiers 1 to 3 (TSP aside) that the lake holds, the sync takes it when the
 lake vouches it (a date in ``_adjusted_through.json``), that date is not after its last
-price row (newer rows are kept price-only), and it is within 3 sessions of the lake's latest
+price row (newer rows are kept price-only), and it is within 10 sessions of the lake's latest
 vouched session; the lake wins over a provider for every one of them. A taken symbol gets
 ``prices/{SYMBOL}.parquet`` (``tr_index`` from ``adj_close``) unless its lake files are
 unchanged since the last sync (digest), and an entry
@@ -163,7 +163,9 @@ ALERT_TIERS = (1, 2)  # the funds the late rule watches
 
 SKIP_NOT_IN_LAKE = "not in the lake"
 SKIP_NOT_VOUCHED = "not vouched by the lake"
-SKIP_BEHIND = "more than 3 sessions behind the lake's latest session"
+SKIP_BEHIND = (
+    f"more than {manifest_mod.SERVED_WITHIN_SESSIONS} sessions behind the lake's latest session"
+)
 SKIP_TAIL = "vouched date is after the last price row"
 SKIP_UNUSABLE = "unusable prices"
 SKIP_WITHHELD = "withheld by the owner until its prices are repaired"

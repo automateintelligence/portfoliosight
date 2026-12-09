@@ -20,7 +20,7 @@ from portfoliosight.data.store import LocalStore, R2Store
 from portfoliosight.data.universe import Tiers, parse_universe_lines
 from tests.data.test_download import RECORD_START, Clock, FakeProvider, _put_record
 
-D = date(2026, 3, 9)  # a Monday: D-3 sessions is Wednesday 2026-03-04
+D = date(2026, 3, 9)  # a Monday: D-10 sessions is Monday 2026-02-23
 
 
 def _lake_entry(symbol: str = "AAPL", last: date = D, **over) -> lake_mod.LakeEntry:
@@ -42,7 +42,7 @@ def _lake_entry(symbol: str = "AAPL", last: date = D, **over) -> lake_mod.LakeEn
 
 
 @pytest.mark.parametrize(
-    ("back", "expected"), [(0, "ok"), (3, "ok"), (4, "stale")], ids=["current", "edge", "behind"]
+    ("back", "expected"), [(0, "ok"), (10, "ok"), (11, "stale")], ids=["current", "edge", "behind"]
 )
 def test_a_lake_entry_follows_the_provider_date_rule(back, expected):
     day = session_back(D, back) if back else D
@@ -73,7 +73,7 @@ def test_apply_lake_replaces_restatuses_and_keeps_what_it_does_not_hold():
             ),
         }
     )
-    behind = session_back(D, 4)
+    behind = session_back(D, 11)
     overlay = lake_mod.LakeOverlay(
         generated_at="2026-03-09T13:50:00+00:00",
         symbols={"AAPL": _lake_entry(), "XOM": _lake_entry("XOM", behind, status="ok")},
