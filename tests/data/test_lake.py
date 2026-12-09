@@ -15,8 +15,8 @@ from portfoliosight.data import store as store_mod
 from portfoliosight.data import withheld as withheld_mod
 from portfoliosight.data.calendar import session_back
 from portfoliosight.data.store import LocalStore, R2Store
-from tests.data.test_download import RECORD_START
 
+RECORD_START = date(2025, 11, 3)
 D = date(2026, 3, 9)  # a Monday: D-10 sessions is Monday 2026-02-23
 
 
