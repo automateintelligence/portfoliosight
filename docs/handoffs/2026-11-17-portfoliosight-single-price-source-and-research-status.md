@@ -131,3 +131,9 @@ Needs Jeff: merge #190 and #194; approve the order above; a second split-history
 - PS-Div-Q10: QSE #202 retires `scripts/pull_from_ks001.sh` (laptop check clean; root crontab unreadable); merge approved.
 - PS-Div-Q13 a: refreeze `.frozen` for the 14 drifted checks after #222. Hygiene exclusion of `freeze_fixed_risk_inputs.py` removed after #222.
 - Full suites on the devbox now run one at a time under `flock ~/.cache/devbox-fullsuite.lock` (Marshal's rule). No deploy until Jeff (PS-Div-Q6).
+
+### Later 2026-12-09 (overnight)
+
+- Merged: QSE #201 (`d8c32a45`, lake records `started_at`), QSE #202 (`54c3684b`, `pull_from_ks001.sh` retired), PS #222 (`1c69f27`, A-PS-10 allows fred.stlouisfed.org), PS #227 (`7c52be6`, A-PS-36/38/41/46/51 refrozen), PS #226 (`f4c7a30`, hygiene scans the FRED freezer). QSE #191 closed (PS-Div-Q5).
+- Open, waiting on the board: PS #223 (`p` key, Q17), PS #224 draft (P4, A-PS-30; Q14 A-PS-31 setup, Q16 overlap limit), PS #225 (A-PS-25 fixed; A-PS-65 needs Q15), refreeze of the other nine (Q18). PS #221 merges with #224. QSE #190, #199 wait on PS-QSE-Q17 after QSE Step 2's update pass.
+- Next: P5 (retire Tiingo; A-PS-02, 03, 04, 06, 10, 14) stacked on #224.
