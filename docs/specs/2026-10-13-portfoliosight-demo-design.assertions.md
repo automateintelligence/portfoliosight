@@ -319,14 +319,16 @@ Step P · unit/static
 
 ### A-PS-02 — the total-return index is rebuilt from close, dividends and splits, not copied from adjClose
 Phase 0 · unit
-- **Claim.** For every recorded provider fixture, the `tr_index` the adapter builds from `close`,
-  `divCash` and `splitFactor` alone reproduces the provider's `adjClose` ratio day by day within
-  1e-5, and the adapter does not read `adjClose` to build it.
-- **Setup.** The five recorded Tiingo JSON fixtures of §10: AAPL around 2020-08-31 (4:1 split),
+- **Claim.** For every recorded provider fixture, the `tr_index` that `build_tr_index` builds from
+  `close`, `div_cash` and `split_factor` alone reproduces the provider's `adjClose` ratio day by
+  day within 1e-5, and the conversion does not read `adjClose` to build it. (Changed 2026-12-09:
+  the Tiingo adapter legs are retired with the adapter; owner decision PS-Div-Q2, single price
+  source spec 9, `docs/reviews/2026-12-09_gate-change_a-ps-02-tr-index-from-actions.md`.)
+- **Setup.** The five recorded raw-row JSON fixtures of §10: AAPL around 2020-08-31 (4:1 split),
   NVDA around 2024-06-10 (10:1), USO around 2020-04-29 (1:8 reverse split), VTI full history and
-  VBIAX full history (dividends and the Dec-2025 fund distribution). The adapter's conversion
-  entry point (§4.1 formula with the `basis` rule) and the `tiingo` provider's `fetch_daily` wired
-  to `responses` replaying the fixtures.
+  VBIAX full history (dividends and the Dec-2025 fund distribution). The provider frame the
+  conversion reads is built from the rows in the test; `build_tr_index` (§4.1 formula with the
+  `basis` rule) is the entry point.
 - **Observation.** For each fixture, for every consecutive pair of days `(t−1, t)`:
   `|tr_index_t / tr_index_{t−1} − adjClose_t / adjClose_{t−1}| ≤ 1e-5`. **Must-contain:** a
   non-trivial check on each fixture, i.e. at least one day with `splitFactor ≠ 1` in each of the

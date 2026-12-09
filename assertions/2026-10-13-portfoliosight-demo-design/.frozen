@@ -7,9 +7,9 @@
       }
     },
     "A-PS-02": {
-      "entry": "300f2aadeb0c92580106bc46cef6a01643daa0db68ad08cde008d502905cfabd",
+      "entry": "e7ba34879f1f5ea23b3b494d61216bd76db5b33307c4f8221e1464dc9e2891f2",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_02_tr_index_from_actions.py": "212ba86bc17da38a2267057483f998182ef2020986c92ccd51bbbb2ea4202726"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_02_tr_index_from_actions.py": "8849a52f4218f8e4bd35bb83e0793de42a11165e4e3cca00aaad55a511764442"
       }
     },
     "A-PS-03": {

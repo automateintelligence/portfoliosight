@@ -11,7 +11,7 @@ assertions:
     level: spec
     kind: contract
   - id: A-PS-02
-    claim: "For every recorded provider fixture, the tr_index the adapter builds from close, divCash and splitFactor alone reproduces the provider's adjClose ratio day by day within 1e-5, and the adapter does not read adjClose to build it."
+    claim: "For every recorded provider fixture, the tr_index that build_tr_index builds from close, div_cash and split_factor alone reproduces the provider's adjClose ratio day by day within 1e-5, and the conversion does not read adjClose to build it."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_02_tr_index_from_actions.py"
     setup: ""
     teardown: ""
