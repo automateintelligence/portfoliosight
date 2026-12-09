@@ -954,10 +954,14 @@ off, the two policies in that order). It prints counts and ids, never a domain o
 On the first run every `op` is `create`.
 
 What the script does not do: it never touches a resource with another name, and it stops before
-any write when it finds a second application on `portfoliosight.ai`, an application whose
-destination is a wildcard, a parent, `www.`, `api.` or a path form of the hostname (the
-one-hostname rule), or two policies with one of its names. A 403 on one of its reads names the
-Cloudflare permission to add (step 1, item 4); nothing is written.
+any write when it finds any application other than `PortfolioSight` on `portfoliosight.ai`, an
+application whose destination is a wildcard, a parent, `www.`, `api.` or a path form of the
+hostname (the one-hostname rule), two policies with one of its names, or a same-named policy or
+app that is not its own (spec 4.12 "Ownership": a `Testers` or `Smoke tests` with another
+decision or a foreign rule key, or used by another application such as one of SecuritySight's;
+a `PortfolioSight` app on another hostname). The refusal names the resource and the reason;
+look at it in the dashboard, delete or rename it there, and run the dry run again. A 403 on one
+of its reads names the Cloudflare permission to add (step 1, item 4); nothing is written.
 
 What the script sets, for the record (the dashboard shows the same under Applications >
 PortfolioSight > Edit):
@@ -1181,7 +1185,7 @@ Record: PR number, merge date, the pre-cleanup Worker version id.
 | Access app deleted, moved, or policy broken | The Worker's 401 "Sign in to PortfolioSight" page on every request, or the wrong login page | `scripts/cloudflare_access.py --dry-run` shows what differs; `--apply` restores it (then step 5 again if the AUD changed), or rollback; readback checks 1 and 5 |
 | Access certs endpoint unreachable | 503 `login_unavailable` for the minutes it lasts | Wait; nothing is cached longer than 5 minutes |
 | `PS_LOGIN=access` deployed before the app exists | Nobody gets in | Step order above forbids it; `scripts/smoke_preview.sh` catches it; rollback of step 6 |
-| Service token expired | smoke tests fail with a 302 to the login page | Step 3, Refresh (not Rotate); the expiry date is in the step 3 record |
+| Service token expired | smoke tests fail with a 302 to the login page | Step 3's yearly rotation (a new token, the script, the two env lines, delete the old token, the script again); the expiry date is in the step 3 record. Refresh only extends the same secret: a stopgap for a run that cannot wait, followed by the rotation the same day |
 | Seats exhausted (50 on the Free plan) | A new tester is blocked at login | "Seat count check" below: remove inactive users; past the warning line, the owner's trigger for the Worker-built login applies |
 
 ### Readback checks

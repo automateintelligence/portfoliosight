@@ -331,8 +331,17 @@ changes nothing the second time.
   every enabled token whose name starts with `portfoliosight-smoke`; none, stop. The reusable
   policies and the applications (`per_page=1000`; a truncated list stops everything, as the
   runbook's readback does).
-- **Desired state**, matched by name, updated in place by id when it exists, created when it
-  does not, never any other resource of the account:
+- **Ownership.** A name alone does not make a resource ours. An existing policy named `Smoke
+  tests` or `Testers` is updated only if its decision is the one below, every key of its include
+  rules is in the owned set (`service_token`; `email_domain` and `email`), and no application
+  other than `PortfolioSight` lists its id in `policies` (the applications list already read says
+  which apps use which policy ids; no further permission). An existing application named
+  `PortfolioSight` is updated only if its type is `self_hosted` and its public destinations are
+  exactly `portfoliosight.ai`. Anything else with one of our names is refused by name and count,
+  and nothing is written: the owner looks at it in the dashboard (SecuritySight's reusable
+  policies share the account).
+- **Desired state**, matched by name under the ownership rule, updated in place by id when it
+  exists, created when it does not, never any other resource of the account:
   - Reusable policy `Smoke tests`: decision `non_identity` (the API's name for Service Auth),
     include one `{"service_token": {"token_id": <id>}}` per matched token, no require, no
     exclude, `session_duration` unset (the application's).
@@ -347,11 +356,14 @@ changes nothing the second time.
     {"id": <Testers>, "precedence": 2}]`. No logo (builder's call; add a field here if the owner
     provides an image URL). The script owns every field it sets: a value changed by hand in the
     dashboard is put back on the next `--apply`.
-- **Refusals before any write** (the one-hostname rule, runbook): more than one existing
-  application whose destinations include `portfoliosight.ai`; any application whose destination
-  is a wildcard or parent covering it, or a `www.`, `api.` or path form of it; two existing
-  policies or applications with one of our names. Each refusal names what it found by name and
-  count and does nothing.
+- **Refusals before any write** (the one-hostname rule, runbook): any existing application
+  other than the one named `PortfolioSight` whose destinations include `portfoliosight.ai`
+  exactly (one such app is already one too many: creating ours beside it is the 2026-08-05
+  pattern); any application whose destination is a wildcard or parent covering it, or a `www.`,
+  `api.` or path form of it; two existing policies or applications with one of our names; the
+  ownership failures above. Each refusal names what it found by name and count and does nothing;
+  the owner deletes the other app or policy in the dashboard, or renames it, and runs the dry
+  run again.
 - **Output and errors.** Per resource: `op` (`create`, `update`, `unchanged`), `applied`, the
   name, the decision, rule counts per kind, and for the app its `session_duration`, the OTP
   provider id and the first four characters of its `aud`. Never a domain, an address, a token
@@ -363,7 +375,9 @@ changes nothing the second time.
   `--apply` recreates it with the same policies; the script has no delete mode.
 - **Tests** (`tests/deploy/test_cloudflare_access.py`, after
   `tests/deploy/test_cloudflare_rules.py`, mocked API, no network): the bodies are exactly the
-  above for a given list; plan is create/update/unchanged and idempotent; each refusal above;
+  above for a given list; plan is create/update/unchanged and idempotent; each refusal above,
+  including a same-named policy with another decision, with a foreign include key, or listed by
+  another app, a same-named app on another hostname, and one differently named app on the apex;
   dry run makes only `GET` calls; apply writes policies before the app, in order; stdout and
   stderr never contain a domain, an address or the token, including when the mocked API's error
   message echoes an address; a missing setting is named and nothing is called; the script

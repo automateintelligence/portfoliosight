@@ -400,17 +400,29 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
     message carries no list value (assert the value is absent from `str(error)`).
   - `test_otp_provider_must_be_exactly_one`: zero or two `onetimepin` providers → `ValueError`.
   - `test_plan_creates_updates_and_leaves_alone`: for policies and for the app, by name:
-    missing → `create`; present and equal under `_matches` → `unchanged`; present and
-    different → `update` with the existing id; two with one name → `ValueError`; other
-    resources never appear in the steps.
+    missing → `create`; present, owned and equal under `_matches` → `unchanged`; present,
+    owned and different → `update` with the existing id; two with one name → `ValueError`;
+    other resources never appear in the steps.
+  - `test_a_same_named_policy_that_is_not_ours_is_refused` (`parametrize`, spec 4.12
+    "Ownership"): an existing `Testers` with decision `deny`; with an include rule keyed
+    `everyone` or `group`; listed in the `policies` of an app named `Barker Storage`; an
+    existing `Smoke tests` with decision `allow` → `ValueError` naming the policy and the
+    reason (decision, key, or the other app's name), before any plan step and with no write.
+    An existing `Testers` listed only by the app `PortfolioSight` is owned and planned.
+  - `test_a_same_named_app_on_another_hostname_is_refused`: an existing app `PortfolioSight`
+    with destination `staging.portfoliosight.ai`, or with two destinations, or of type
+    `saas` → `ValueError`.
   - `test_one_hostname_refusals` (`parametrize`): an existing app with destination
     `*.portfoliosight.ai`, `portfoliosight.ai/app`, `www.portfoliosight.ai`,
-    `api.portfoliosight.ai`, or `*`; two existing apps on `portfoliosight.ai` → `ValueError`
-    naming the count and the offending app's name, before any plan step.
+    `api.portfoliosight.ai`, or `*`; one existing app named anything but `PortfolioSight` on
+    `portfoliosight.ai`; two existing apps on `portfoliosight.ai` → `ValueError` naming the
+    count and the offending app's name, before any plan step.
 - [ ] Implement `scripts/cloudflare_access.py`: `parse_lists(domains, emails)`,
   `build_testers_policy`, `build_smoke_policy(tokens)`, `build_app(otp_id, smoke_id,
-  testers_id)`, `plan(existing, desired)`, `refuse_covering_apps(apps)`; `SMOKE_TOKEN_PREFIX =
-  "portfoliosight-smoke"`, `SESSION = "720h"`, `HOSTNAME = "portfoliosight.ai"`.
+  testers_id)`, `plan(existing, desired)`, `refuse_covering_apps(apps)`,
+  `refuse_unowned(policies, apps)`; `SMOKE_TOKEN_PREFIX = "portfoliosight-smoke"`, `SESSION =
+  "720h"`, `HOSTNAME = "portfoliosight.ai"`, `OWNED_KEYS = {"Smoke tests": {"service_token"},
+  "Testers": {"email_domain", "email"}}`.
 - [ ] Tests pass; `ruff check . && ruff format --check . && pyright .`; commit.
 
 ### Task 6.2: `main`, dry run, apply, redaction
