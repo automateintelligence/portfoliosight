@@ -101,8 +101,8 @@ the docstring is authoritative for that test.
 ## Names pinned by single tests (see each docstring for signatures)
 
 - Data: `portfoliosight.data.returns.build_tr_index`, `build_returns`, `window_sample`;
-  `portfoliosight.data.download.run(mode, *, store, providers, clock, sleep, symbols=None,
-  tiers=None)` and `plan_refresh`; `portfoliosight.data.manifest.status_for`;
+  `portfoliosight.data.manifest.status_for`, `restatus` and `write_catalog`;
+  `scripts/sync_lake.run_sync` (A-PS-03, 04, 07);
   `portfoliosight.data.providers.base.SymbolMeta`;
   `portfoliosight.data.providers.tsp.parse_tsp_csv`; `portfoliosight.data.cache.fetch_into_cache`
   and `evict`; `scripts/r2_backup.sh` and

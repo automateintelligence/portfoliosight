@@ -91,7 +91,7 @@ why it is load-bearing.
   downloader (owner decision PS-Div-Q2, single price source spec 9; see
   `docs/reviews/2026-12-09_gate-change_a-ps-06-budget-ledger.md`). The id is not reused.
 - **A-PS-07 — served means current.** (S24, F13, §5.2) A `pending` or `stale` symbol must never reach
-  `/api/symbols`; a `stale` one recovers on the next successful fetch.
+  `/api/symbols`; a `stale` one recovers when new data arrives through the lake sync.
 - **A-PS-08 — `D_G` follows the §4.2 calendar rule.** (F13, §4.2) Every freshness claim downstream is
   measured against this value.
 - **A-PS-09 — tsp.gov rows are parsed only under the exact header.** (F10, §5.5) A silently changed
@@ -430,24 +430,29 @@ Phase 0 · retired
 Phase 0 · unit
 - **Claim.** A symbol's manifest status is `ok` exactly when `last_date ≥ D − 10` and
   `adjusted_through ≥ D − 10` trading days; a seed record follows the same date rule and is never
-  `pending`; a served symbol that falls behind becomes `stale` and recovers to `ok` on the next
-  successful refresh; `meta/symbols.json` lists `ok` symbols only with `tiers_served` derived from
-  them; `unavailable` symbols are retried on the first run of each month. (Changed 2026-12-09 from
-  3 sessions and seed `pending`: owner decision PS-Div-Q2, single price source spec 6 and 7.1;
-  `docs/reviews/2026-12-09_gate-change_a-ps-07-ten-sessions.md`.)
-- **Setup.** `LocalStore`, a fixed `D_G`, the XNYS calendar, a fake provider; manifest with symbols
-  in each state plus two seeded symbols stored `pending` (one with old adjustments, one current)
-  and one 404 symbol.
-- **Observation.** Drive the status rule and the refresh over a sequence of fake days: the seeds
-  take their status by the date rule (old adjustments `stale`, current `ok`), and `stale → ok`
-  after the tail refresh; `ok → stale` when the symbol is 11 trading days behind `D_G` with no
-  new rows (still `ok` at 10); `stale → ok` after one successful fetch (refresh visits it
-  although it is `stale`); `unavailable` stays so and is re-requested only on a run dated the 1st
-  of a month. Boundary: `adjusted_through = D − 10` is `ok`, `D − 11` is not, for every source
-  including `seed`. `meta/symbols.json` after each rewrite contains exactly the `ok` ids (set
-  equality, not subset) and `tiers_served` equals the tiers of those ids. **Must-not-contain:** a
-  `pending` status; a `stale` or `unavailable` id in `symbols.json`. Fail = any transition or
-  listing differs.
+  `pending`; a served symbol that falls behind becomes `stale` and recovers to `ok` when new data
+  arrives through the lake sync; `meta/symbols.json` lists `ok` symbols only with `tiers_served`
+  derived from them; an `unavailable` symbol stays so, with no record invented for it, until the
+  lake vouches it. (Changed 2026-12-09 from 3 sessions and seed `pending`: owner decision
+  PS-Div-Q2, single price source spec 6 and 7.1,
+  `docs/reviews/2026-12-09_gate-change_a-ps-07-ten-sessions.md`; and again the same day from the
+  downloader-driven sequence to the lake sync, spec 9 P5,
+  `docs/reviews/2026-12-09_gate-change_a-ps-07-lake-sequence.md`.)
+- **Setup.** `LocalStore`, the XNYS calendar, the fixture lake in QSE's layout; a manifest with
+  VTI (current), SGOV (stale, records at 02-04), AAPL (a seed: prices current, adjustments old),
+  SEED2 (a seed, both current; stored `pending`, as the old rule wrote it) and one `unavailable`
+  symbol.
+- **Observation.** Drive the lake sync (`run_sync`, forced) and the nightly's recompute
+  (`restatus`, `write_catalog`) over a sequence of days: the seeds take their status by the date
+  rule (old adjustments `stale`, current `ok`); `stale → ok` when the lake vouches the symbol
+  again (AAPL on 02-24 with the lake's rows through 02-23, SGOV on 03-01); `ok → stale` when the
+  symbol is 11 trading days behind `D_G` with no new rows (still `ok` at 10); an `unavailable`
+  symbol stays so on every day, including the 1st of a month, with its reason and no record.
+  Boundary: `adjusted_through = D − 10` is `ok`, `D − 11` is not, for every source including
+  `seed`. `meta/symbols.json` after each rewrite contains exactly the `ok` ids (set equality, not
+  subset) and `tiers_served` equals the tiers of those ids. **Must-not-contain:** a `pending`
+  status; a `stale` or `unavailable` id in `symbols.json`. Fail = any transition or listing
+  differs.
 - **Kind.** property (all three statuses, both boundary days, both tier-list sides).
 
 ### A-PS-08 — `D_G` follows the §4.2 calendar rule

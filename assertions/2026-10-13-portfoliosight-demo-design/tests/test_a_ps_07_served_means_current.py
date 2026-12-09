@@ -2,26 +2,38 @@
 
 Claim: a symbol's manifest status is ok exactly when last_date >= D - 10 and adjusted_through >=
 D - 10 trading days; a seed record follows the same date rule and is never pending; a served
-symbol that falls behind becomes stale and recovers to ok on the next successful refresh;
-meta/symbols.json lists ok symbols only with tiers_served derived from them; unavailable symbols
-are retried on the first run of each month.
+symbol that falls behind becomes stale and recovers to ok when new data arrives through the lake
+sync; meta/symbols.json lists ok symbols only with tiers_served derived from them; an unavailable
+symbol stays unavailable, with no record invented for it, until the lake vouches it.
+
+Changed 2026-12-09 twice. First (#221, owner decision PS-Div-Q2): 3 sessions became 10 and a seed
+is never pending. Second (this change, same decision; note
+docs/reviews/2026-12-09_gate-change_a-ps-07-lake-sequence.md): the downloader the day sequence
+drove (`download.run`, a Tiingo walk) is retired (single price source spec 2026-11-16 section 9,
+P5). The sequence now drives the lake sync (`run_sync`), the way fresh data arrives. The status
+boundary leg is unchanged.
 
 Pinned interface (the product must provide exactly this):
 - `portfoliosight.data.manifest.status_for(entry, d_g) -> str`: a pure function over one manifest
   entry (ISO date strings) and `d_g` (`datetime.date`): `"ok"` when `last_date` and
   `adjusted_through` are both on or after the XNYS session ten sessions before `d_g`, else
   `"stale"`, whatever the entry's `source` (`"seed"` included); never `"pending"`.
-- `portfoliosight.data.download.run(mode, *, store, providers, clock, sleep, symbols=None,
-  tiers=None) -> int` (see A-PS-03/A-PS-06): `refresh` visits every symbol of `symbols` whatever
-  its status, except that an `unavailable` symbol is requested only when the run's date is the
-  1st of a month; a symbol whose provider returns an empty frame is `unavailable`; after a
-  successful tail refresh a seed's `source` becomes `"seed+tiingo"`; the run recomputes every
-  visited symbol's status against `D_G = calendar.generation_date(clock())`, keeps manifest
-  entries that are outside `symbols`, and rewrites `meta/manifest.json` and `meta/symbols.json`.
+- `scripts/sync_lake.py`, loaded by path: `run_sync(*, lake, store, now, force=False,
+  dry_run=False, ...) -> SyncResult` with an integer `code`. The sync reads QSE's lake (as in
+  A-PS-04), takes every symbol of the repository's universe (`data/universes/tiers.json`: VTI
+  tier 1, SGOV tier 2, AAPL tier 3) that the lake vouches within ten sessions of its latest
+  vouched session, writes its record and an entry `source: lake` whose status is the date rule
+  against `D_G = portfoliosight.data.calendar.generation_date(now)`, keeps the entries of other
+  symbols as they are (an `unavailable` one stays so), and rewrites `meta/manifest.json` and
+  `meta/symbols.json`. A symbol taken earlier that the lake no longer vouches inside the window
+  keeps its record and becomes `stale` by the date rule.
+- The nightly's recompute, as the nightly calls it before a build: `manifest.load_manifest(store)`,
+  `manifest.restatus(manifest, d_g)` (every entry's status by the date rule, `unavailable` kept),
+  `manifest.write_catalog(store, manifest, catalog_at)` (writes `meta/manifest.json` and
+  `meta/symbols.json`).
 - `meta/symbols.json` = `{"catalog_at": iso, "tiers_served": [int...], "symbols": [{"id", "name",
   "kind", "tier", "first_date"}]}` listing exactly the manifest's `ok` ids.
-- `portfoliosight.data.providers.base.SymbolMeta(name=, first_date=, last_date=, kind=)`;
-  `portfoliosight.data.store.LocalStore`; the canonical record and the manifest (shared pins).
+- `portfoliosight.data.store.LocalStore`; the canonical record and the manifest (shared pins).
 """
 
 from __future__ import annotations
@@ -123,68 +135,53 @@ def _close(symbol: str, day: date) -> float:
     )
 
 
-class _Clock:
-    def __init__(self):
-        self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        self.sleeps = 0
-
-    def __call__(self) -> datetime:
-        return self.now
-
-    def sleep(self, seconds):
-        self.sleeps += 1
-        if self.sleeps > 20_000:
-            pytest.fail("A-PS-07: runaway sleep loop in the downloader (20,000 sleeps)")
-        self.now += timedelta(seconds=max(float(seconds), 0.0))
+SCRIPT = ROOT / "scripts" / "sync_lake.py"
+FIXTURE_LAKE = ROOT / "tests" / "fixtures" / "lake"
+_SYNC: list = []
 
 
-class _FakeProvider:
-    """Per-symbol availability; ids in `gone` answer like a 404 (empty frame, no meta)."""
+def _sync():
+    """The sync script, loaded by path (once)."""
+    if not _SYNC:
+        import importlib.util
 
-    name = "tiingo"
+        if not SCRIPT.is_file():
+            pytest.fail(f"A-PS-07 red: {SCRIPT.relative_to(ROOT)} does not exist")
+        spec = importlib.util.spec_from_file_location("sync_lake", SCRIPT)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["sync_lake"] = module  # dataclasses resolve annotations through sys.modules
+        try:
+            spec.loader.exec_module(module)
+        except Exception as exc:
+            pytest.fail(f"A-PS-07 red: cannot load {SCRIPT.name}: {type(exc).__name__}: {exc}")
+        _SYNC.append(module)
+    return _SYNC[0]
 
-    def __init__(self, gone=()):
-        self.available: dict[str, date] = {}
-        self.gone = set(gone)
-        self.calls: list[tuple[str, str]] = []
 
-    def _count(self, kind, symbol):
-        self.calls.append((kind, symbol))
-        if len(self.calls) > 2_000:
-            pytest.fail("A-PS-07: runaway provider loop in the downloader (2,000 calls)")
-
-    def fetch_daily(self, symbol, start, end=None):
-        pd = _need("pandas")
-        self._count("daily", symbol)
-        days: list[date] = []
-        if symbol not in self.gone:
-            stop = self.available[symbol]
-            if end is not None:
-                stop = min(stop, _as_date(end))
-            days = [d for d in _sessions() if _as_date(start) <= d <= stop]
-        closes = [_close(symbol, d) for d in days]
-        return pd.DataFrame(
-            {
-                "close": closes,
-                "adj_close": closes,
-                "div_cash": [0.0] * len(days),
-                "split_factor": [1.0] * len(days),
-            },
-            index=pd.DatetimeIndex(pd.to_datetime(days), name="date"),
-            dtype=float,
+def _write_lake(base: Path, name: str, day: date, vouched: dict[str, date]) -> Path:
+    """The fixture lake in QSE's layout as it stands on `day`: each symbol's rows end on its
+    vouched date, and QSE's run was stamped at 03:00 UTC that day."""
+    pd = _need("pandas")
+    lake = base / name
+    for folder in ("eod_history", "dividends", "splits"):
+        (lake / folder).mkdir(parents=True)
+    for symbol, through in vouched.items():
+        frame = pd.read_parquet(FIXTURE_LAKE / f"{symbol}.parquet")
+        frame = frame[pd.to_datetime(frame["date"]) <= pd.Timestamp(through)]
+        frame.to_parquet(lake / "eod_history" / f"{symbol}.parquet", index=False)
+    stamp = {"generated_at": f"{day.isoformat()}T03:00:00+00:00"}
+    (lake / "_adjusted_through.json").write_text(
+        json.dumps(
+            stamp
+            | {
+                "method": "schwab+yfinance",
+                "symbols": {s: d.isoformat() for s, d in vouched.items()},
+            }
         )
-
-    def fetch_meta(self, symbol):
-        self._count("meta", symbol)
-        if symbol in self.gone:
-            return None
-        base = _need("portfoliosight.data.providers.base")
-        return base.SymbolMeta(
-            name=f"{symbol} Fund",
-            first_date=RECORD_START,
-            last_date=self.available[symbol],
-            kind="etf",
-        )
+    )
+    (lake / "_corporate_actions_state.json").write_text(json.dumps(stamp | {"symbols": {}}))
+    return lake
 
 
 def _put_record(store, symbol: str, prices_through: date, adjusted_through: date):
@@ -346,8 +343,10 @@ else:
         assert manifest.status_for(over, d_g) == "stale", "D-11 must not be served"
 
     def test_statuses_and_catalog_over_a_sequence_of_days(tmp_path):
-        store = _need("portfoliosight.data.store").LocalStore(tmp_path / "store")
-        download = _need("portfoliosight.data.download")
+        manifest = _need("portfoliosight.data.manifest")
+        store_mod = _need("portfoliosight.data.store")
+        sync = _sync()
+        store = store_mod.LocalStore(tmp_path / "store")
         feb4, feb11, feb20, feb23, feb26, feb27 = (
             date(2026, 2, d) for d in (4, 11, 20, 23, 26, 27)
         )
@@ -356,124 +355,85 @@ else:
         assert _back(feb26, 10) == feb11 and _back(feb27, 11) == feb11 and _back(feb27, 10) != feb11
         assert _back(feb20, 10) > date(2026, 1, 30)
 
-        _put_record(store, "OKA", feb20, feb20)
-        _put_record(store, "STL", feb4, feb4)
-        _put_record(store, "SEED", feb20, date(2026, 1, 30))
-        _put_record(store, "SEED2", feb20, feb20)  # seeded today: prices and adjustments recent
-        # The two seeds are stored "pending", as the old rule wrote them; a run recomputes them.
+        # OKA = VTI (current), STL = SGOV (stale, records at 02-04), SEED = AAPL (prices current,
+        # adjustments old), SEED2 = a seed with both current, GONE = an unavailable symbol. The
+        # two seeds are stored "pending", as the old rule wrote them; a run recomputes them.
+        _put_record(store, "VTI", feb20, feb20)
+        _put_record(store, "SGOV", feb4, feb4)
+        _put_record(store, "AAPL", feb20, date(2026, 1, 30))
+        _put_record(store, "SEED2", feb20, feb20)
         entries = {
-            "OKA": _entry("Oka ETF", "etf", 1, "tiingo", "ok", feb20, feb20),
-            "STL": _entry(
-                "Stale Fund",
-                "mutual_fund",
-                2,
-                "tiingo",
-                "stale",
-                feb4,
-                feb4,
-            ),
-            "SEED": _entry("Seeded Co", "stock", 3, "seed", "pending", feb20, date(2026, 1, 30)),
+            "VTI": _entry("Oka ETF", "etf", 1, "tiingo", "ok", feb20, feb20),
+            "SGOV": _entry("Stale Fund", "etf", 2, "tiingo", "stale", feb4, feb4),
+            "AAPL": _entry("Seeded Co", "stock", 3, "seed", "pending", feb20, date(2026, 1, 30)),
             "SEED2": _entry("Seeded Two", "stock", 3, "seed", "pending", feb20, feb20),
             "GONE": _entry(
                 "Gone Fund", "mutual_fund", 2, "tiingo", "unavailable", None, None, "no data"
             ),
         }
         store.put("meta/manifest.json", json.dumps({"symbols": entries}).encode())
-        provider = _FakeProvider(gone={"GONE"})
-        clock = _Clock()
+        before_gone = store.get("meta/manifest.json")
 
-        def run(day: date, symbols, expect_dg: date, available: dict) -> list[tuple[str, str]]:
-            clock.now = datetime.combine(day, time(12, 5), tzinfo=timezone.utc)
-            assert _expected_dg(clock.now) == expect_dg, "test calendar: unexpected D_G"
-            provider.available.update(available)
-            first = len(provider.calls)
-            try:
-                code = download.run(
-                    "refresh",
-                    store=store,
-                    providers={"tiingo": provider},
-                    clock=clock,
-                    sleep=clock.sleep,
-                    symbols=list(symbols),
-                )
-            except Exception as exc:
-                pytest.fail(f"A-PS-07 red: download.run('refresh') on {day} raised {exc!r}")
-            assert code == 0, f"refresh on {day} exited {code}"
-            return provider.calls[first:]
+        def step(day: date, expect_dg: date, vouched: dict[str, date] | None):
+            """One day: the lake as QSE left it (None = no new lake run), then the sync."""
+            now = datetime.combine(day, time(12, 5), tzinfo=timezone.utc)
+            assert _expected_dg(now) == expect_dg, "test calendar: unexpected D_G"
+            if vouched is not None:
+                lake = _write_lake(tmp_path, f"lake_{day.isoformat()}", day, vouched)
+                try:
+                    result = sync.run_sync(lake=lake, store=store, now=now, force=True)
+                except Exception as exc:
+                    pytest.fail(f"A-PS-07 red: run_sync on {day} raised {exc!r}")
+                assert result.code == 0, f"the sync on {day} exited {result.code}"
+            # The nightly's recompute (spec 2026-11-16 section 3.1): every entry's status against
+            # D_G, whatever wrote it, and the catalog rewritten.
+            catalog = manifest.load_manifest(store)
+            manifest.restatus(catalog, expect_dg)
+            manifest.write_catalog(store, catalog, now)
 
-        def touched(calls, symbol) -> int:
-            return sum(1 for _, s in calls if s == symbol)
-
-        full = ["OKA", "GONE", "STL", "SEED"]
-
-        # Monday 02-23 (D_G = Fri 02-20): the seeds are outside the set; STL's provider is behind.
-        # The seeds follow the date rule, never pending: SEED's adjustments end 01-30, more than
-        # ten sessions back, so it is stale; SEED2's prices and adjustments are recent, so it is ok.
-        calls = run(
-            date(2026, 2, 23),
-            ["OKA", "GONE", "STL"],
-            feb20,
-            {"OKA": feb20, "STL": feb4},
-        )
-        want = {
-            "OKA": "ok",
-            "STL": "stale",
-            "SEED": "stale",
-            "SEED2": "ok",
-            "GONE": "unavailable",
-        }
+        # Monday 02-23 (D_G = Fri 02-20): the lake has VTI through 02-20 and SGOV only through
+        # 02-04 (eleven sessions back). The seeds follow the date rule, never pending: AAPL's
+        # adjustments end 01-30, more than ten sessions back, so it is stale; SEED2 is ok.
+        step(date(2026, 2, 23), feb20, {"VTI": feb20, "SGOV": feb4})
+        want = {"VTI": "ok", "SGOV": "stale", "AAPL": "stale", "SEED2": "ok", "GONE": "unavailable"}
         now = _check_catalog(store, want, "02-23")
-        assert now["SEED"]["last_date"] == feb20.isoformat(), (
-            "test setup: SEED's prices are current"
-        )
-        assert touched(calls, "STL") >= 1, "refresh must visit a stale symbol"
-        assert touched(calls, "GONE") == 0, "an unavailable symbol was requested on the 23rd"
-        assert touched(calls, "SEED") == 0 and touched(calls, "SEED2") == 0
+        assert now["AAPL"]["last_date"] == feb20.isoformat(), "test setup: AAPL's prices current"
+        assert now["SGOV"]["status"] == "stale" and now["SGOV"]["last_date"] == feb4.isoformat()
 
-        # Tuesday 02-24 (D_G = 02-23): stale -> ok after the tail refresh, for SEED and for STL,
-        # whose provider reaches 02-11 only (inside the ten sessions).
-        everyone = {"OKA": feb23, "STL": feb11, "SEED": feb23}
-        calls = run(date(2026, 2, 24), full, feb23, everyone)
-        want = {"OKA": "ok", "STL": "ok", "SEED": "ok", "SEED2": "ok", "GONE": "unavailable"}
+        # Tuesday 02-24 (D_G = 02-23): new data. VTI and AAPL are vouched through 02-23, SGOV
+        # only through 02-11 (inside the ten sessions): stale -> ok for SGOV and for AAPL.
+        step(date(2026, 2, 24), feb23, {"VTI": feb23, "SGOV": feb11, "AAPL": feb23})
+        want = {"VTI": "ok", "SGOV": "ok", "AAPL": "ok", "SEED2": "ok", "GONE": "unavailable"}
         now = _check_catalog(store, want, "02-24")
-        assert touched(calls, "SEED") >= 1 and touched(calls, "STL") >= 1
-        assert now["STL"]["last_date"] == feb11.isoformat()
-        assert now["SEED"]["source"] == "seed+tiingo", f"SEED source {now['SEED']['source']!r}"
-        assert now["SEED"]["adjusted_through"] == feb23.isoformat()
+        assert now["SGOV"]["last_date"] == feb11.isoformat()
+        assert now["AAPL"]["source"] == "lake", f"AAPL source {now['AAPL']['source']!r}"
+        assert now["AAPL"]["adjusted_through"] == feb23.isoformat()
         assert now["SEED2"]["source"] == "seed" and now["SEED2"]["adjusted_through"] == "2026-02-20"
-        assert touched(calls, "GONE") == 0 and touched(calls, "SEED2") == 0
 
-        # Friday 02-27 (D_G = 02-26): STL's provider stays at 02-11 = D-10 sessions: still ok.
-        calls = run(date(2026, 2, 27), full, feb26, {"OKA": feb26, "SEED": feb26})
+        # Friday 02-27 (D_G = 02-26): SGOV stays at 02-11 = D-10 sessions: still ok.
+        step(date(2026, 2, 27), feb26, {"VTI": feb26, "SGOV": feb11, "AAPL": feb26})
         now = _check_catalog(store, want, "02-27")
-        assert now["STL"]["last_date"] == feb11.isoformat() == now["STL"]["adjusted_through"]
-        assert touched(calls, "GONE") == 0
+        assert now["SGOV"]["last_date"] == feb11.isoformat() == now["SGOV"]["adjusted_through"]
 
-        # Saturday 02-28 (D_G = 02-27): STL is now eleven sessions behind: ok -> stale.
-        calls = run(date(2026, 2, 28), full, feb27, {"OKA": feb27, "SEED": feb27})
-        want = {
-            "OKA": "ok",
-            "STL": "stale",
-            "SEED": "ok",
-            "SEED2": "ok",
-            "GONE": "unavailable",
-        }
+        # Saturday 02-28 (D_G = 02-27): SGOV is now eleven sessions behind: ok -> stale.
+        step(date(2026, 2, 28), feb27, {"VTI": feb27, "SGOV": feb11, "AAPL": feb27})
+        want = {"VTI": "ok", "SGOV": "stale", "AAPL": "ok", "SEED2": "ok", "GONE": "unavailable"}
         now = _check_catalog(store, want, "02-28")
-        assert now["STL"]["status"] != "ok" and now["STL"]["last_date"] == feb11.isoformat()
-        assert touched(calls, "STL") >= 1, "refresh must keep visiting the lagging symbol"
-        assert touched(calls, "GONE") == 0
+        assert now["SGOV"]["status"] != "ok" and now["SGOV"]["last_date"] == feb11.isoformat()
 
-        # Sunday 03-01 (D_G = 02-27): one successful fetch restores STL; the 1st retries GONE.
-        calls = run(date(2026, 3, 1), full, feb27, {"STL": feb27})
-        want = {"OKA": "ok", "STL": "ok", "SEED": "ok", "SEED2": "ok", "GONE": "unavailable"}
+        # Sunday 03-01 (D_G = 02-27, the 1st of the month): new data restores SGOV (stale -> ok).
+        # The unavailable symbol is not touched: still unavailable, with its reason, no record.
+        step(date(2026, 3, 1), feb27, {"VTI": feb27, "SGOV": feb27, "AAPL": feb27})
+        want = {"VTI": "ok", "SGOV": "ok", "AAPL": "ok", "SEED2": "ok", "GONE": "unavailable"}
         now = _check_catalog(store, want, "03-01")
-        assert touched(calls, "STL") >= 1, "the stale symbol was not refetched"
-        assert now["STL"]["last_date"] == feb27.isoformat()
-        assert touched(calls, "GONE") >= 1, "an unavailable symbol must be retried on the 1st"
+        assert now["SGOV"]["last_date"] == feb27.isoformat()
         assert now["GONE"]["reason"], "an unavailable symbol must carry a reason"
+        assert now["GONE"]["last_date"] is None and not store.exists("prices/GONE.parquet")
+        assert json.loads(before_gone)["symbols"]["GONE"] == {
+            k: now["GONE"][k] for k in json.loads(before_gone)["symbols"]["GONE"]
+        }, "the unavailable symbol's entry changed"
 
-        # Monday 03-02 (D_G = 02-27): not the 1st any more.
-        calls = run(date(2026, 3, 2), full, feb27, {})
+        # Monday 03-02 (D_G = 02-27): no lake run; the recompute alone; nothing moves.
+        step(date(2026, 3, 2), feb27, None)
         _check_catalog(store, want, "03-02")
-        assert touched(calls, "GONE") == 0, "an unavailable symbol was requested on the 2nd"
-        assert not store.exists("prices/GONE.parquet"), "a record was invented for a 404 symbol"
+        assert not store.exists("prices/GONE.parquet"), "a record was invented for GONE"

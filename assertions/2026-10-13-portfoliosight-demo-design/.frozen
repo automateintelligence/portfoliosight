@@ -31,9 +31,9 @@
       }
     },
     "A-PS-07": {
-      "entry": "f926014a9ec04c8f50d7b8940cecbe0036d2002ebc93ddcd7d90008cff3b06cf",
+      "entry": "71786761b9f218615dacabcc37de832a825c401620b99a8c3b71d8684ec7f0f3",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_07_served_means_current.py": "af19d9d7c864b31f9fa2a7ba4ea0d7f36126d67dd06c3eb85ea2b1b484fdaf2e"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_07_served_means_current.py": "088a7d339843a63c86c0c0428348f55908b6f6e7c8c77bb14ae773aa704c4699"
       }
     },
     "A-PS-08": {
