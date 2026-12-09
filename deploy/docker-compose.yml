@@ -47,6 +47,10 @@ services:
         max-size: 10m
         max-file: "3"
 
+  # The daily build (systemd timer, 02:00 PT). It reads R2 only and fetches no prices: the
+  # laptop sync keeps every record, TSP included (single price source spec 2026-11-16,
+  # section 3.1). It publishes only when the lake run in meta/lake.json allows it
+  # (portfoliosight/jobs/publish_gate.py); the price provider key is not needed.
   nightly:
     image: portfoliosight:${GIT_SHA}
     profiles: ["jobs"]

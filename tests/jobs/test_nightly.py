@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+import socket
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -15,17 +16,17 @@ from portfoliosight.api import presets as presets_mod
 from portfoliosight.api.hashing import universe_hash
 from portfoliosight.api.presets import LOOKBACKS, preset_definitions, preset_funds, tensor_key
 from portfoliosight.data import download
+from portfoliosight.data import lake as lake_mod
 from portfoliosight.data import manifest as manifest_mod
 from portfoliosight.data import store as store_mod
 from portfoliosight.data.calendar import session_back
-from portfoliosight.data.providers.base import ProviderError, empty_frame
+from portfoliosight.data.providers.base import empty_frame
 from portfoliosight.engine import ENGINE_VERSION
 from portfoliosight.engine.tensor import validate_tensor
 from portfoliosight.jobs import nightly
 from portfoliosight.jobs.build import BuildRefused
 
 NOW = datetime(2026, 10, 13, 2, 0, tzinfo=ZoneInfo("America/Los_Angeles"))
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 TSP_CORE = ["TSP-G", "TSP-F", "TSP-C", "TSP-S", "TSP-I"]
 
 
@@ -51,20 +52,6 @@ class _NoData:
         if self.error is not None:
             raise self.error
         return None
-
-
-class _FailsFor(_NoData):
-    """``_NoData``, except that a request for ``symbol`` fails."""
-
-    def __init__(self, name: str, symbol: str):
-        super().__init__(name)
-        self.symbol = symbol
-
-    def fetch_daily(self, symbol, start, end=None):
-        if symbol == self.symbol:
-            self.calls.append(symbol)
-            raise ProviderError(f"{symbol}: no answer")
-        return super().fetch_daily(symbol, start, end)
 
 
 class _Recording:
@@ -107,10 +94,6 @@ class _FastBuild:
         store.put(tensor_key(generation, uhash, lookback), b'{"placeholder":true}')
 
 
-def _providers(tsp_error: Exception | None = None) -> dict:
-    return {"tiingo": _NoData("tiingo"), "tsp": _NoData("tsp", tsp_error)}
-
-
 def _expected_keys(generation: str) -> set[str]:
     return {
         tensor_key(generation, universe_hash(preset_funds(preset)), lookback)
@@ -128,16 +111,39 @@ def _old_generation(store, generation: str, *, complete: bool = True) -> None:
     store.put(f"models/{generation}/{'cd' * 8}/pool.npy", b"")
 
 
+# D_G of NOW is Monday 2026-10-12, whose XNYS session closed at 20:00 UTC.
+STARTED_AFTER_CLOSE = "2026-10-13T01:05:00+00:00"  # 18:05 PDT, the evening lake run
+STARTED_BEFORE_CLOSE = "2026-10-12T19:30:00+00:00"  # 12:30 PDT, before the close
+
+
+def _lake_record(
+    store, *, started_at: str | None = STARTED_AFTER_CLOSE, vouched=None, symbols=("VTI",)
+) -> None:
+    """``meta/lake.json`` as the laptop sync writes it: ``symbols`` taken from the lake, vouched
+    through their last date (or ``vouched``), from a lake run that started at ``started_at``."""
+    catalog = manifest_mod.load_manifest(store)
+    entries = {}
+    for symbol in symbols:
+        entry = catalog.symbols[symbol].model_dump(mode="json")
+        through = entry["last_date"] if vouched is None else vouched.isoformat()
+        entries[symbol] = entry | {"source": "lake", "adjusted_through": through, "digest": ""}
+    record = {
+        "generated_at": "2026-10-13T01:40:00+00:00",
+        "started_at": started_at,
+        "synced_at": "2026-10-13T01:45:00+00:00",
+        "symbols": entries,
+    }
+    store_mod.put_json(store, lake_mod.LAKE_KEY, record)
+
+
 @pytest.fixture
 def unpublished(store, generation, monkeypatch, tmp_path):
-    """The fixture store before any generation exists, with a budget that never sleeps."""
+    """The fixture store before any generation exists, with a lake record the gate allows."""
     for key in store.list(f"meta/{generation}/") + ["meta/current.json"]:
         store.delete(key)
+    _lake_record(store)
     monkeypatch.setenv("PS_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setenv("PS_CACHE_MAX_MB", "300")
-    monkeypatch.setenv("PS_PROVIDER_REQ_PER_HOUR", "9000")
-    monkeypatch.setenv("PS_PROVIDER_REQ_PER_DAY", "90000")
-    monkeypatch.setenv("PS_PROVIDER_SYMBOLS_PER_MONTH", "100000")
     monkeypatch.setenv("PS_GRID_NX", "12")
     monkeypatch.setenv("PS_GRID_NY", "8")
     monkeypatch.setenv("PS_GRID_LEVELS", "3")
@@ -155,7 +161,7 @@ def test_interrupted_run_publishes_nothing_and_the_rerun_resumes(unpublished, ge
 
     first = _FastBuild(die_after=5)
     with pytest.raises(_Interrupt):
-        nightly.run(store=store, now=NOW, providers=_providers(), build_fn=first)
+        nightly.run(store=store, now=NOW, build_fn=first)
     assert len(first.calls) == 5 and len(store.list(f"tensors/{generation}/")) == 5
     meta = store_mod.get_json(store, f"meta/{generation}/generation.json")
     assert meta["generation"] == generation and meta["asof"] == d_g.isoformat()
@@ -168,7 +174,7 @@ def test_interrupted_run_publishes_nothing_and_the_rerun_resumes(unpublished, ge
     assert store.get("meta/current.json") == pointer and store.list(f"meta/{old}/")
 
     second = _FastBuild()
-    status = nightly.run(store=store, now=NOW, providers=_providers(), build_fn=second)
+    status = nightly.run(store=store, now=NOW, build_fn=second)
     assert len(second.calls) == 13  # 18 keys, 5 built before the interruption
     assert not {call[:2] for call in second.calls} & {call[:2] for call in first.calls}
     assert set(store.list(f"tensors/{generation}/")) == _expected_keys(generation)
@@ -213,7 +219,7 @@ def test_interrupted_run_publishes_nothing_and_the_rerun_resumes(unpublished, ge
     store.puts.clear()
     store.deletes.clear()
     third = _FastBuild()
-    again = nightly.run(store=store, now=NOW, providers=_providers(), build_fn=third)
+    again = nightly.run(store=store, now=NOW, build_fn=third)
     assert third.calls == [] and again["published"] is True and again["pruned"] == []
     touched = store.puts + store.deletes
     assert not [key for key in touched if generation in key]
@@ -237,7 +243,7 @@ def test_an_interrupted_generation_refuses_a_changed_engine_policy(
         raise _Interrupt()
 
     with pytest.raises(_Interrupt):
-        nightly.run(store=store, now=NOW, providers=_providers(), build_fn=build_then_interrupt)
+        nightly.run(store=store, now=NOW, build_fn=build_then_interrupt)
     meta_key = f"meta/{generation}/generation.json"
     original_meta = store.get(meta_key)
     tensor_keys = store.list(f"tensors/{generation}/")
@@ -250,26 +256,16 @@ def test_an_interrupted_generation_refuses_a_changed_engine_policy(
     )
     models = {key: store.get(key) for key in store.list(f"models/{generation}/")}
     monkeypatch.setenv("PS_ENGINES", resumed)
-    providers = _providers()
     build = _FastBuild()
     with pytest.raises(BuildRefused) as caught:
-        nightly.run(store=store, now=NOW, providers=providers, build_fn=build)
+        nightly.run(store=store, now=NOW, build_fn=build)
     assert caught.value.code == "engine_policy_mismatch"
-    assert build.calls == [] and all(not provider.calls for provider in providers.values())
+    assert build.calls == []
     assert store.get(meta_key) == original_meta and store.get(tensor_keys[0]) == first_tensor
     assert store.list(f"tensors/{generation}/") == tensor_keys
     assert {key: store.get(key) for key in store.list(f"models/{generation}/")} == models
     assert not store.exists("meta/current.json")
     assert not store.exists(f"meta/{generation}/presets.json")
-
-
-def test_published_run_still_refreshes_the_lower_tiers(unpublished):
-    providers = _providers()
-    nightly.run(store=unpublished, now=NOW, providers=providers, build_fn=_FastBuild())
-    asked = set(providers["tiingo"].calls)
-    assert "SGOV" in asked and len(asked) > 100  # tier 2 and the tier 3 slice were walked
-    # Tier 1 was current at D_G: no request went out for it.
-    assert not asked & {"VTI", "BND"} and not set(providers["tsp"].calls) & set(TSP_CORE)
 
 
 def test_a_build_that_fails_keeps_the_generation_unpublished_until_it_builds(
@@ -278,7 +274,7 @@ def test_a_build_that_fails_keeps_the_generation_unpublished_until_it_builds(
     store = unpublished
     refusal = BuildRefused("window_unavailable", "the 10y window is unavailable")
     broken = _FastBuild(fail={"10y": refusal, "ew": RuntimeError("solver fault")})
-    status = nightly.run(store=store, now=NOW, providers=_providers(), build_fn=broken)
+    status = nightly.run(store=store, now=NOW, build_fn=broken)
     assert len(broken.calls) == 18  # one failure does not stop the other keys
     assert status["published"] is False and not store.exists("meta/current.json")
     assert not store.exists(f"meta/{generation}/presets.json")
@@ -299,163 +295,195 @@ def test_a_build_that_fails_keeps_the_generation_unpublished_until_it_builds(
     assert status["preset_tensors_built"] == {"guide2017": 4, "tsp": 4, "research2003": 4}
     assert status["error_count"] == len(status["errors"])
     fixed = _FastBuild()
-    status = nightly.run(store=store, now=NOW, providers=_providers(), build_fn=fixed)
+    status = nightly.run(store=store, now=NOW, build_fn=fixed)
     assert len(fixed.calls) == 6 and status["published"] is True
-
-
-def test_tsp_fetch_failure_marks_tsp_stale_and_is_not_a_failed_run(unpublished, generation, d_g):
-    store = unpublished
-    catalog = manifest_mod.load_manifest(store)
-    before = pd.Timestamp(d_g)
-    for symbol in TSP_CORE:  # one session behind, so the refresh has to ask tsp.gov
-        record = store_mod.get_record(store, symbol)
-        record = record.loc[record["date"] < before]
-        store_mod.put_record(store, symbol, record)
-        entry = catalog.symbols[symbol]
-        entry.last_date = entry.adjusted_through = record["date"].iloc[-1].date()
-    manifest_mod.write_catalog(store, catalog, NOW)
-    providers = _providers(tsp_error=RuntimeError("tsp.gov answered 503"))
-    status = nightly.run(store=store, now=NOW, providers=providers, build_fn=_FastBuild())
-    now = manifest_mod.load_manifest(store).symbols
-    assert [now[symbol].status for symbol in TSP_CORE] == ["stale"] * 5
-    assert now["VTI"].status == "ok" and now["FIENX"].status == "unavailable"
-    tsp_errors = [error for error in status["errors"] if error.get("provider") == "tsp"]
-    assert {error["symbol"] for error in tsp_errors} >= set(TSP_CORE)
-    assert "tsp.gov answered 503" in tsp_errors[0]["error"]
-    listed = {row["id"] for row in store_mod.get_json(store, "meta/symbols.json")["symbols"]}
-    assert not listed & set(TSP_CORE) and "VTI" in listed
-    assert status["published"] is True
-    assert store_mod.get_json(store, "meta/current.json")["generation"] == generation
 
 
 def test_an_unexpected_failure_is_recorded_and_raised(unpublished, monkeypatch):
     def broken(*args, **kwargs):
         raise OSError("store unreachable")
 
-    monkeypatch.setattr(download, "run", broken)
+    monkeypatch.setattr(nightly, "write_catalog", broken)
     with pytest.raises(OSError, match="store unreachable"):
-        nightly.run(store=unpublished, now=NOW, providers=_providers(), build_fn=_FastBuild())
+        nightly.run(store=unpublished, now=NOW, build_fn=_FastBuild())
     status = store_mod.get_json(unpublished, "meta/status.json")
     assert status["finished"] is None and status["published"] is False
     assert status["errors"] == [{"step": "run", "error": "OSError: store unreachable"}]
 
 
-def test_a_stopped_refresh_is_recorded(unpublished, monkeypatch):
-    def stopped(mode, *, report, **kwargs):
-        report.stopped = "daily budget spent"
-        return 0
-
-    monkeypatch.setattr(download, "run", stopped)
-    status = nightly.run(store=unpublished, now=NOW, providers=_providers(), build_fn=_FastBuild())
-    assert {"step": "refresh", "error": "daily budget spent"} in status["errors"]
-
-
-class _FakeClock:
-    def __init__(self, start: datetime):
-        self.now = start.astimezone(UTC)
-
-    def __call__(self) -> datetime:
-        return self.now
-
-
-class _Ticking(_NoData):
-    """Each request takes ten minutes on ``clock``."""
-
-    def __init__(self, name: str, clock: _FakeClock, calls: list[str]):
-        super().__init__(name)
-        self.clock, self.calls = clock, calls
-
-    def fetch_daily(self, symbol, start, end=None):
-        self.clock.now += timedelta(minutes=10)
-        return super().fetch_daily(symbol, start, end)
-
-
-class _BuildUntil(_FastBuild):
-    """Builds every tensor; the builds end with ``clock`` at ``until``.
-
-    ``before`` is the requests made before the first build (tier 1's).
-    """
-
-    def __init__(self, clock: _FakeClock, until: datetime, calls: list[str]):
-        super().__init__()
-        self.clock, self.until, self.requests = clock, until.astimezone(UTC), calls
-        self.before: list[str] | None = None
-
-    def __call__(self, *args, **kwargs):
-        if self.before is None:
-            self.before = list(self.requests)
-        super().__call__(*args, **kwargs)
-        self.clock.now = self.until
-
-
-LA = ZoneInfo("America/Los_Angeles")
-
-
-@pytest.mark.parametrize(
-    ("walk_starts", "requests"),
-    [
-        # 01:00, 01:10 and 01:20 start before the 01:30 deadline; 01:30 does not.
-        (datetime(2026, 10, 13, 1, 0, tzinfo=LA), 3),
-        # The builds ran past the deadline: tiers 2 and 3 wait, publication does not.
-        (datetime(2026, 10, 13, 1, 45, tzinfo=LA), 0),
-    ],
-)
-def test_the_lower_tier_walk_stops_at_the_deadline_and_publication_is_untouched(
-    unpublished, generation, walk_starts, requests
-):
-    """A manual run at 00:30 PT: the deadline is 01:30 PT, 30 minutes before the 02:00 start."""
-    store = unpublished
-    clock = _FakeClock(datetime(2026, 10, 13, 0, 30, tzinfo=LA))
-    calls: list[str] = []
-    providers = {"tiingo": _Ticking("tiingo", clock, calls), "tsp": _Ticking("tsp", clock, calls)}
-    build = _BuildUntil(clock, walk_starts, calls)
-    status = nightly.run(
-        store=store, now=clock.now, providers=providers, build_fn=build, clock=clock
-    )
-    assert len(build.calls) == 18 and status["published"] is True
-    assert store_mod.get_json(store, "meta/current.json")["generation"] == generation
-    # Tier 1 (the TSP L funds the fixture leaves behind) runs to the end, past the deadline.
-    assert build.before is not None and len(build.before) == 11
-    assert all(symbol.startswith("TSP-L") for symbol in build.before)
-    assert len(calls) - len(build.before) == requests
-    assert status["deadline"] == "2026-10-13T08:30:00+00:00"
-    assert status["stopped"] == download.DEADLINE_REACHED
-    assert not [error for error in status["errors"] if "deadline" in json.dumps(error)]
-    assert store_mod.get_json(store, "meta/status.json") == status
-    assert status["finished"] is not None
-
-
-def test_only_the_lower_tiers_get_the_deadline(unpublished, monkeypatch):
-    seen: list[tuple[tuple[int, ...], datetime | None]] = []
-    real = download.run
-
-    def spy(mode, **kwargs):
-        seen.append((tuple(kwargs["tiers"]), kwargs.get("deadline")))
-        return real(mode, **kwargs)
-
-    monkeypatch.setattr(download, "run", spy)
-    status = nightly.run(
-        store=unpublished,
-        now=NOW,
-        providers=_providers(),
-        build_fn=_FastBuild(),
-        deadline_minutes_before_next=45,
-    )
-    deadline = datetime(2026, 10, 14, 8, 15, tzinfo=UTC)  # 01:15 PDT the next morning
-    assert seen == [((1,), None), ((2, 3), deadline)]
-    assert status["deadline"] == deadline.isoformat() and status["stopped"] is None
-
-
-def test_deadline_minutes_come_from_the_environment(monkeypatch):
-    monkeypatch.delenv("PS_NIGHTLY_DEADLINE_MINUTES_BEFORE_NEXT", raising=False)
-    assert nightly._deadline_minutes_from_env() == 30
-    monkeypatch.setenv("PS_NIGHTLY_DEADLINE_MINUTES_BEFORE_NEXT", " 75 ")
-    assert nightly._deadline_minutes_from_env() == 75
-
-
 def test_now_must_be_timezone_aware(unpublished):
     with pytest.raises(ValueError, match="timezone-aware"):
-        nightly.run(store=unpublished, now=datetime(2026, 10, 13, 2, 0), providers=_providers())
+        nightly.run(store=unpublished, now=datetime(2026, 10, 13, 2, 0))
+
+
+# -- no price fetch, and the publish gate (single price source plan, task P4.2) ------------------
+
+
+def test_the_run_builds_and_publishes_from_the_store_with_no_provider_and_no_network(
+    unpublished, generation, monkeypatch
+):
+    opened: list[tuple] = []
+
+    def no_network(*args, **kwargs):
+        opened.append(args)
+        pytest.fail("the nightly opened a network socket")
+
+    monkeypatch.setattr(socket, "socket", no_network)
+    for name in ("TIINGO_API_KEY", "PS_NIGHTLY_PROVIDERS", "PS_FIXTURE_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    build = _FastBuild()
+    status = nightly.run(store=unpublished, now=NOW, build_fn=build)
+    assert opened == []
+    assert len(build.calls) == 18 and status["published"] is True
+    assert store_mod.get_json(unpublished, "meta/current.json")["generation"] == generation
+    assert status["errors"] == [] and status["gate"].startswith(
+        "the lake run started at 2026-10-13T01:05:00+00:00, after the close of 2026-10-12"
+    )
+
+
+def _published_before(store) -> tuple[str, bytes]:
+    """A previous generation published, as the site shows it before the run."""
+    previous = "2026-10-09-0.1.0"
+    _old_generation(store, previous)
+    store_mod.put_json(store, "meta/current.json", {"generation": previous})
+    return previous, store.get("meta/current.json")
+
+
+def _refused(store, generation: str, pointer: bytes) -> dict:
+    """One run that the gate refuses: nothing built, nothing published, the reason recorded."""
+    build = _FastBuild()
+    status = nightly.run(store=store, now=NOW, build_fn=build)
+    assert build.calls == [] and status["published"] is False
+    assert store.get("meta/current.json") == pointer
+    assert store.list(f"tensors/{generation}/") == []
+    assert store.list(f"meta/{generation}/") == []
+    publish = [e for e in status["errors"] if e["step"] == "publish"]
+    assert publish == [{"step": "publish", "error": status["gate"]}]
+    assert store_mod.get_json(store, "meta/status.json") == status
+    return status
+
+
+def test_a_lake_run_from_before_the_close_publishes_nothing(unpublished, generation):
+    store = unpublished
+    _, pointer = _published_before(store)
+    _lake_record(store, started_at=STARTED_BEFORE_CLOSE)
+    status = _refused(store, generation, pointer)
+    assert status["gate"] == (
+        "the lake run started at 2026-10-12T19:30:00+00:00, not after the close of "
+        "2026-10-12 at 2026-10-12T20:00:00+00:00: nothing is published"
+    )
+
+
+def test_an_older_vouched_date_publishes_nothing(unpublished, generation):
+    store = unpublished
+    _, pointer = _published_before(store)
+    _lake_record(store, vouched=date(2026, 10, 9))
+    status = _refused(store, generation, pointer)
+    assert status["gate"] == (
+        "the lake vouches prices through 2026-10-09, before 2026-10-12: nothing is published"
+    )
+
+
+def test_no_lake_record_publishes_nothing(unpublished, generation):
+    store = unpublished
+    store.delete(lake_mod.LAKE_KEY)
+    _, pointer = _published_before(store)
+    status = _refused(store, generation, pointer)
+    assert status["gate"] == "no lake record in meta/lake.json: nothing is published"
+
+
+def test_a_lake_record_without_started_at_publishes_nothing(unpublished, generation):
+    store = unpublished
+    _, pointer = _published_before(store)
+    _lake_record(store, started_at=None)
+    _refused(store, generation, pointer)
+
+
+def test_a_run_that_meets_both_publishes(unpublished, generation):
+    store = unpublished
+    previous, _ = _published_before(store)
+    _lake_record(store, started_at=STARTED_BEFORE_CLOSE)
+    _refused(store, generation, store.get("meta/current.json"))
+    # The evening run of 2026-10-12 is synced: the next run publishes.
+    _lake_record(store)
+    status = nightly.run(store=store, now=NOW, build_fn=_FastBuild())
+    assert status["published"] is True and status["errors"] == []
+    assert store_mod.get_json(store, "meta/current.json")["generation"] == generation
+    assert set(store.list(f"tensors/{generation}/")) == _expected_keys(generation)
+    assert store_mod.get_json(store, "meta/previous.json") == {
+        "current": generation,
+        "previous": previous,
+    }
+
+
+def test_the_gate_is_not_asked_again_once_the_generation_is_published(unpublished, generation):
+    """A rerun on a published generation builds nothing and refuses nothing, whatever the lake
+    record says by then: what was published stays."""
+    store = unpublished
+    nightly.run(store=store, now=NOW, build_fn=_FastBuild())
+    _lake_record(store, started_at=STARTED_BEFORE_CLOSE)
+    status = nightly.run(store=store, now=NOW, build_fn=_FastBuild())
+    assert status["published"] is True and status["errors"] == [] and status["gate"] is None
+
+
+def test_the_entry_point_exits_1_when_the_gate_refuses(unpublished, generation, monkeypatch):
+    monkeypatch.setenv("PS_STORE", "local")
+    monkeypatch.setenv("PS_LOCAL_STORE_DIR", str(unpublished.root))
+    monkeypatch.setenv("PS_FIXED_NOW", "2026-10-13T02:00:00-07:00")
+    _lake_record(unpublished, started_at=STARTED_BEFORE_CLOSE)
+    assert nightly.main() == 1
+    assert not unpublished.exists("meta/current.json")
+    assert store_mod.get_json(unpublished, "meta/status.json")["published"] is False
+
+
+def _behind(store, symbol: str, sessions: int, d_g: date) -> date:
+    """Cut ``symbol``'s record and entry back to the session ``sessions`` before ``d_g``."""
+    day = session_back(d_g, sessions)
+    record = store_mod.get_record(store, symbol)
+    store_mod.put_record(store, symbol, record.loc[record["date"] <= pd.Timestamp(day)])
+    catalog = manifest_mod.load_manifest(store)
+    entry = catalog.symbols[symbol]
+    entry.last_date = entry.adjusted_through = day
+    manifest_mod.write_catalog(store, catalog, NOW)
+    return day
+
+
+def test_a_fund_four_sessions_late_stays_served_and_one_eleven_late_is_set_aside(unpublished, d_g):
+    store = unpublished
+    four = _behind(store, "BND", 4, d_g)
+    eleven = _behind(store, "AGG", 11, d_g)
+    assert (four, eleven) == (date(2026, 10, 6), date(2026, 9, 25))
+    status = nightly.run(store=store, now=NOW, build_fn=_FastBuild())
+    assert status["published"] is True
+    catalog = manifest_mod.load_manifest(store).symbols
+    assert (catalog["BND"].status, catalog["BND"].reason) == ("ok", None)
+    assert (catalog["AGG"].status, catalog["AGG"].reason) == (
+        "stale",
+        "no data since 2026-09-25",
+    )
+    listed = {row["id"] for row in store_mod.get_json(store, "meta/symbols.json")["symbols"]}
+    assert "BND" in listed and "AGG" not in listed
+
+
+def test_pruning_never_touches_prices_or_archive(unpublished, generation):
+    store = unpublished
+    old, previous = "2026-10-08-0.1.0", "2026-10-09-0.1.0"
+    _old_generation(store, old)
+    _old_generation(store, previous)
+    store_mod.put_json(store, "meta/current.json", {"generation": previous})
+    # Keys that look like a generation's, but under the prices and the archive.
+    store.put("archive/prices/VTI.seed+tiingo.parquet", b"old VTI")
+    store.put(f"archive/{old}/VTI.parquet", b"an old generation's name, archived")
+    store.put(f"prices/{old}/note.json", b"{}")
+    kept = {key: store.get(key) for prefix in ("prices/", "archive/") for key in store.list(prefix)}
+    assert len(kept) > 40
+    status = nightly.run(store=store, now=NOW, build_fn=_FastBuild())
+    assert status["published"] is True and status["pruned"] == [old]
+    assert store.list(f"tensors/{old}/") == [] and store.list(f"models/{old}/") == []
+    after = {
+        key: store.get(key) for prefix in ("prices/", "archive/") for key in store.list(prefix)
+    }
+    assert after == kept
 
 
 def test_generations_are_ordered_by_date_then_version(tmp_path):
@@ -566,17 +594,17 @@ def test_an_abandoned_generation_is_not_mistaken_for_the_previous_one(unpublishe
     _old_generation(store, g1)
     _old_generation(store, g2, complete=False)
     store_mod.put_json(store, "meta/current.json", {"generation": g1})
-    status = nightly.run(store=store, now=NOW, providers=_providers(), build_fn=_FastBuild())
+    status = nightly.run(store=store, now=NOW, build_fn=_FastBuild())
     assert status["published"] is True and status["pruned"] == [g2]
     assert nightly.stored_generations(store) == [g1, generation]
     assert store.exists(f"tensors/{g1}/{'ab' * 8}/5y.json")
     # Later runs of the same day leave the previous generation where it is.
-    again = nightly.run(store=store, now=NOW, providers=_providers(), build_fn=_FastBuild())
+    again = nightly.run(store=store, now=NOW, build_fn=_FastBuild())
     assert again["pruned"] == [] and nightly.stored_generations(store) == [g1, generation]
 
 
 def test_first_publication_has_no_previous_generation(unpublished, generation):
-    nightly.run(store=unpublished, now=NOW, providers=_providers(), build_fn=_FastBuild())
+    nightly.run(store=unpublished, now=NOW, build_fn=_FastBuild())
     assert store_mod.get_json(unpublished, "meta/previous.json") == {
         "current": generation,
         "previous": None,
@@ -588,14 +616,12 @@ def test_entry_point_logs_a_failed_run_redacted_and_exits_1(
 ):
     monkeypatch.setenv("PS_STORE", "local")
     monkeypatch.setenv("PS_LOCAL_STORE_DIR", str(unpublished.root))
-    monkeypatch.setenv("PS_NIGHTLY_PROVIDERS", "fixture")
-    monkeypatch.setenv("PS_FIXTURE_DIR", str(FIXTURES))
     monkeypatch.setenv("CLOUDFLARE_R2_SECRET_ACCESS_KEY", "r2-secret-value-0123456789")
 
     def broken(*args, **kwargs):
         raise OSError("request signed with r2-secret-value-0123456789 was refused")
 
-    monkeypatch.setattr(download, "run", broken)
+    monkeypatch.setattr(nightly, "write_catalog", broken)
     with caplog.at_level("ERROR"):
         assert nightly.main() == 1
     printed = capsys.readouterr()
@@ -607,11 +633,12 @@ def test_entry_point_logs_a_failed_run_redacted_and_exits_1(
 
 
 def test_entry_point_publishes_real_tensors_offline(unpublished, generation, monkeypatch):
-    """The local container run in process: fixture providers, a fixed clock, the real builder."""
+    """The local container run in process: no provider, no price key, a fixed clock, the real
+    builder."""
     monkeypatch.setenv("PS_STORE", "local")
     monkeypatch.setenv("PS_LOCAL_STORE_DIR", str(unpublished.root))
-    monkeypatch.setenv("PS_NIGHTLY_PROVIDERS", "fixture")
-    monkeypatch.setenv("PS_FIXTURE_DIR", str(FIXTURES))
+    for name in ("PS_NIGHTLY_PROVIDERS", "PS_FIXTURE_DIR", "TIINGO_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("PS_FIXED_NOW", "2026-10-13T02:00:00-07:00")
     monkeypatch.setenv("PS_CACHE_MAX_MB", "0.2")
     assert nightly.main() == 0
@@ -658,9 +685,8 @@ def test_entry_point_publishes_real_tensors_offline(unpublished, generation, mon
     models = store.list(f"models/{generation}/")
     assert len(shapes) == 3 and {key.split("/")[2] for key in models} == shapes
     assert len(models) == 6  # a pool and its description each
-    # The recorded tsp.gov slice ends in March: the L funds it adds are behind, not a failure.
     catalog = manifest_mod.load_manifest(store).symbols
-    assert catalog["TSP-L2030"].status == "stale" and catalog["TSP-G"].status == "ok"
+    assert catalog["TSP-G"].status == "ok"
     cached = [p for p in Path(unpublished.root.parent / "cache").rglob("*") if p.is_file()]
     assert sum(p.stat().st_size for p in cached) <= 200_000
     assert nightly.main() == 0  # already published
@@ -688,6 +714,27 @@ def _set_wmt(store, *, served: bool) -> None:
     manifest_mod.write_catalog(store, catalog, NOW)
 
 
+def _add_session(store, symbols, day: Any) -> None:
+    """What the laptop sync leaves after a lake run: each record gains the session ``day`` at
+    its last close, and its catalog entry is current through it."""
+    catalog = manifest_mod.load_manifest(store)
+    for symbol in symbols:
+        record = store_mod.get_record(store, symbol)
+        last = record.iloc[-1]
+        row = {
+            "date": day,
+            "close": float(last["close"]),
+            "tr_index": float(last["tr_index"]),
+            "div_cash": 0.0,
+            "split_factor": 1.0,
+        }
+        record = pd.concat([record, pd.DataFrame([row])], ignore_index=True)
+        store_mod.put_record(store, symbol, record)
+        entry = catalog.symbols[symbol]
+        entry.last_date = entry.adjusted_through = day.date()
+    manifest_mod.write_catalog(store, catalog, NOW)
+
+
 def test_a_preset_fund_the_catalog_does_not_serve_is_set_aside_and_the_run_still_publishes(
     unpublished, generation, monkeypatch
 ):
@@ -699,9 +746,8 @@ def test_a_preset_fund_the_catalog_does_not_serve_is_set_aside_and_the_run_still
     uhash = universe_hash(preset_funds(research))
     _set_wmt(store, served=False)
 
-    # The provider cannot answer for WMT, so it stays unserved with the catalog's reason.
-    providers = {"tiingo": _FailsFor("tiingo", "WMT"), "tsp": _NoData("tsp")}
-    first = nightly.run(store=store, now=NOW, providers=providers)
+    # Nothing fetches WMT, so it stays unserved with the catalog's reason.
+    first = nightly.run(store=store, now=NOW)
     problems = [e for e in first["errors"] if e["step"] in ("build", "publish")]
     assert problems == [] and first["published"] is True
     assert first["preset_tensors_built"] == {"research2003": 6}
@@ -730,12 +776,9 @@ def test_a_preset_fund_the_catalog_does_not_serve_is_set_aside_and_the_run_still
     _set_wmt(store, served=True)
     later = NOW + timedelta(days=1)
     day = pd.Timestamp("2026-10-13")  # the new D_G: every fund of the menu has a session
-    rows = {
-        fund: (day, float(store_mod.get_record(store, fund).iloc[-1]["close"]))
-        for fund in research.funds
-    }
-    providers = {"tiingo": _Tail("tiingo", rows), "tsp": _NoData("tsp")}
-    second = nightly.run(store=store, now=later, providers=providers)
+    _add_session(store, research.funds, day)
+    _lake_record(store, started_at="2026-10-14T01:05:00+00:00", symbols=("SPY",))
+    second = nightly.run(store=store, now=later)
     assert second["published"] is True and second["generation"] != generation
     assert [e for e in second["errors"] if e["step"] in ("build", "publish")] == []
     for lookback in LOOKBACKS:
@@ -751,16 +794,15 @@ def test_a_preset_fund_the_catalog_does_not_serve_is_set_aside_and_the_run_still
 def test_every_preset_tensor_ends_on_the_generation_day_with_each_served_funds_close(
     unpublished, generation, d_g
 ):
-    """The provider has the D_G session of every preset fund the store is one session behind
-    on. The tensors are built from it, whatever tier the universe files put a fund in; WMT,
-    not served (its stale seed record gets no new row) and set aside, is not checked."""
+    """The store holds the D_G session of every preset fund. The tensors are built from it,
+    whatever tier the universe files put a fund in; WMT, not served (its stale seed record)
+    and set aside, is not checked."""
     store = unpublished
     _set_wmt(store, served=False)
     funds = list(dict.fromkeys(fund for preset in preset_definitions() for fund in preset.funds))
-    rows = _one_session_behind(store, [fund for fund in funds if fund != "WMT"], d_g)
-    assert {day.date() for day, _ in rows.values()} == {d_g}
-    providers = {"tiingo": _Tail("tiingo", rows), "tsp": _Tail("tsp", rows)}
-    status = nightly.run(store=store, now=NOW, providers=providers)
+    ends = {store_mod.get_record(store, fund)["date"].iloc[-1].date() for fund in funds}
+    assert ends == {d_g}
+    status = nightly.run(store=store, now=NOW)
     assert status["published"] is True and status["generation"] == generation
     excluded: set[str] = set()
     for key in _expected_keys(generation):
@@ -777,13 +819,8 @@ def test_every_preset_tensor_ends_on_the_generation_day_with_each_served_funds_c
     "env",
     [
         {"PS_STORE": "local", "PS_LOCAL_STORE_DIR": ""},
-        {"PS_NIGHTLY_PROVIDERS": "replay"},
-        {"PS_NIGHTLY_PROVIDERS": "fixture", "PS_FIXTURE_DIR": "/nonexistent/fixtures"},
         {"PS_FIXED_NOW": "2026-10-13T02:00:00"},
         {"PS_FIXED_NOW": "tomorrow"},
-        {"PS_NIGHTLY_DEADLINE_MINUTES_BEFORE_NEXT": "soon"},
-        {"PS_NIGHTLY_DEADLINE_MINUTES_BEFORE_NEXT": "1440"},
-        {"PS_NIGHTLY_DEADLINE_MINUTES_BEFORE_NEXT": "-5"},
         {"PS_ENGINES": "garch"},
         {"PS_ENGINES_CUSTOM": "replay,copula"},
     ],
@@ -791,26 +828,11 @@ def test_every_preset_tensor_ends_on_the_generation_day_with_each_served_funds_c
 def test_entry_point_refuses_a_bad_environment(unpublished, monkeypatch, capsys, env):
     monkeypatch.setenv("PS_STORE", "local")
     monkeypatch.setenv("PS_LOCAL_STORE_DIR", str(unpublished.root))
-    monkeypatch.setenv("PS_NIGHTLY_PROVIDERS", "fixture")
-    monkeypatch.setenv("PS_FIXTURE_DIR", str(FIXTURES))
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     assert nightly.main() == 2
     assert "nightly not run" in capsys.readouterr().err
     assert not unpublished.exists("meta/status.json")
-
-
-def test_entry_point_uses_the_real_providers_by_default(unpublished, monkeypatch):
-    monkeypatch.delenv("PS_NIGHTLY_PROVIDERS", raising=False)
-    monkeypatch.delenv("PS_FIXED_NOW", raising=False)
-    monkeypatch.setenv("TIINGO_API_KEY", "unit-test-not-a-key")
-    providers = nightly._providers_from_env()
-    assert providers["tiingo"].name == "tiingo" and providers["tsp"].name == "tsp"
-    assert nightly._now_from_env().tzinfo is not None
-    monkeypatch.delenv("TIINGO_API_KEY")
-    monkeypatch.setenv("PS_STORE", "local")
-    monkeypatch.setenv("PS_LOCAL_STORE_DIR", str(unpublished.root))
-    assert nightly.main() == 2
 
 
 class _FailingPuts(_Recording):
@@ -852,43 +874,6 @@ class _Tail(_NoData):
         )
 
 
-def _one_session_behind(store, symbols, d_g) -> dict[str, tuple[Any, float]]:
-    """Cut each record back by its last session; returns that session's row to fetch again."""
-    catalog = manifest_mod.load_manifest(store)
-    rows = {}
-    for symbol in symbols:
-        record = store_mod.get_record(store, symbol)
-        last = record.iloc[-1]
-        rows[symbol] = (pd.Timestamp(last["date"]), float(last["close"]))
-        record = record.iloc[:-1]
-        store_mod.put_record(store, symbol, record)
-        entry = catalog.symbols[symbol]
-        entry.last_date = entry.adjusted_through = record["date"].iloc[-1].date()
-    manifest_mod.write_catalog(store, catalog, NOW)
-    return rows
-
-
-def test_a_record_write_that_fails_is_that_symbols_error_and_the_run_publishes(
-    unpublished, generation, d_g
-):
-    rows = _one_session_behind(unpublished, ["VTI", "BND"], d_g)
-    before = manifest_mod.load_manifest(unpublished).symbols["VTI"]
-    store: Any = _FailingPuts(unpublished._inner, {"prices/VTI.parquet"})
-    providers = {"tiingo": _Tail("tiingo", rows), "tsp": _NoData("tsp")}
-    status = nightly.run(store=store, now=NOW, providers=providers, build_fn=_FastBuild())
-    failed = [error for error in status["errors"] if error.get("provider") == "store"]
-    assert [error["symbol"] for error in failed] == ["VTI"]
-    assert failed[0]["step"] == "refresh" and "InternalError" in failed[0]["error"]
-    # VTI keeps its previous record and entry; BND, after it in the walk, was refreshed.
-    after = manifest_mod.load_manifest(store).symbols
-    assert after["VTI"].last_date == before.last_date
-    assert after["VTI"].fetched_at == before.fetched_at
-    assert store_mod.get_record(store, "VTI")["date"].iloc[-1] < rows["VTI"][0]
-    assert after["BND"].last_date == rows["BND"][0].date()
-    assert status["published"] is True and status["finished"]
-    assert store_mod.get_json(store, "meta/current.json")["generation"] == generation
-
-
 def test_a_new_symbol_whose_record_write_fails_gets_no_entry(unpublished):
     store: Any = _FailingPuts(unpublished._inner, {"prices/NEWF.parquet"})
     rows = {"NEWF": (pd.Timestamp("2026-10-12"), 10.0)}
@@ -910,6 +895,6 @@ def test_the_generation_records_the_engines_its_presets_compute(
     unpublished, generation, monkeypatch
 ):
     monkeypatch.setenv("PS_ENGINES", "replay")
-    nightly.run(store=unpublished, now=NOW, providers=_providers(), build_fn=_FastBuild())
+    nightly.run(store=unpublished, now=NOW, build_fn=_FastBuild())
     meta = store_mod.get_json(unpublished, f"meta/{generation}/generation.json")
     assert meta["engines"] == ["replay"]
