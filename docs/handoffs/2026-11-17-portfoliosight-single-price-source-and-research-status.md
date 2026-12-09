@@ -139,3 +139,27 @@ Needs Jeff: merge #190 and #194; approve the order above; a second split-history
 - Next: P5 (retire Tiingo; A-PS-02, 03, 04, 06, 10, 14) stacked on #224.
 - P5 built: PS #228 draft, stacked on #224 (gate changes A-PS-02, 03, 04, 10; A-PS-06 and A-PS-14 retired; A-PS-07 second change; Tiingo code removed, label kept in stored data). Full suite held until P4 settles. Freezer keeps cache-only path (PS-Div-Q19 a, Marshal's call). Footer wording is PS-Div-Q20 (A-PS-48).
 - Stack merge order: #221, #224, #228. Waiting on the board: PS-Div-Q14, Q15, Q16, Q17, Q18, Q20; PS-QSE-Q17. Full suites on the devbox: one per session, via ~/.local/bin/suite-slot; targeted runs capped at 2 workers.
+
+## Wind-down 2026-12-09 10:59 PST (budget stop, 91% weekly; Marshal 3)
+
+All branches pushed; no runs of this session in flight. Nothing new starts until Jeff lifts the stop.
+
+**Merged 2026-12-09:** PS #219, #220, #222, #226, #227; QSE #194, #201, #202. QSE #191 closed.
+
+**Open PRs**
+
+| PR | What | State | Waits on |
+|---|---|---|---|
+| PS #221 | P2 + P2.9; A-PS-07, A-PS-59 | ready; full suite 2420 | merges with #224 |
+| PS #224 (draft) | P4: nightly fetches nothing, publish gate; A-PS-30 | built, 3 Codex rounds; full suite not run | PS-Div-Q14 (A-PS-31 setup), PS-Div-Q16 (overlap limit) |
+| PS #228 (draft) | P5: Tiingo removed; A-PS-02, 03, 04, 07, 10; A-PS-06, 14 retired | built, Codex 1 round clean; full suite not run | #224; PS-Div-Q20 (footer, A-PS-48) |
+| PS #223 | `p` key in A-PS-36, A-PS-51 | ready; full suite 2290 | PS-Div-Q17 (merge) |
+| PS #225 | A-PS-25 engine tests only (green); A-PS-65 1800 s (still red) | full suite not run | PS-Div-Q15 (A-PS-65 limit; README 64 of 60 lines) |
+| QSE #190 | loader repairs bad Schwab days at load | ready (needs update after Step 2's merges) | PS-QSE-Q17 (order), then the laptop load |
+| QSE #199 | Q3 evening run, retries, verdict, alerts | ready (needs update after Step 2's merges; conflicts with #192/#195 resolved by rebase) | PS-QSE-Q17 |
+
+**Merge order:** PS: #223 and #225 any time after their answers; #221 then #224 then #228 together. QSE: Step 2's #193, #196, #197, then #190 and the real laptop load, then #188 and #199.
+
+**Also with Jeff:** PS-Div-Q18 (approve four past locked-check edits so nine checks refreeze), PS-Div-Q21 (Schwab and Yahoo data licences: settle before any of their prices reach a public page; no deploy and no price-design change until then), PS-Div-Q6 (deploy).
+
+**On resume:** run the held full suites one at a time via `~/.local/bin/suite-slot` (#224, then #228, then #225); targeted runs capped at 2 workers.
