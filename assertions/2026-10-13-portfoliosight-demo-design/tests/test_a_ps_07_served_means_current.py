@@ -137,6 +137,7 @@ def _close(symbol: str, day: date) -> float:
 
 SCRIPT = ROOT / "scripts" / "sync_lake.py"
 FIXTURE_LAKE = ROOT / "tests" / "fixtures" / "lake"
+LAKE_FILE = {"MSFT": "AAPL"}  # MSFT's lake file is AAPL's rows: the fixture lake has three files
 _SYNC: list = []
 
 
@@ -167,7 +168,7 @@ def _write_lake(base: Path, name: str, day: date, vouched: dict[str, date]) -> P
     for folder in ("eod_history", "dividends", "splits"):
         (lake / folder).mkdir(parents=True)
     for symbol, through in vouched.items():
-        frame = pd.read_parquet(FIXTURE_LAKE / f"{symbol}.parquet")
+        frame = pd.read_parquet(FIXTURE_LAKE / f"{LAKE_FILE.get(symbol, symbol)}.parquet")
         frame = frame[pd.to_datetime(frame["date"]) <= pd.Timestamp(through)]
         frame.to_parquet(lake / "eod_history" / f"{symbol}.parquet", index=False)
     stamp = {"generated_at": f"{day.isoformat()}T03:00:00+00:00"}
@@ -356,7 +357,7 @@ else:
         assert _back(feb20, 10) > date(2026, 1, 30)
 
         # OKA = VTI (current), STL = SGOV (stale, records at 02-04), SEED = AAPL (prices current,
-        # adjustments old), SEED2 = a seed with both current, GONE = an unavailable symbol. The
+        # adjustments old), SEED2 = a seed with both current, GONE = an unavailable symbol nobody vouches, MSFT = an unavailable symbol the lake vouches on 03-03. The
         # two seeds are stored "pending", as the old rule wrote them; a run recomputes them.
         _put_record(store, "VTI", feb20, feb20)
         _put_record(store, "SGOV", feb4, feb4)
@@ -369,6 +370,9 @@ else:
             "SEED2": _entry("Seeded Two", "stock", 3, "seed", "pending", feb20, feb20),
             "GONE": _entry(
                 "Gone Fund", "mutual_fund", 2, "tiingo", "unavailable", None, None, "no data"
+            ),
+            "MSFT": _entry(
+                "Waiting Co", "stock", 1, "tiingo", "unavailable", None, None, "no data"
             ),
         }
         store.put("meta/manifest.json", json.dumps({"symbols": entries}).encode())
@@ -395,7 +399,14 @@ else:
         # 02-04 (eleven sessions back). The seeds follow the date rule, never pending: AAPL's
         # adjustments end 01-30, more than ten sessions back, so it is stale; SEED2 is ok.
         step(date(2026, 2, 23), feb20, {"VTI": feb20, "SGOV": feb4})
-        want = {"VTI": "ok", "SGOV": "stale", "AAPL": "stale", "SEED2": "ok", "GONE": "unavailable"}
+        want = {
+            "VTI": "ok",
+            "SGOV": "stale",
+            "AAPL": "stale",
+            "SEED2": "ok",
+            "GONE": "unavailable",
+            "MSFT": "unavailable",
+        }
         now = _check_catalog(store, want, "02-23")
         assert now["AAPL"]["last_date"] == feb20.isoformat(), "test setup: AAPL's prices current"
         assert now["SGOV"]["status"] == "stale" and now["SGOV"]["last_date"] == feb4.isoformat()
@@ -403,7 +414,14 @@ else:
         # Tuesday 02-24 (D_G = 02-23): new data. VTI and AAPL are vouched through 02-23, SGOV
         # only through 02-11 (inside the ten sessions): stale -> ok for SGOV and for AAPL.
         step(date(2026, 2, 24), feb23, {"VTI": feb23, "SGOV": feb11, "AAPL": feb23})
-        want = {"VTI": "ok", "SGOV": "ok", "AAPL": "ok", "SEED2": "ok", "GONE": "unavailable"}
+        want = {
+            "VTI": "ok",
+            "SGOV": "ok",
+            "AAPL": "ok",
+            "SEED2": "ok",
+            "GONE": "unavailable",
+            "MSFT": "unavailable",
+        }
         now = _check_catalog(store, want, "02-24")
         assert now["SGOV"]["last_date"] == feb11.isoformat()
         assert now["AAPL"]["source"] == "lake", f"AAPL source {now['AAPL']['source']!r}"
@@ -417,14 +435,28 @@ else:
 
         # Saturday 02-28 (D_G = 02-27): SGOV is now eleven sessions behind: ok -> stale.
         step(date(2026, 2, 28), feb27, {"VTI": feb27, "SGOV": feb11, "AAPL": feb27})
-        want = {"VTI": "ok", "SGOV": "stale", "AAPL": "ok", "SEED2": "ok", "GONE": "unavailable"}
+        want = {
+            "VTI": "ok",
+            "SGOV": "stale",
+            "AAPL": "ok",
+            "SEED2": "ok",
+            "GONE": "unavailable",
+            "MSFT": "unavailable",
+        }
         now = _check_catalog(store, want, "02-28")
         assert now["SGOV"]["status"] != "ok" and now["SGOV"]["last_date"] == feb11.isoformat()
 
         # Sunday 03-01 (D_G = 02-27, the 1st of the month): new data restores SGOV (stale -> ok).
         # The unavailable symbol is not touched: still unavailable, with its reason, no record.
         step(date(2026, 3, 1), feb27, {"VTI": feb27, "SGOV": feb27, "AAPL": feb27})
-        want = {"VTI": "ok", "SGOV": "ok", "AAPL": "ok", "SEED2": "ok", "GONE": "unavailable"}
+        want = {
+            "VTI": "ok",
+            "SGOV": "ok",
+            "AAPL": "ok",
+            "SEED2": "ok",
+            "GONE": "unavailable",
+            "MSFT": "unavailable",
+        }
         now = _check_catalog(store, want, "03-01")
         assert now["SGOV"]["last_date"] == feb27.isoformat()
         assert now["GONE"]["reason"], "an unavailable symbol must carry a reason"
@@ -437,3 +469,16 @@ else:
         step(date(2026, 3, 2), feb27, None)
         _check_catalog(store, want, "03-02")
         assert not store.exists("prices/GONE.parquet"), "a record was invented for GONE"
+        assert not store.exists("prices/MSFT.parquet"), "a record was invented for MSFT"
+
+        # Tuesday 03-03 (D_G = 03-02): the lake vouches MSFT, which was unavailable all along:
+        # it is served from the lake's record, `ok`, in the catalog. GONE, nobody vouches, stays.
+        mar2 = date(2026, 3, 2)
+        step(date(2026, 3, 3), mar2, {"VTI": mar2, "SGOV": mar2, "AAPL": mar2, "MSFT": mar2})
+        want = {"VTI": "ok", "SGOV": "ok", "AAPL": "ok", "SEED2": "ok", "GONE": "unavailable"}
+        want["MSFT"] = "ok"
+        now = _check_catalog(store, want, "03-03")
+        assert now["MSFT"]["source"] == "lake" and now["MSFT"]["adjusted_through"] == "2026-03-02"
+        assert now["MSFT"]["reason"] is None and now["MSFT"]["tier"] == 1
+        assert store.exists("prices/MSFT.parquet") and not store.exists("prices/GONE.parquet")
+        assert now["GONE"]["status"] == "unavailable" and now["GONE"]["last_date"] is None

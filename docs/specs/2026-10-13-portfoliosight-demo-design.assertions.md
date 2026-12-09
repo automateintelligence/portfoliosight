@@ -396,8 +396,8 @@ Phase 0 · unit
   `source: lake`, `status: ok`, `adjusted_through` the vouched date and the lake's first and last
   dates. (2) `dry_run`: exit 0 and zero keys written. (3) Missing path, no vouch file, garbled
   vouch file: `LakeUnreadable` naming the path, zero store keys, and no new lake file. (4)
-  SHA-256 of every lake file before == after in all runs. **Must-not-contain:** any write under
-  the lake path (also assert no new files appear there); a `seed` or `pending` label. Fail = any
+  SHA-256 of every lake file before == after in all runs, and no new file or empty directory
+  appears. **Must-not-contain:** any write under the lake path; a `seed` or `pending` label. Fail = any
   leg.
 - **Kind.** property (every symbol and day of the fixture lake; clean and refused lakes).
 
@@ -441,14 +441,15 @@ Phase 0 · unit
   `docs/reviews/2026-12-09_gate-change_a-ps-07-lake-sequence.md`.)
 - **Setup.** `LocalStore`, the XNYS calendar, the fixture lake in QSE's layout; a manifest with
   VTI (current), SGOV (stale, records at 02-04), AAPL (a seed: prices current, adjustments old),
-  SEED2 (a seed, both current; stored `pending`, as the old rule wrote it) and one `unavailable`
-  symbol.
+  SEED2 (a seed, both current; stored `pending`, as the old rule wrote it), GONE (`unavailable`,
+  nobody vouches it) and MSFT (`unavailable`, vouched by the lake on 03-03).
 - **Observation.** Drive the lake sync (`run_sync`, forced) and the nightly's recompute
   (`restatus`, `write_catalog`) over a sequence of days: the seeds take their status by the date
   rule (old adjustments `stale`, current `ok`); `stale → ok` when the lake vouches the symbol
   again (AAPL on 02-24 with the lake's rows through 02-23, SGOV on 03-01); `ok → stale` when the
   symbol is 11 trading days behind `D_G` with no new rows (still `ok` at 10); an `unavailable`
-  symbol stays so on every day, including the 1st of a month, with its reason and no record.
+  symbol stays so on every day, including the 1st of a month, with its reason and no record, until
+  the lake vouches it: MSFT on 03-03 becomes `ok`, `source: lake`, with a record and a catalog row.
   Boundary: `adjusted_through = D − 10` is `ok`, `D − 11` is not, for every source including
   `seed`. `meta/symbols.json` after each rewrite contains exactly the `ok` ids (set equality, not
   subset) and `tiers_served` equals the tiers of those ids. **Must-not-contain:** a `pending`

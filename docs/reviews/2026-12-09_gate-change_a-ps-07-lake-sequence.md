@@ -21,7 +21,7 @@ recomputes every status against `D_G` before a build (P4). The sequence follows 
 ## The sequence, old and new, leg by leg
 
 Old symbols OKA, STL, SEED, SEED2, GONE with a fake Tiingo provider; new symbols VTI, SGOV, AAPL,
-SEED2, GONE with the fixture lake (QSE layout, one lake run per day), `run_sync` (forced) and then
+SEED2, GONE, MSFT with the fixture lake (QSE layout, one lake run per day), `run_sync` (forced) and then
 the nightly's recompute (`manifest.restatus` and `write_catalog`). Same dates, same `D_G`s.
 
 | Day (`D_G`) | Old leg (every status asserted) | New leg (same statuses, exact values) |
@@ -31,7 +31,8 @@ the nightly's recompute (`manifest.restatus` and `write_catalog`). Same dates, s
 | Fri 02-27 (02-26) | STL stays at 02-11 = D-10: `ok`, last date = adjusted-through = 02-11 | SGOV stays at 02-11 = D-10: `ok`, last date = adjusted-through = 02-11 |
 | Sat 02-28 (02-27) | STL 11 sessions behind: `ok` to `stale`; others `ok` | SGOV 11 sessions behind: `ok` to `stale` (last date 02-11); others `ok` |
 | Sun 03-01 (02-27), the 1st | one successful fetch restores STL: `ok`, last date 02-27; GONE requested (the monthly retry), still `unavailable` with a reason | the lake vouches SGOV to 02-27: `stale` to `ok`, last date 02-27; GONE untouched: `unavailable`, same reason, entry unchanged, no record |
-| Mon 03-02 (02-27) | not the 1st: GONE not requested; no record invented | no lake run, the recompute alone: nothing moves; no record invented for GONE |
+| Mon 03-02 (02-27) | not the 1st: GONE not requested; no record invented | no lake run, the recompute alone: nothing moves; no record invented for GONE or MSFT |
+| Tue 03-03 (03-02), new | none | the lake vouches MSFT, `unavailable` since the start: it becomes `ok`, `source: lake`, tier 1, no reason, with a record and a catalog row; GONE (nobody vouches it) stays `unavailable`. Added after Codex round 1 so the claim "until the lake vouches it" is tested |
 | after every step | `meta/symbols.json` lists exactly the `ok` ids, `tiers_served` = their tiers, rows equal their entries | unchanged: the same `_check_catalog` |
 
 Checked that the sequence bites on both sides of the boundary: with the served window set to 9

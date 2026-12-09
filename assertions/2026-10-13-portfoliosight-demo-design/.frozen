@@ -21,7 +21,7 @@
     "A-PS-04": {
       "entry": "c6967fb1043d1a1688ece8cf9eebdc2dffa5be2713f0d81eee4d4e3734b852b5",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_04_seed_from_lake.py": "a03269445c900a681eaa3e1229bba74683890d4422f0f9f4dc7b4ae8368536f5"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_04_seed_from_lake.py": "b8ccdf2e1800ac4eedd6f77f752053bfb1293319d87a6ae9dd8812ad39d537f8"
       }
     },
     "A-PS-05": {
@@ -33,7 +33,7 @@
     "A-PS-07": {
       "entry": "71786761b9f218615dacabcc37de832a825c401620b99a8c3b71d8684ec7f0f3",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_07_served_means_current.py": "088a7d339843a63c86c0c0428348f55908b6f6e7c8c77bb14ae773aa704c4699"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_07_served_means_current.py": "421742b61455d56794011f8420a366383215df2f27af60a4c43f6e5ff22846ce"
       }
     },
     "A-PS-08": {

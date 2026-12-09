@@ -129,10 +129,12 @@ def _build_lake(base: Path) -> Path:
 
 
 def _snapshot(lake: Path) -> dict[str, str]:
+    """Every file by digest and every directory (an empty one counts): the sync adds neither."""
     return {
-        str(p.relative_to(lake)): hashlib.sha256(p.read_bytes()).hexdigest()
+        str(p.relative_to(lake)) + ("/" if p.is_dir() else ""): (
+            "dir" if p.is_dir() else hashlib.sha256(p.read_bytes()).hexdigest()
+        )
         for p in sorted(lake.rglob("*"))
-        if p.is_file()
     }
 
 

@@ -28,7 +28,7 @@ rows past the vouched date price-only, and QSE's files never written to.
 | 1,000-file floor, 999 files refused | pinned | retired with the seed (`--adjusted-through` and the floor were the seed's) |
 | Missing path refused, message names the path, nothing written | exit non-zero | `LakeUnreadable` naming the path; the same for a lake with no vouch file and a garbled one; zero store keys, no lake file created |
 | `--dry-run` writes nothing and prints each symbol's latest adjustment date | pinned | writes nothing (kept); the per-symbol adjustment report was the seed's output, retired |
-| Lake files byte-identical, no new file under the lake | all runs | all runs, and the refused runs |
+| Lake files byte-identical, no new file under the lake | all runs | all runs, and the refused runs; the snapshot also holds directories, so an empty directory the sync creates fails it (Codex round 1) |
 
 Test count: 4 inner tests before (clean lake, drifted lake, dry run, missing or small lake), 3 after (clean lake, dry run, unreadable lakes).
 Checked that it bites: with `eod_to_record` using `close` instead of `adj_close`, or leaving rows
