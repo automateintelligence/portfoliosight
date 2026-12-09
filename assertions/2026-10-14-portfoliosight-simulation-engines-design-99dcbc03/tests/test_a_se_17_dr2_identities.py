@@ -3,7 +3,7 @@
 
 Pins engine.measures.dr2(w,cov), parallel to engine.torsion.enb(w,cov,basis),
 and portfolioMath(tensor).stats(w).dr2. Builder fields are normative spec §7.
-Synthetic price fixtures use the actual preset fund menus across every lookback.
+Synthetic price fixtures use the actual preset portfolios across every lookback.
 Tolerances: 1e-9 identity, 2e-9 formula roundoff, inherited 1e-6 holdings.
 """
 

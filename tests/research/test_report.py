@@ -1184,7 +1184,7 @@ def test_cli_writes_the_report_and_names_refusals(
 
 
 def test_menus_of_different_sizes_keep_their_own_weight_width() -> None:
-    """Weights of a 3-fund and a 5-fund menu: neither pads the other's L1 or stability."""
+    """Weights of a 3-fund and a 5-portfolio: neither pads the other's L1 or stability."""
     rows = []
     for seed, shift in ((P, 0.0), (S, 0.1)):
         rows.append(

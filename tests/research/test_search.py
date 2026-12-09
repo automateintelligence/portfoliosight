@@ -114,7 +114,7 @@ def _cell(
 
 @functools.cache
 def _defaults() -> CellSearch:
-    """Protocol budgets end to end on the five-fund menu at X(.50)."""
+    """Protocol budgets end to end on the five-portfolio at X(.50)."""
     return search_cell(_m5(), CAPS5, 0.5, SEED)
 
 

@@ -1,6 +1,6 @@
 """The two-stage preference contract (protocol 2, spec 5.5): the A-SE-29 oracles.
 
-Hand-built candidate tables first, then a small enumerable three-fund menu on one shared replay
+Hand-built candidate tables first, then a small enumerable three-portfolio on one shared replay
 draw. Every expectation comes from the construction of a table or from `_oracle`, an exhaustive
 reading of protocol 2 written here in plain loops; no expectation is computed by the selector.
 """
@@ -790,7 +790,7 @@ def test_the_selector_never_mutates_its_inputs():
     assert pool == snapshot
 
 
-# ---- the enumerable three-fund menu on one shared replay draw --------------------------------
+# ---- the enumerable three-portfolio on one shared replay draw --------------------------------
 
 MENU_SEED = 61303
 MENU_ROWS = 756
