@@ -926,12 +926,20 @@ do 4c only when the first tester is ready (spec 7 step 4).
 
 #### 4a. The tester list (env file, no change to the site)
 
-Two lines in the laptop env file, read by the script and by nothing else (spec 4.11):
+Five lines in the laptop env file, read by the script and by nothing else (spec 4.11, 4.12):
 
 ```
 PS_ACCESS_DOMAINS=<domain>,<domain>        # allowed email domains, without "@"
 PS_ACCESS_EMAILS=<address>,<address>       # individually invited addresses; may be empty
+PS_ACCESS_APP_ID=                          # empty until 4c; then the ids the script printed
+PS_ACCESS_SMOKE_POLICY_ID=
+PS_ACCESS_TESTERS_POLICY_ID=
 ```
+
+The three id lines are the script's only notion of ownership: it updates exactly the resources
+whose ids are recorded, and never adopts anything by name, however it is named or shaped (spec
+4.12 "Ownership"). With the lines empty it creates, and only if nothing in the account already
+carries one of its names.
 
 Include rules are OR: a person passes `Testers` by matching any one domain or address. Nothing
 else is allowed; Access denies by default. The list lives here, in the Access policy the script
@@ -956,12 +964,12 @@ On the first run every `op` is `create`.
 What the script does not do: it never touches a resource with another name, and it stops before
 any write when it finds any application other than `PortfolioSight` on `portfoliosight.ai`, an
 application whose destination is a wildcard, a parent, `www.`, `api.` or a path form of the
-hostname (the one-hostname rule), two policies with one of its names, or a same-named policy or
-app that is not its own (spec 4.12 "Ownership": a `Testers` or `Smoke tests` with another
-decision or a foreign rule key, or used by another application such as one of SecuritySight's;
-a `PortfolioSight` app on another hostname). The refusal names the resource and the reason;
-look at it in the dashboard, delete or rename it there, and run the dry run again. A 403 on one
-of its reads names the Cloudflare permission to add (step 1, item 4); nothing is written.
+hostname (the one-hostname rule), any policy or application carrying one of its names whose id
+is not the recorded one (so a `Testers` of SecuritySight's is never adopted, whatever its rules
+look like), or a recorded id whose resource no longer carries its name or hostname. The refusal
+names the resource and the reason; look at it in the dashboard, delete or rename it there, and
+run the dry run again. A 403 on one of its reads names the Cloudflare permission to add (step 1,
+item 4); nothing is written.
 
 What the script sets, for the record (the dashboard shows the same under Applications >
 PortfolioSight > Edit):
@@ -989,9 +997,20 @@ Record: date, the `op` of each of the three lines, the rule counts (counts, not 
 #### 4c. Apply
 
 ```
-python scripts/cloudflare_access.py --apply
+python scripts/cloudflare_access.py --apply        # three "create" lines, each with its id
+```
+
+Put the three ids the output shows into the env file's `PS_ACCESS_APP_ID`,
+`PS_ACCESS_SMOKE_POLICY_ID` and `PS_ACCESS_TESTERS_POLICY_ID` lines (they are UUIDs, not
+secrets, but they stay in the env file like the rest). Then:
+
+```
+set -a; . ~/.secrets/portfoliosight.env; set +a
 python scripts/cloudflare_access.py --dry-run      # three times "unchanged"
 ```
+
+Without the ids recorded, the next run refuses ("no recorded id" for each of the three names):
+that is the ownership rule working, not a fault; record the ids.
 
 Then, in the dashboard: Applications > PortfolioSight > Edit > Additional settings > copy the
 **Application Audience (AUD) Tag** (64 hex characters). Append it to the laptop env file as
@@ -1014,9 +1033,9 @@ effect). Removing the user under Team & Resources > Users also frees the seat.
 Rollback: Applications > PortfolioSight > the row's menu > Delete (the script has no delete
 mode; one click is enough). The site is back on the preview key within a minute (readback check 4
 confirms it). The policies and the token may stay; they do nothing without the app. To come back:
-`--dry-run` (the application line shows `create`, the policies `unchanged`), `--apply`, and copy
-the new AUD into the env file; a recreated app has a new audience tag, so step 5 is run again
-before step 6.
+`--dry-run` (the recorded app id answers 404, so the application line shows `create`; the
+policies `unchanged`), `--apply`, the new app id into `PS_ACCESS_APP_ID`, and the new AUD into
+the env file; a recreated app has a new audience tag, so step 5 is run again before step 6.
 
 Record: date and time, the AUD's first four characters (enough to match the readback, not enough
 to use), session duration as printed.
@@ -1182,7 +1201,8 @@ Record: PR number, merge date, the pre-cleanup Worker version id.
 | Expired code (10 minutes) | Cloudflare's error | "Request new code" on the page |
 | Code consumed by a mail scanner | "This One-Time PIN has already been used" | "Request new code" |
 | Session expired while the page is open | A reload, then the login page | Nothing (spec 4.8) |
-| Access app deleted, moved, or policy broken | The Worker's 401 "Sign in to PortfolioSight" page on every request, or the wrong login page | `scripts/cloudflare_access.py --dry-run` shows what differs; `--apply` restores it (then step 5 again if the AUD changed), or rollback; readback checks 1 and 5 |
+| Access app deleted, moved, or overridden by another app | The Worker's 401 "Sign in to PortfolioSight" page on every request, or the wrong login page | `scripts/cloudflare_access.py --dry-run` shows what differs; `--apply` restores it (then step 5 again if the AUD changed), or rollback; readback checks 1 and 5 |
+| Policy loosened by mistake | Nothing: the wrong people can log in and the Worker serves them (spec 4.5: a valid assertion with our `aud`) | Only the readback catches it: the script's `--dry-run` (anything but `unchanged`) and check 1 (rule keys and counts) after every policy change; `--apply` puts it back; then Applications > PortfolioSight > Edit > Revoke existing tokens |
 | Access certs endpoint unreachable | 503 `login_unavailable` for the minutes it lasts | Wait; nothing is cached longer than 5 minutes |
 | `PS_LOGIN=access` deployed before the app exists | Nobody gets in | Step order above forbids it; `scripts/smoke_preview.sh` catches it; rollback of step 6 |
 | Service token expired | smoke tests fail with a 302 to the login page | Step 3's yearly rotation (a new token, the script, the two env lines, delete the old token, the script again); the expiry date is in the step 3 record. Refresh only extends the same secret: a stopgap for a run that cannot wait, followed by the rotation the same day |
@@ -1325,10 +1345,10 @@ PR E with `"PS_LOGIN": "off"`, deploy, then delete the app):
    minute `?k=<PS_GATE_SECRET>` opens the site again and check 4 shows no 302 to
    `cloudflareaccess.com`.
 3. Optional: delete the two policies and the service token (Policies > each > Delete; Service
-   Tokens > `portfoliosight-smoke` > Delete) and remove the six `PS_ACCESS_*` lines from the
+   Tokens > `portfoliosight-smoke` > Delete) and remove the nine `PS_ACCESS_*` lines from the
    env file. Harmless if left; `scripts/smoke_preview.sh` sends the token headers only while
    the two names are in the file. Coming back later is step 3 and step 4 again
-   (`--dry-run`, `--apply`), then step 5 with the new AUD.
+   (`--dry-run`, `--apply`, the new ids and the new AUD into the env file), then step 5.
 4. Record the date, the reason, and which of 1 to 3 were done.
 
 Testers' `CF_Authorization` cookies become meaningless once the app is gone; no one has to do

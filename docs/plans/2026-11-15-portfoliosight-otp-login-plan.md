@@ -399,19 +399,21 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
     space, an address without `@`, an address with two, both lists empty → `ValueError` whose
     message carries no list value (assert the value is absent from `str(error)`).
   - `test_otp_provider_must_be_exactly_one`: zero or two `onetimepin` providers → `ValueError`.
-  - `test_plan_creates_updates_and_leaves_alone`: for policies and for the app, by name:
-    missing → `create`; present, owned and equal under `_matches` → `unchanged`; present,
-    owned and different → `update` with the existing id; two with one name → `ValueError`;
-    other resources never appear in the steps.
-  - `test_a_same_named_policy_that_is_not_ours_is_refused` (`parametrize`, spec 4.12
-    "Ownership"): an existing `Testers` with decision `deny`; with an include rule keyed
-    `everyone` or `group`; listed in the `policies` of an app named `Barker Storage`; an
-    existing `Smoke tests` with decision `allow` → `ValueError` naming the policy and the
-    reason (decision, key, or the other app's name), before any plan step and with no write.
-    An existing `Testers` listed only by the app `PortfolioSight` is owned and planned.
-  - `test_a_same_named_app_on_another_hostname_is_refused`: an existing app `PortfolioSight`
-    with destination `staging.portfoliosight.ai`, or with two destinations, or of type
-    `saas` → `ValueError`.
+  - `test_plan_creates_updates_and_leaves_alone`: for policies and for the app, by recorded
+    id: no id recorded and nothing of the name present → `create`; id recorded, resource equal
+    under `_matches` → `unchanged`; id recorded, different → `update` to that id; other
+    resources never appear in the steps.
+  - `test_nothing_is_adopted_by_name` (`parametrize`, spec 4.12 "Ownership"): no id recorded
+    and an existing `Testers` that is byte-for-byte what the script would build; an existing
+    `Testers` with decision `deny`; an existing `Smoke tests`; an existing app `PortfolioSight`
+    on the apex with exactly our settings → `ValueError` naming the resource and "no recorded
+    id", before any plan step and with no write.
+  - `test_a_recorded_id_must_still_be_ours` (`parametrize`): `PS_ACCESS_TESTERS_POLICY_ID`
+    points at a policy named `Facility staff`; `PS_ACCESS_APP_ID` points at an app named
+    `PortfolioSight` on `staging.portfoliosight.ai`, or with two destinations, or of type
+    `saas` → `ValueError` naming the id and the mismatch.
+  - `test_a_recorded_id_that_is_gone_means_create`: `GET` on the recorded app id answers 404 and
+    no app of the name exists → `create`, and the output line carries the new id.
   - `test_one_hostname_refusals` (`parametrize`): an existing app with destination
     `*.portfoliosight.ai`, `portfoliosight.ai/app`, `www.portfoliosight.ai`,
     `api.portfoliosight.ai`, or `*`; one existing app named anything but `PortfolioSight` on
@@ -419,10 +421,11 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
     count and the offending app's name, before any plan step.
 - [ ] Implement `scripts/cloudflare_access.py`: `parse_lists(domains, emails)`,
   `build_testers_policy`, `build_smoke_policy(tokens)`, `build_app(otp_id, smoke_id,
-  testers_id)`, `plan(existing, desired)`, `refuse_covering_apps(apps)`,
-  `refuse_unowned(policies, apps)`; `SMOKE_TOKEN_PREFIX = "portfoliosight-smoke"`, `SESSION =
-  "720h"`, `HOSTNAME = "portfoliosight.ai"`, `OWNED_KEYS = {"Smoke tests": {"service_token"},
-  "Testers": {"email_domain", "email"}}`.
+  testers_id)`, `plan(existing, desired, recorded_ids)`, `refuse_covering_apps(apps)`,
+  `refuse_unrecorded_names(policies, apps, recorded_ids)`; `SMOKE_TOKEN_PREFIX =
+  "portfoliosight-smoke"`, `SESSION = "720h"`, `HOSTNAME = "portfoliosight.ai"`, `ID_SETTINGS =
+  {"PortfolioSight": "PS_ACCESS_APP_ID", "Smoke tests": "PS_ACCESS_SMOKE_POLICY_ID", "Testers":
+  "PS_ACCESS_TESTERS_POLICY_ID"}`.
 - [ ] Tests pass; `ruff check . && ruff format --check . && pyright .`; commit.
 
 ### Task 6.2: `main`, dry run, apply, redaction
@@ -439,11 +442,14 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
   - `test_no_flag_means_dry_run`.
   - `test_a_truncated_list_stops_everything`: `result_info.total_pages` 2 on apps or policies
     → exit `EXIT_API`, nothing written.
-  - `test_apply_writes_policies_then_the_app_in_order`: creates both policies (`POST
-    /access/policies`), then the app (`POST /access/apps`) with the new ids; the second run
-    makes no write (`unchanged` three times).
-  - `test_apply_updates_in_place_by_id`: an existing `Testers` with one rule fewer → one
-    update to its id; the app untouched.
+  - `test_apply_writes_policies_then_the_app_in_order`: with no ids recorded, creates both
+    policies (`POST /access/policies`), then the app (`POST /access/apps`) with the new policy
+    ids; stdout carries the three new ids; a second run with those ids in the environment makes
+    no write (`unchanged` three times); a second run without them is refused (nothing adopted).
+  - `test_apply_updates_in_place_by_id`: ids recorded, the `Testers` policy at its id has one
+    rule fewer → one update to that id; the app untouched.
+  - `test_a_missing_setting_is_named_and_nothing_is_called` treats the three id settings as
+    optional (empty allowed) and the five others as required.
   - `test_an_api_error_echoing_an_address_is_redacted`: the mock answers 400 with a message
     containing an address and a domain from the lists → stderr shows `[redacted]` for both and
     the exit is `EXIT_API`.
