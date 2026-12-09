@@ -1,16 +1,16 @@
-"""A-PS-10 — runtime code reaches only Tiingo, tsp.gov, R2 and MailChannels, never yfinance or
-qse.env, and redacts tokens from logs.
+"""A-PS-10 — runtime code reaches only Tiingo, tsp.gov, R2, MailChannels and FRED, never yfinance
+or qse.env, and redacts tokens from logs.
 
 Claim: no module under portfoliosight/data/, portfoliosight/engine/, portfoliosight/api/,
 portfoliosight/jobs/ or scripts/ (excluding portfoliosight/frontier_cli.py and
 scripts/make_fixtures.py) imports yfinance, references qse.env, or contains a URL host other than
-api.tiingo.com, www.tsp.gov, *.r2.cloudflarestorage.com and api.mailchannels.net; and no log line
-emitted by the Tiingo adapter contains the API key.
+api.tiingo.com, www.tsp.gov, *.r2.cloudflarestorage.com, api.mailchannels.net and
+fred.stlouisfed.org; and no log line emitted by the Tiingo adapter contains the API key.
 
 Pinned interface (the product must provide exactly this):
 - Static leg. "Module" = every `*.py` and `*.sh` file, and every other file that starts with a
   `#!` line, under the five scoped directories (`__pycache__` skipped). In those files every
-  `https?://...` literal, comments and docstrings included, must have one of the four allowed
+  `https?://...` literal, comments and docstrings included, must have one of the five allowed
   hosts (a templated account id in front of `.r2.cloudflarestorage.com` is fine). Scripts that
   must reach another host (localhost, portfoliosight.ai) take the base URL from the environment
   or an argument instead of spelling `http(s)://<host>` in the file.
@@ -81,7 +81,7 @@ SCOPED_DIRS = (
     "scripts",
 )
 EXCLUDED_FILES = ("portfoliosight/frontier_cli.py", "scripts/make_fixtures.py")
-ALLOWED_HOSTS = ("api.tiingo.com", "www.tsp.gov", "api.mailchannels.net")
+ALLOWED_HOSTS = ("api.tiingo.com", "www.tsp.gov", "api.mailchannels.net", "fred.stlouisfed.org")
 ALLOWED_SUFFIX = ".r2.cloudflarestorage.com"
 URL_RE = re.compile(r"""https?://[^\s"']+""")
 YFINANCE_RE = re.compile(r"\byfinance\b")
@@ -182,10 +182,13 @@ else:
         )
         assert _allowed(_host("https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com/b"))
         assert _allowed(_host("https://www.tsp.gov/data/fund-price-history.csv)."))
+        assert _allowed(_host("https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}"))
         assert not _allowed(_host("https://query1.finance.yahoo.com/v8/x"))
         assert not _allowed(_host("http://localhost:8000/v1/health"))
         assert not _allowed(_host("https://r2.cloudflarestorage.com.evil.example/x"))
         assert not _allowed(_host("https://api.tiingo.com.evil.example/x"))
+        assert not _allowed(_host("https://fred.stlouisfed.org.evil.example/x"))
+        assert not _allowed(_host("https://research.stlouisfed.org/x"))
         assert not _allowed(_host("https://.r2.cloudflarestorage.com"))
 
     def test_static_scan_of_scoped_modules():

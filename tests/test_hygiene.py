@@ -1,4 +1,4 @@
-"""Runtime code reaches only the four allowed hosts and never the forbidden sources (A-PS-10)."""
+"""Runtime code reaches only the five allowed hosts and never the forbidden sources (A-PS-10)."""
 
 from __future__ import annotations
 
@@ -13,13 +13,12 @@ SCOPED_DIRS = (
     "portfoliosight/jobs",
     "scripts",
 )
-# Offline tools never run by the app: fixture generation and the research input freezer (FRED).
+# Offline tools never run by the app: fixture generation.
 EXCLUDED_FILES = (
     "portfoliosight/frontier_cli.py",
     "scripts/make_fixtures.py",
-    "scripts/freeze_fixed_risk_inputs.py",
 )
-ALLOWED_HOSTS = ("api.tiingo.com", "www.tsp.gov", "api.mailchannels.net")
+ALLOWED_HOSTS = ("api.tiingo.com", "www.tsp.gov", "api.mailchannels.net", "fred.stlouisfed.org")
 ALLOWED_SUFFIX = ".r2.cloudflarestorage.com"
 URL_RE = re.compile(r"""https?://[^\s"']+""")
 # The other project's env file. Its name is put together here because the gate (A-PS-32)
@@ -63,6 +62,8 @@ def test_host_rule():
     assert _allowed(_host("https://api.tiingo.com/tiingo/daily/{symbol}/prices?x=1"))
     assert _allowed(_host("https://${account}.r2.cloudflarestorage.com/bucket"))
     assert _allowed(_host("https://www.tsp.gov/data/fund-price-history.csv)."))
+    assert _allowed(_host("https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}"))
+    assert not _allowed(_host("https://fred.stlouisfed.org.evil.example/x"))
     for url in (
         "https://query1.finance.yahoo.com/v8/x",
         "http://localhost:8000/v1/health",
