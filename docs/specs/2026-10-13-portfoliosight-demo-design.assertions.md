@@ -96,8 +96,8 @@ why it is load-bearing.
   measured against this value.
 - **A-PS-09 — tsp.gov rows are parsed only under the exact header.** (F10, §5.5) A silently changed
   column order would put the wrong fund's prices under a TSP id.
-- **A-PS-10 — runtime code reaches only Tiingo, tsp.gov, R2 and MailChannels, never yfinance or
-  `qse.env`, and redacts tokens from logs.** (M2, M3, §5.1) Static hygiene that is cheap to check and
+- **A-PS-10 — runtime code reaches only Tiingo, tsp.gov, R2, MailChannels and FRED, never yfinance
+  or `qse.env`, and redacts tokens from logs.** (M2, M3, §5.1) Static hygiene that is cheap to check and
   expensive to discover late.
 - **A-PS-11 — the backup refuses loudly when D: is unmounted, mirrors with `--delete`, restores
   without it, and the cron installer is idempotent.** (S21, §5.3) A silent skip is the stated failure.
@@ -482,13 +482,14 @@ Phase 0 · unit
   non-exact header. Fail = any leg.
 - **Kind.** property (exact header plus two malformed variants; all 16 ids).
 
-### A-PS-10 — runtime code reaches only Tiingo, tsp.gov, R2 and MailChannels, never yfinance or `qse.env`, and redacts tokens from logs
+### A-PS-10 — runtime code reaches only Tiingo, tsp.gov, R2, MailChannels and FRED, never yfinance or `qse.env`, and redacts tokens from logs
 Phase 0 · static + unit
 - **Claim.** No module under `portfoliosight/data/`, `portfoliosight/engine/`,
   `portfoliosight/api/`, `portfoliosight/jobs/` or `scripts/` (excluding `portfoliosight/
   frontier_cli.py` and `scripts/make_fixtures.py`) imports `yfinance`, references `qse.env`, or
-  contains a URL host other than `api.tiingo.com`, `www.tsp.gov`, `*.r2.cloudflarestorage.com`
-  and `api.mailchannels.net`; and no log line emitted by the Tiingo adapter contains the API key.
+  contains a URL host other than `api.tiingo.com`, `www.tsp.gov`, `*.r2.cloudflarestorage.com`,
+  `api.mailchannels.net` and `fred.stlouisfed.org`; and no log line emitted by the Tiingo adapter
+  contains the API key.
 - **Setup.** The repository tree at HEAD; the Tiingo adapter run against `responses` with
   `TIINGO_API_KEY=ZZ-SENTINEL-KEY-ZZ` and logging captured at DEBUG, including a forced 404 and a
   forced 429 so error paths log too.
