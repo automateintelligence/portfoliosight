@@ -122,7 +122,7 @@ class FundInput:
     id: str
     name: str
     kind: str  # etf | mutual_fund | stock | tsp
-    source: str  # seed | tiingo | tsp | seed+tiingo | lake
+    source: str  # lake | tsp, or a retired label an older entry carries (spec 2026-11-16, 6)
     adjusted_through: str  # ISO date the corporate actions are verified through
     fetched_at: str  # ISO timestamp of the last provider fetch
     last_close: float | None = None  # latest raw close on or before asof, None when unknown
