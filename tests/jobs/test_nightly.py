@@ -753,7 +753,7 @@ def test_every_preset_tensor_ends_on_the_generation_day_with_each_served_funds_c
 ):
     """The provider has the D_G session of every preset fund the store is one session behind
     on. The tensors are built from it, whatever tier the universe files put a fund in; WMT,
-    ``stale`` and set aside, is not checked."""
+    not served (its stale seed record gets no new row) and set aside, is not checked."""
     store = unpublished
     _set_wmt(store, served=False)
     funds = list(dict.fromkeys(fund for preset in preset_definitions() for fund in preset.funds))

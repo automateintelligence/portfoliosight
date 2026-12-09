@@ -163,7 +163,7 @@ def _tr_series(record: pd.DataFrame) -> pd.Series:
 def _last_close(record: pd.DataFrame, asof: datetime) -> tuple[float, str] | None:
     """The latest raw close dated on or before ``asof`` and its ISO date.
 
-    A served fund may lag ``asof`` by up to three sessions (spec 5.2), so its last close is
+    A served fund may lag ``asof`` by up to ten sessions (spec 2026-11-16 7.1), so its last close is
     not always the close of ``asof`` itself. ``None`` when no row up to ``asof`` has a close.
     """
     rows = record.loc[(pd.to_datetime(record["date"]) <= asof) & record["close"].notna()]
