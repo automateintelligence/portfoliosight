@@ -1138,9 +1138,8 @@ test("DoD-21 presets and tensors come from R2, and a build request for the defau
   expect(await again.text(), "the same tensor, byte for byte").toBe(body);
 });
 
-test("DoD-22 provider gate: live Tiingo rows, recorded limits, and the ledger's unit tests", async () => {
+test("DoD-22 data gate: the adjClose cross-check, the split fixtures and the lake record, unit and offline", async () => {
   test.setTimeout(600_000);
-  env("TIINGO_API_KEY");
   const dir = mkTemp("ps-smoke-22-");
   const junit = (file: string) => {
     const xml = fs.readFileSync(file, "utf8");
@@ -1148,27 +1147,16 @@ test("DoD-22 provider gate: live Tiingo rows, recorded limits, and the ledger's 
     return { tests: attr("tests"), failures: attr("failures"), errors: attr("errors"), skipped: attr("skipped") };
   };
   try {
-    // Two Tiingo price requests (VTI, VBIAX). PS_LIVE_TESTS is set here, so nothing may be skipped.
-    const live = python(["-m", "pytest", "tests/data/test_live_provider.py", "-q", "-rs", "-p", "no:cacheprovider", `--junitxml=${path.join(dir, "live.xml")}`], { env: { PS_LIVE_TESTS: "1" }, timeoutMs: 300_000 });
-    expect(live.status, `the live provider tests: ${live.stdout.slice(-1200)}`).toBe(0);
-    const liveCounts = junit(path.join(dir, "live.xml"));
-    expect(liveCounts.tests, "live tests that ran").toBeGreaterThanOrEqual(3);
-    expect([liveCounts.failures, liveCounts.errors, liveCounts.skipped], "failed, errored and skipped live tests").toEqual([0, 0, 0]);
-
-    // The adjClose cross-check, the split fixtures and the budget ledger (fake clock): no network.
-    const unit = python(["-m", "pytest", "tests/data/test_tiingo.py", "tests/data/test_returns.py", "tests/data/test_budget.py", "-q", "-p", "no:cacheprovider", `--junitxml=${path.join(dir, "unit.xml")}`], { timeoutMs: 300_000 });
-    expect(unit.status, `the adapter, returns and budget tests: ${unit.stdout.slice(-1200)}`).toBe(0);
+    // The total-return index against adjClose on the recorded fixtures, the basis rule, the lake record
+    // and its status rule: no network, no key.
+    const unit = python(["-m", "pytest", "tests/data/test_returns.py", "tests/data/test_lake.py", "tests/data/test_manifest.py", "-q", "-p", "no:cacheprovider", `--junitxml=${path.join(dir, "unit.xml")}`], { timeoutMs: 300_000 });
+    expect(unit.status, `the returns, lake and manifest tests: ${unit.stdout.slice(-1200)}`).toBe(0);
     const unitCounts = junit(path.join(dir, "unit.xml"));
     expect(unitCounts.tests).toBeGreaterThanOrEqual(10);
     expect([unitCounts.failures, unitCounts.errors, unitCounts.skipped]).toEqual([0, 0, 0]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  const limits = python(["-c", "import json; from portfoliosight.data import store; from portfoliosight.data.limits import LIMITS_KEY; print(json.dumps(store.get_json(store.store_from_env(), LIMITS_KEY)))"]);
-  expect(limits.status, `reading the recorded provider limits: ${limits.stderr.slice(-400)}`).toBe(0);
-  const recorded = JSON.parse(limits.stdout) as Record<string, unknown>;
-  for (const key of ["provider", "tier", "req_per_hour", "req_per_day", "unique_symbols_per_month", "measured_on", "method"]) expect(recorded, `provider_limits.json has ${key}`).toHaveProperty(key);
-  expect(String(recorded.measured_on)).toMatch(/^\d{4}-\d{2}-\d{2}/);
 });
 
 test("DoD-23 nightly freshness: today's generation, a clean run, a tensor per preset and lookback, a small cache", async ({ site }) => {

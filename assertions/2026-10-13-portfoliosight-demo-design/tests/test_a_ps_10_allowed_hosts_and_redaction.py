@@ -1,11 +1,17 @@
-"""A-PS-10 — runtime code reaches only Tiingo, tsp.gov, R2 and MailChannels, never yfinance or
-qse.env, and redacts tokens from logs.
+"""A-PS-10 — runtime code reaches only tsp.gov, R2, MailChannels and FRED, never yfinance or
+qse.env, and redacts secrets from logs.
 
 Claim: no module under portfoliosight/data/, portfoliosight/engine/, portfoliosight/api/,
 portfoliosight/jobs/ or scripts/ (excluding portfoliosight/frontier_cli.py and
 scripts/make_fixtures.py) imports yfinance, references qse.env, or contains a URL host other than
-api.tiingo.com, www.tsp.gov, *.r2.cloudflarestorage.com and api.mailchannels.net; and no log line
-emitted by the Tiingo adapter contains the API key.
+www.tsp.gov, *.r2.cloudflarestorage.com, api.mailchannels.net and fred.stlouisfed.org; and no log
+line emitted by the alert sender contains a key or an address it was given.
+
+Changed 2026-12-09 (owner decision PS-Div-Q2; note
+docs/reviews/2026-12-09_gate-change_a-ps-10-no-tiingo-host.md): api.tiingo.com leaves the allowed
+hosts (the Tiingo adapter is retired, single price source spec 2026-11-16 section 9, P5), and the
+log leg, which watched the Tiingo adapter's logs for its key, now watches the alert sender
+(`portfoliosight/data/alerts.py`), the code that holds secrets today.
 
 Pinned interface (the product must provide exactly this):
 - Static leg. "Module" = every `*.py` and `*.sh` file, and every other file that starts with a
@@ -13,29 +19,26 @@ Pinned interface (the product must provide exactly this):
   `https?://...` literal, comments and docstrings included, must have one of the four allowed
   hosts (a templated account id in front of `.r2.cloudflarestorage.com` is fine). Scripts that
   must reach another host (localhost, portfoliosight.ai) take the base URL from the environment
-  or an argument instead of spelling `http(s)://<host>` in the file.
-- Log leg. `portfoliosight.data.providers.tiingo.TiingoProvider()` reads `TIINGO_API_KEY` from
-  the environment when constructed, sends `Authorization: Token <key>` through `requests`, logs
-  through the standard `logging` module (records must reach the root logger), writes at least one
-  log line containing `404` for a 404 response and one containing `429` for a 429 response, and
-  waits on a 429 by calling `time.sleep(...)` (looked up on the `time` module at call time, so
-  the test can replace it). In log text the word `Token` (or `api_token=` / `api_token:`) is
-  only ever followed by a redaction marker: `***` (three or more asterisks), `[REDACTED]`,
-  `<redacted>` or `REDACTED`. Exceptions the adapter raises must not carry the key in their
-  message either (the test logs them with their traceback, as a caller would).
+  or an argument instead of spelling `http(s)://<host>` in the file. A Tiingo URL is refused.
+- Log leg. `portfoliosight.data.alerts.send_alert(ok, title, message, *, env, post) -> list[str]`
+  sends one ping per configured channel through `post(url, data=..., timeout=...)`, never raises,
+  and logs through the standard `logging` module (records must reach the root logger). `env`
+  names `PS_SYNC_HC_URL`, `PUSHOVER_TOKEN`, `PUSHOVER_USER` and `PS_PUSHOVER_URL`; a request that
+  fails or is refused is logged (a line naming the channel and the failure, or the status). No log
+  text, however the request fails (an exception whose message carries the address and the keys,
+  an HTTP 500, an HTTP 200), contains any of those four values, and the word `Token` (or
+  `api_token=` / `api_token:`) is only ever followed by a redaction marker: `***` (three or more
+  asterisks), `[REDACTED]`, `<redacted>` or `REDACTED`.
 """
 
 from __future__ import annotations
 
 import importlib
-import json
 import logging
 import os
 import re
 import subprocess
 import sys
-import time
-from datetime import date
 from pathlib import Path
 
 import pytest
@@ -81,24 +84,20 @@ SCOPED_DIRS = (
     "scripts",
 )
 EXCLUDED_FILES = ("portfoliosight/frontier_cli.py", "scripts/make_fixtures.py")
-ALLOWED_HOSTS = ("api.tiingo.com", "www.tsp.gov", "api.mailchannels.net")
+ALLOWED_HOSTS = ("www.tsp.gov", "api.mailchannels.net", "fred.stlouisfed.org")
 ALLOWED_SUFFIX = ".r2.cloudflarestorage.com"
 URL_RE = re.compile(r"""https?://[^\s"']+""")
 YFINANCE_RE = re.compile(r"\byfinance\b")
 QSE_ENV_RE = re.compile(r"qse\.env")
 
-SENTINEL = "ZZ-SENTINEL-KEY-ZZ"
 REDACTION_RE = re.compile(r"""^["'(\[<]*(\*{3,}|\[redacted\]|<redacted>|redacted)""", re.IGNORECASE)
 TOKEN_VALUE_RE = re.compile(r"(?:\bToken\s+|api_token\s*[=:]\s*)(\S+)")
-TIINGO_URL = re.compile(r"https://api\.tiingo\.com/.*")
-PRICE_ROWS = [
-    {"date": "2001-05-31T00:00:00.000Z", "close": 114.8, "adjClose": 36.83, "divCash": 0.0},
-    {"date": "2001-06-01T00:00:00.000Z", "close": 115.6, "adjClose": 37.09, "divCash": 0.0},
-    {"date": "2001-06-04T00:00:00.000Z", "close": 116.1, "adjClose": 37.25, "divCash": 0.0},
-    {"date": "2001-06-05T00:00:00.000Z", "close": 117.8, "adjClose": 37.79, "divCash": 0.0},
-]
-for _row in PRICE_ROWS:
-    _row["splitFactor"] = 1.0
+SECRETS = {
+    "PS_SYNC_HC_URL": "https://hc.example.test/ping/ZZ-SENTINEL-CHECK-ZZ",
+    "PUSHOVER_TOKEN": "ZZ-SENTINEL-TOKEN-ZZ",
+    "PUSHOVER_USER": "ZZ-SENTINEL-USER-ZZ",
+    "PS_PUSHOVER_URL": "https://push.example.test/ZZ-SENTINEL-MESSAGES-ZZ/messages",
+}
 
 
 def _host(url: str) -> str:
@@ -182,10 +181,14 @@ else:
         )
         assert _allowed(_host("https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com/b"))
         assert _allowed(_host("https://www.tsp.gov/data/fund-price-history.csv)."))
+        assert _allowed(_host("https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}"))
+        assert not _allowed(_host("https://api.tiingo.com/tiingo/daily/{symbol}/prices?x=1"))
         assert not _allowed(_host("https://query1.finance.yahoo.com/v8/x"))
         assert not _allowed(_host("http://localhost:8000/v1/health"))
         assert not _allowed(_host("https://r2.cloudflarestorage.com.evil.example/x"))
         assert not _allowed(_host("https://api.tiingo.com.evil.example/x"))
+        assert not _allowed(_host("https://fred.stlouisfed.org.evil.example/x"))
+        assert not _allowed(_host("https://research.stlouisfed.org/x"))
         assert not _allowed(_host("https://.r2.cloudflarestorage.com"))
 
     def test_static_scan_of_scoped_modules():
@@ -207,29 +210,33 @@ else:
                     if not _allowed(host):
                         forbidden.append(f"{rel}:{number}: host {host}")
         # Control hits: the scan must have read the real provider code.
-        assert hits_by_host.get("api.tiingo.com", 0) >= 1, (
-            f"no api.tiingo.com URL found in {len(files)} scoped files: the scan saw no adapter"
-        )
         assert hits_by_host.get("www.tsp.gov", 0) >= 1, (
             f"no www.tsp.gov URL found in {len(files)} scoped files: the scan saw no TSP provider"
         )
         scanned = {p.relative_to(ROOT).as_posix() for p in files}
-        assert "portfoliosight/data/providers/tiingo.py" in scanned
+        assert "portfoliosight/data/providers/tsp.py" in scanned
         assert "portfoliosight/frontier_cli.py" not in scanned
         assert "scripts/make_fixtures.py" not in scanned
         assert not forbidden, "forbidden references in runtime code:\n" + "\n".join(forbidden[:40])
 
-    def test_tiingo_adapter_logs_never_carry_the_key(monkeypatch, capfd):
-        responses = _need("responses")
-        monkeypatch.setenv("TIINGO_API_KEY", SENTINEL)
-        slept: list[float] = []
-        monkeypatch.setattr(time, "sleep", lambda seconds=0, *a, **k: slept.append(seconds))
-        mod = _need("portfoliosight.data.providers.tiingo")
-        if hasattr(mod, "sleep"):
-            monkeypatch.setattr(mod, "sleep", lambda seconds=0, *a, **k: slept.append(seconds))
-        cls = getattr(mod, "TiingoProvider", None)
-        assert cls is not None, "portfoliosight.data.providers.tiingo.TiingoProvider is missing"
+    def test_alert_sender_logs_never_carry_a_secret(capfd):
+        alerts = _need("portfoliosight.data.alerts")
+        send_alert = getattr(alerts, "send_alert", None)
+        assert send_alert is not None, "portfoliosight.data.alerts.send_alert is missing"
 
+        class _Answer:
+            def __init__(self, status_code):
+                self.status_code = status_code
+
+        def raises(url, **kwargs):
+            # an HTTP library's error text carries the address and whatever was sent
+            raise RuntimeError(f"connection to {url} failed: {kwargs.get('data')!r}")
+
+        scenarios = {
+            "raises": raises,
+            "refused": lambda url, **kwargs: _Answer(500),
+            "accepted": lambda url, **kwargs: _Answer(200),
+        }
         capture = _Capture()
         root = logging.getLogger()
         saved_root_level = root.level
@@ -241,72 +248,22 @@ else:
         for name, logger in list(logging.root.manager.loggerDict.items()):
             if isinstance(logger, logging.Logger) and name.split(".")[0] in (
                 "portfoliosight",
-                "tiingo",
                 "urllib3",
                 "requests",
             ):
                 saved_levels[name] = (logger.level, logger.disabled)
                 logger.setLevel(logging.DEBUG)
                 logger.disabled = False
-
-        served: list[tuple[int, str, str]] = []
-        state = {"vbiax_429": 0}
-
-        def serve(request):
-            path = request.path_url.split("?", 1)[0].lower().rstrip("/")
-            auth = request.headers.get("Authorization", "")
-            parts = path.split("/")
-            symbol = parts[3] if len(parts) > 3 else ""
-            is_prices = path.endswith("/prices")
-            if symbol == "nosuch":
-                status, headers, body = 404, {}, {"detail": "Not found."}
-            elif symbol == "vbiax" and state["vbiax_429"] == 0:
-                state["vbiax_429"] += 1
-                status, headers = 429, {"Retry-After": "1"}
-                body = {"detail": "Error: You have run over your hourly request allocation."}
-            elif is_prices:
-                status, headers, body = 200, {}, PRICE_ROWS
-            else:
-                status, headers = 200, {}
-                body = {
-                    "ticker": symbol.upper(),
-                    "name": "Recorded Fund",
-                    "exchangeCode": "NYSE ARCA",
-                    "startDate": "2001-05-31",
-                    "endDate": "2001-06-05",
-                    "description": "",
-                }
-            served.append((status, path, auth))
-            headers = dict(headers, **{"Content-Type": "application/json"})
-            return (status, headers, json.dumps(body))
-
-        outcomes = {}
+        accepted: dict[str, list[str]] = {}
         try:
-            with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
-                mock.add_callback(responses.GET, TIINGO_URL, callback=serve)
-                provider = cls()
-                calls = [
-                    (
-                        "daily VTI",
-                        lambda: provider.fetch_daily("VTI", date(2001, 5, 31), date(2001, 6, 5)),
-                    ),
-                    ("meta VTI", lambda: provider.fetch_meta("VTI")),
-                    (
-                        "daily NOSUCH",
-                        lambda: provider.fetch_daily("NOSUCH", date(2001, 5, 31), date(2001, 6, 5)),
-                    ),
-                    ("meta NOSUCH", lambda: provider.fetch_meta("NOSUCH")),
-                    (
-                        "daily VBIAX",
-                        lambda: provider.fetch_daily("VBIAX", date(2001, 5, 31), date(2001, 6, 5)),
-                    ),
-                ]
-                for label, call in calls:
-                    try:
-                        outcomes[label] = call()
-                    except Exception as exc:  # error paths may raise; their logs still count
-                        outcomes[label] = exc
-                        logging.getLogger("a_ps_10.caller").exception("caller saw %s fail", label)
+            for label, post in scenarios.items():
+                try:
+                    accepted[label] = send_alert(
+                        False, "sync failed", "a fund is late", env=dict(SECRETS), post=post
+                    )
+                except Exception as exc:  # it must never raise; the logs still count
+                    logging.getLogger("a_ps_10.caller").exception("caller saw %s fail", label)
+                    pytest.fail(f"send_alert raised in the {label} scenario: {exc!r}")
         finally:
             root.removeHandler(capture)
             root.setLevel(saved_root_level)
@@ -315,38 +272,24 @@ else:
                 logging.getLogger(name).setLevel(level)
                 logging.getLogger(name).disabled = disabled
 
-        statuses = [status for status, _, _ in served]
-        assert statuses.count(200) >= 1, f"no 200 was replayed (served: {statuses})"
-        assert statuses.count(404) >= 1, f"no 404 was replayed (served: {statuses})"
-        assert statuses.count(429) == 1, (
-            f"the forced 429 was not replayed once (served: {statuses})"
-        )
-        for status, path, auth in served:
-            assert auth == f"Token {SENTINEL}", (
-                f"request {path} did not carry 'Authorization: Token <TIINGO_API_KEY>' from the env"
-            )
-        first = outcomes["daily VTI"]
-        assert not isinstance(first, Exception), f"fetch_daily(VTI) raised on a 200: {first!r}"
-        assert len(first) == len(PRICE_ROWS), f"fetch_daily(VTI) returned {len(first)} rows"
-
-        adapter_lines = [
-            line
-            for name, chunk in capture.lines
-            if name != "a_ps_10.caller"
-            for line in chunk.splitlines()
-        ]
+        assert accepted["raises"] == [] and accepted["refused"] == []
+        assert sorted(accepted["accepted"]) == ["healthchecks", "pushover"], accepted
+        lines = [line for _, chunk in capture.lines for line in chunk.splitlines()]
         text = "\n".join(chunk for _, chunk in capture.lines)
         out, err = capfd.readouterr()
-        # Must-not-contain: the key, anywhere a line could carry it.
-        assert SENTINEL not in text, "the Tiingo API key appears in the captured log text"
-        assert SENTINEL not in out and SENTINEL not in err, "the key was printed to stdout/stderr"
-        for match in TOKEN_VALUE_RE.finditer(text + "\n" + out + "\n" + err):
+        everything = text + "\n" + out + "\n" + err
+        # Must-not-contain: any value it was given, anywhere a line could carry it.
+        for name, value in SECRETS.items():
+            assert value not in everything, f"{name}'s value appears in the captured log text"
+        assert "ZZ-SENTINEL" not in everything, "part of a secret value appears in the log text"
+        for match in TOKEN_VALUE_RE.finditer(everything):
             assert REDACTION_RE.match(match.group(1)), (
                 f"log text has a token value that is not a redaction marker: {match.group(0)[:40]!r}"
             )
-        assert any(re.search(r"\b404\b", line) for line in adapter_lines), (
-            f"no log line for the 404 (got {len(adapter_lines)} adapter lines)"
+        # The failures are logged: one line each for the exception and for the refusal.
+        assert any(re.search(r"\b500\b", line) for line in lines), (
+            f"no log line for the HTTP 500 (got {len(lines)} lines)"
         )
-        assert any(re.search(r"\b429\b", line) for line in adapter_lines), (
-            f"no log line for the 429 (got {len(adapter_lines)} adapter lines)"
+        assert any(re.search(r"RuntimeError|failed", line) for line in lines), (
+            f"no log line for the failed request (got {len(lines)} lines)"
         )

@@ -1,5 +1,7 @@
 # Done-gate manifest for docs/specs/2026-10-13-portfoliosight-demo-design.md
-# One entry per machine assertion A-PS-01 .. A-PS-68 (H-PS-01 is the owner's manual check, not in the gate).
+# One entry per machine assertion A-PS-01 .. A-PS-68 (H-PS-01 is the owner's manual check, not in the gate),
+# except A-PS-06 and A-PS-14, retired 2026-12-09 (docs/reviews/2026-12-09_gate-change_a-ps-06-budget-ledger.md,
+# docs/reviews/2026-12-09_gate-change_a-ps-14-tiingo-live.md).
 # Interfaces the tests assume: INTERFACES.md in this directory.
 assertions:
   - id: A-PS-01
@@ -11,7 +13,7 @@ assertions:
     level: spec
     kind: contract
   - id: A-PS-02
-    claim: "For every recorded provider fixture, the tr_index the adapter builds from close, divCash and splitFactor alone reproduces the provider's adjClose ratio day by day within 1e-5, and the adapter does not read adjClose to build it."
+    claim: "For every recorded provider fixture, the tr_index that build_tr_index builds from close, div_cash and split_factor alone reproduces the provider's adjClose ratio day by day within 1e-5, and the conversion does not read adjClose to build it."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_02_tr_index_from_actions.py"
     setup: ""
     teardown: ""
@@ -19,7 +21,7 @@ assertions:
     level: spec
     kind: property
   - id: A-PS-03
-    claim: "Splicing a provider tail fetched from adjusted_through - 7 days onto a seed-style record at adjusted_through yields a tr_index within 1e-5 of the all-provider index from the first spliced day on, updates adjusted_through to the last fetched date, and the refresh logic skips a symbol only when both its prices and its adjustments reach D_G."
+    claim: "When the lake vouches a fund that has a record from an older source, the sync replaces it with the lake's whole history (tr_index = adj_close / adj_close[0] on every row), so the index has no seam from the old record's cut on (every day within 1e-5 of the lake's adjusted ratio and of the section 4.1 formula, rebased to the cut; the seam-day return is the true return), the entry is source lake with adjusted_through the vouched date, and a later run that re-bases the history rewrites the whole record."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_03_splice_without_seam.py"
     setup: ""
     teardown: ""
@@ -27,7 +29,7 @@ assertions:
     level: spec
     kind: property
   - id: A-PS-04
-    claim: "scripts/seed_r2_from_lake.py converts each lake parquet to the canonical record with tr_index = adj_close / adj_close[0], refuses to upload anything when any row after --adjusted-through has adj_close != close, writes manifest entries source: seed, status: pending, adjusted_through as given, exits non-zero with a clear message when the lake path is missing or holds fewer than 1,000 files, and leaves every lake file byte-identical."
+    claim: "The lake sync (scripts/sync_lake.py) converts each vouched lake price file to the canonical record with tr_index = adj_close / adj_close[0] (every row kept, close unchanged, rows after the vouched date price-only), writes manifest entries source: lake (never seed, never pending) with adjusted_through the vouched date and the status of the date rule, refuses a lake it cannot read with a message naming the path and writes nothing, and leaves every lake file byte-identical."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_04_seed_from_lake.py"
     setup: ""
     teardown: ""
@@ -42,16 +44,8 @@ assertions:
     timeout: 120
     level: spec
     kind: property
-  - id: A-PS-06
-    claim: "The downloader reads limits from meta/provider_limits.json (else the env fallbacks 45/900/450), counts requests per UTC hour and day and unique symbols per month in meta/budget.json, sleeps to the next hour when the hourly budget is spent, exits cleanly when the daily or monthly budget is spent, and resumes on the next run from where it stopped."
-    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_06_budget_ledger.py"
-    setup: ""
-    teardown: ""
-    timeout: 180
-    level: spec
-    kind: property
   - id: A-PS-07
-    claim: "A symbol's manifest status is ok exactly when last_date >= D - 10 and adjusted_through >= D - 10 trading days; a seed record follows the same date rule and is never pending; a served symbol that falls behind becomes stale and recovers to ok on the next successful refresh; meta/symbols.json lists ok symbols only with tiers_served derived from them; unavailable symbols are retried on the first run of each month."
+    claim: "A symbol's manifest status is ok exactly when last_date >= D - 10 and adjusted_through >= D - 10 trading days; a seed record follows the same date rule and is never pending; a served symbol that falls behind becomes stale and recovers to ok when new data arrives through the lake sync; meta/symbols.json lists ok symbols only with tiers_served derived from them; an unavailable symbol stays unavailable, with no record invented, until the lake vouches it."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_07_served_means_current.py"
     setup: ""
     teardown: ""
@@ -75,7 +69,7 @@ assertions:
     level: spec
     kind: property
   - id: A-PS-10
-    claim: "No module under portfoliosight/data, engine, api, jobs or scripts (excluding portfoliosight/frontier_cli.py and scripts/make_fixtures.py) imports yfinance, references qse.env, or contains a URL host other than api.tiingo.com, www.tsp.gov, *.r2.cloudflarestorage.com and api.mailchannels.net; and no log line emitted by the Tiingo adapter contains the API key."
+    claim: "No module under portfoliosight/data, engine, api, jobs or scripts (excluding portfoliosight/frontier_cli.py and scripts/make_fixtures.py) imports yfinance, references qse.env, or contains a URL host other than www.tsp.gov, *.r2.cloudflarestorage.com, api.mailchannels.net and fred.stlouisfed.org; and no log line emitted by the alert sender contains a key or an address it was given."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_10_allowed_hosts_and_redaction.py"
     setup: ""
     teardown: ""
@@ -104,14 +98,6 @@ assertions:
     setup: ""
     teardown: ""
     timeout: 600
-    level: spec
-    kind: example
-  - id: A-PS-14
-    claim: "Against the real API the adapter returns at least 250 rows with close, adjClose, divCash, splitFactor for VTI and for VBIAX, and download --mode measure-limits writes meta/provider_limits.json with provider, tier, req_per_hour, req_per_day, unique_symbols_per_month, measured_on, method."
-    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_14_tiingo_live_and_measure_limits.py"
-    setup: ""
-    teardown: ""
-    timeout: 300
     level: spec
     kind: example
   - id: A-PS-15

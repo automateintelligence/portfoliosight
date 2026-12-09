@@ -54,14 +54,12 @@ the docstring is authoritative for that test.
   (`run_at` timezone-aware; the rule uses the scheduled start 02:00 America/Los_Angeles on
   `run_at`'s Los Angeles date) and `generation_id(d_g: date, engine_version: str) -> str`.
   The engine version is `portfoliosight.engine.ENGINE_VERSION` (str).
-- **Providers**: `portfoliosight.data.providers.tiingo.TiingoProvider()` (reads `TIINGO_API_KEY`
-  from the environment; HTTP through `requests`, so `responses` can replay it) and
-  `portfoliosight.data.providers.tsp.TspProvider()`. Both follow the Protocol of spec §5.1:
-  `name`, `fetch_daily(symbol, start, end) -> DataFrame` (tz-naive `DatetimeIndex` named `date`,
-  columns `close, adj_close, div_cash, split_factor`; an empty frame means no data),
-  `fetch_meta(symbol)`. Fake providers in tests implement the same three members.
-- **Recorded fixtures** (spec §10): provider JSON under `tests/fixtures/provider/` (raw Tiingo
-  rows; a ticker's file is the first `*.json` whose stem starts with the ticker, case-insensitive),
+- **Providers**: `portfoliosight.data.providers.tsp.TspProvider()` (the Tiingo adapter was retired
+  2026-12-09). It follows the Protocol of spec §5.1: `name`, `fetch_daily(symbol, start, end) ->
+  DataFrame` (tz-naive `DatetimeIndex` named `date`, columns `close, adj_close, div_cash,
+  split_factor`; an empty frame means no data), `fetch_meta(symbol)`.
+- **Recorded fixtures** (spec §10): provider JSON under `tests/fixtures/provider/` (recorded raw
+  provider rows; a ticker's file is the first `*.json` whose stem starts with the ticker, case-insensitive),
   a TSP CSV slice (a `*.csv` under `tests/fixtures/` whose name contains `tsp`), the fixture lake
   `tests/fixtures/lake/*.parquet`, `tests/fixtures/synthetic_23.parquet`, and the UI fixture
   `web/fixtures/guide2017_5y.json` (a spec §7 tensor).
@@ -103,11 +101,11 @@ the docstring is authoritative for that test.
 ## Names pinned by single tests (see each docstring for signatures)
 
 - Data: `portfoliosight.data.returns.build_tr_index`, `build_returns`, `window_sample`;
-  `portfoliosight.data.download.run(mode, *, store, providers, clock, sleep, symbols=None,
-  tiers=None)` and `plan_refresh`; `portfoliosight.data.manifest.status_for`;
-  `portfoliosight.data.providers.base.RateLimited` and `SymbolMeta`;
+  `portfoliosight.data.manifest.status_for`, `restatus` and `write_catalog`;
+  `scripts/sync_lake.run_sync` (A-PS-03, 04, 07);
+  `portfoliosight.data.providers.base.SymbolMeta`;
   `portfoliosight.data.providers.tsp.parse_tsp_csv`; `portfoliosight.data.cache.fetch_into_cache`
-  and `evict`; the `meta/budget.json` shape; `scripts/r2_backup.sh` and
+  and `evict`; `scripts/r2_backup.sh` and
   `scripts/install_backup_cron.sh` read `PS_ENV_FILE`, else `~/.secrets/portfoliosight.env`.
 - Engine: `torsion.min_torsion`, `torsion.effective_number_of_bets`, `optimize.cholesky_factor`,
   `tensor.check_weights`, `tensor.InvariantError`, `tensor.select_window`,
@@ -143,12 +141,14 @@ the docstring is authoritative for that test.
 
 ## Encoding decisions (accepted by the coordinator)
 
-- The gate holds 68 machine assertions, A-PS-01 to A-PS-68. The real-browser check through
+- The gate holds 66 machine assertions, A-PS-01 to A-PS-68 without A-PS-06 and A-PS-14 (retired
+  2026-12-09, with the Tiingo code they tested). The real-browser check through
   Cloudflare's human check is not in the gate; it is the owner's manual check H-PS-01 in the
   assertions file.
 - A-PS-10 has no exception for deployment or smoke scripts. Every `http(s)://` literal in a
   `*.py`, `*.sh` or shebang file under `portfoliosight/data|engine|api|jobs` and `scripts/` must
-  be on one of the four allowed hosts, comments included. Deployment scripts take API base URLs
+  be on one of the four allowed hosts (www.tsp.gov, api.mailchannels.net, FRED, and the R2 suffix),
+  comments included; a Tiingo URL is refused (since 2026-12-09). Deployment scripts take API base URLs
   from environment variables or arguments, never from literals.
 - Share caps (A-PS-38, A-PS-64): a request carrying a valid `x-ps-gate` header is exempt from the
   per-IP share caps (1 per minute, 3 per day); the global daily cap still applies to it. Per-IP
@@ -158,10 +158,6 @@ the docstring is authoritative for that test.
   head during a conductor run). The test never looks at the branch name.
 - A-PS-64: an absent `PS_SHARE_TEST_RECIPIENT` is a failure, not a skip.
 - Repeat safety (the worker runs the whole gate many times a day):
-  - A-PS-14 spends two Tiingo price requests per run (VTI, VBIAX) and READS the recorded
-    `meta/provider_limits.json` (from the R2 bucket, or from `PS_LOCAL_STORE_DIR` when
-    `PS_STORE=local`); it never re-runs `measure-limits`. Run `download --mode measure-limits`
-    once against the store the gate reads.
   - A-PS-58 runs `scripts/r2_backup.sh` itself before comparing, and ignores objects written
     since that backup started, so the nightly refresh cannot turn it red.
   - A-PS-60 takes its cap override from the second of the UTC day (`0.24 - k * 1e-6`), so each

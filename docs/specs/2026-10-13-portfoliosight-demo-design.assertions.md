@@ -38,7 +38,8 @@ not regress.
 | Phase 5 (smoke tests and docs) | A-PS-61 … A-PS-65 |
 
 **No owner-gated group.** Two things were owner-gated while this file was drafted and both cleared
-on 2026-10-13: §9.6 approves loading Tiingo-sourced data into R2 for development and testing, and
+on 2026-10-13: §9.6 approves loading Tiingo-sourced data into R2 for development and testing (moot
+since 2026-12-09: Tiingo is no longer a source, single price source spec 2026-11-16), and
 the owner added `Zone › Zone WAF › Edit` to the Cloudflare token (listing the zone's rulesets now
 succeeds), so the build can create the two WAF custom rules and the rate-limiting rule of §9.4
 itself. The WAF assertions (A-PS-66…68) therefore sit in the normal Phase 4 group. If
@@ -79,31 +80,34 @@ why it is load-bearing.
 - **A-PS-02 — the total-return index is rebuilt from close, dividends and splits, not copied from
   adjClose.** (F10, M7, §4.1) "A stock split shown as a crash" and "missing dividends making a bond
   fund look flat" are the two silent data lies the owner named.
-- **A-PS-03 — a provider tail splices onto a seeded record without a seam.** (F10, §4.1, §5.1) A seam
-  at `adjusted_through` is an invented one-day return in every window that spans it.
-- **A-PS-04 — the seed converts the lake faithfully, refuses post-adjustment drift, and never writes
-  to the lake.** (M2, §5.4) The one-time seed is the base of 1,400 histories; QSE's files must stay
-  untouched.
+- **A-PS-03 — the lake's record replaces the old one whole, without a seam.** (F10, §4.1, §5.4;
+  changed 2026-12-09) A seam where the old record ended is an invented one-day return in every
+  window that spans it.
+- **A-PS-04 — the lake record: converted faithfully, labelled `lake`, and never written to.** (M2,
+  §5.4; changed 2026-12-09) The lake sync is the source of every non-TSP history; QSE's files must
+  stay untouched.
 - **A-PS-05 — missing prices stay missing.** (M7, §4.1, §5.6) Nothing is interpolated, back-filled or
   carried forward; windows use only the shared dates.
-- **A-PS-06 — the provider budget ledger stops, sleeps and resumes at the configured limits.** (§5.2,
-  §5.4) Overrunning the plan is a billing/terms problem that looks like success.
+- **A-PS-06 — retired 2026-12-09.** The provider budget ledger it tested retires with the Tiingo
+  downloader (owner decision PS-Div-Q2, single price source spec 9; see
+  `docs/reviews/2026-12-09_gate-change_a-ps-06-budget-ledger.md`). The id is not reused.
 - **A-PS-07 — served means current.** (S24, F13, §5.2) A `pending` or `stale` symbol must never reach
-  `/api/symbols`; a `stale` one recovers on the next successful fetch.
+  `/api/symbols`; a `stale` one recovers when new data arrives through the lake sync.
 - **A-PS-08 — `D_G` follows the §4.2 calendar rule.** (F13, §4.2) Every freshness claim downstream is
   measured against this value.
 - **A-PS-09 — tsp.gov rows are parsed only under the exact header.** (F10, §5.5) A silently changed
   column order would put the wrong fund's prices under a TSP id.
-- **A-PS-10 — runtime code reaches only Tiingo, tsp.gov, R2 and MailChannels, never yfinance or
-  `qse.env`, and redacts tokens from logs.** (M2, M3, §5.1) Static hygiene that is cheap to check and
-  expensive to discover late.
+- **A-PS-10 — runtime code reaches only tsp.gov, R2, MailChannels and FRED, never yfinance or
+  `qse.env`, and redacts secrets from logs.** (M2, M3, §5.1; Tiingo removed 2026-12-09) Static
+  hygiene that is cheap to check and expensive to discover late.
 - **A-PS-11 — the backup refuses loudly when D: is unmounted, mirrors with `--delete`, restores
   without it, and the cron installer is idempotent.** (S21, §5.3) A silent skip is the stated failure.
 - **A-PS-12 — the KS-001 cache never exceeds its cap.** (M5, §5.3) Disk growth on KS-001 is a must-not.
 - **A-PS-13 — the R2 store verify passes against `portfoliosight-data`.** (DoD 28 first half; live)
   Owned by Phase 0 per §12.
-- **A-PS-14 — the Tiingo adapter returns the four fields live and `measure-limits` records the
-  tier.** (DoD 22; live) Owned by Phase 0 per §12.
+- **A-PS-14 — retired 2026-12-09.** The live Tiingo adapter and `measure-limits` it tested retire
+  with the Tiingo code (owner decision PS-Div-Q2, single price source spec 9; see
+  `docs/reviews/2026-12-09_gate-change_a-ps-14-tiingo-live.md`). The id is not reused.
 
 **Phase 1 — engine**
 - **A-PS-15 — minimum-torsion ENB identities hold and violations raise.** (§4.6) The diversification
@@ -257,8 +261,8 @@ why it is load-bearing.
   (Worker routes) refuse any route beyond the spec's tables.
 - **The runtime target as a promise** (§4.12). The spec itself says benchmark, not promise; A-PS-60
   checks the DoD 30 wording (≤ 30 s, or the named fallback grid and ≤ 30 s re-measured).
-- **Tiingo plan tier (Starter vs Power).** Measured and recorded (A-PS-14), not asserted: either
-  tier is acceptable to the spec.
+- **Tiingo plan tier (Starter vs Power).** Measured and recorded (A-PS-14, retired 2026-12-09), not
+  asserted: either tier was acceptable to the spec. Moot: Tiingo is no longer a source.
 - **DoD 29's "owner checkbox ticked".** Superseded by §9.6; A-PS-59 checks the replacement (the
   dated licensing decision in the runbook) as a prose leg, and A-PS-61 checks the real protection
   (private preview on).
@@ -319,14 +323,16 @@ Step P · unit/static
 
 ### A-PS-02 — the total-return index is rebuilt from close, dividends and splits, not copied from adjClose
 Phase 0 · unit
-- **Claim.** For every recorded provider fixture, the `tr_index` the adapter builds from `close`,
-  `divCash` and `splitFactor` alone reproduces the provider's `adjClose` ratio day by day within
-  1e-5, and the adapter does not read `adjClose` to build it.
-- **Setup.** The five recorded Tiingo JSON fixtures of §10: AAPL around 2020-08-31 (4:1 split),
+- **Claim.** For every recorded provider fixture, the `tr_index` that `build_tr_index` builds from
+  `close`, `div_cash` and `split_factor` alone reproduces the provider's `adjClose` ratio day by
+  day within 1e-5, and the conversion does not read `adjClose` to build it. (Changed 2026-12-09:
+  the Tiingo adapter legs are retired with the adapter; owner decision PS-Div-Q2, single price
+  source spec 9, `docs/reviews/2026-12-09_gate-change_a-ps-02-tr-index-from-actions.md`.)
+- **Setup.** The five recorded raw-row JSON fixtures of §10: AAPL around 2020-08-31 (4:1 split),
   NVDA around 2024-06-10 (10:1), USO around 2020-04-29 (1:8 reverse split), VTI full history and
-  VBIAX full history (dividends and the Dec-2025 fund distribution). The adapter's conversion
-  entry point (§4.1 formula with the `basis` rule) and the `tiingo` provider's `fetch_daily` wired
-  to `responses` replaying the fixtures.
+  VBIAX full history (dividends and the Dec-2025 fund distribution). The provider frame the
+  conversion reads is built from the rows in the test; `build_tr_index` (§4.1 formula with the
+  `basis` rule) is the entry point.
 - **Observation.** For each fixture, for every consecutive pair of days `(t−1, t)`:
   `|tr_index_t / tr_index_{t−1} − adjClose_t / adjClose_{t−1}| ≤ 1e-5`. **Must-contain:** a
   non-trivial check on each fixture, i.e. at least one day with `splitFactor ≠ 1` in each of the
@@ -338,50 +344,62 @@ Phase 0 · unit
   `adjClose` is withheld.
 - **Kind.** property (holds across all five fixtures and every day in each).
 
-### A-PS-03 — a provider tail splices onto a seeded record without a seam
+### A-PS-03 — the lake's record replaces the old one whole, without a seam
 Phase 0 · unit
-- **Claim.** Splicing a provider tail fetched from `adjusted_through − 7 days` onto a seed-style
-  record at `adjusted_through` yields a `tr_index` within 1e-5 of the all-provider index from the
-  first spliced day on, updates `adjusted_through` to the last fetched date, and the refresh
-  logic skips a symbol only when both its prices and its adjustments reach `D_G`.
-- **Setup.** The VTI fixture; a seed-style record derived from it and cut at 2025-12-31 (price-only
-  after that date, `adjusted_through = 2025-12-31`); the splice routine of §5.1; a refresh
-  planner given a manifest with four symbols: (a) `last_date ≥ D_G` and `adjusted_through ≥ D_G`;
-  (b) `last_date ≥ D_G`, `adjusted_through < D_G`; (c) `last_date < D_G`, `adjusted_through ≥ D_G`;
-  (d) both behind.
-- **Observation.** (1) For every date from 2026-01-02 on, `|tr_spliced / tr_full − 1| ≤ 1e-5` where
-  both indices are rebased to 2025-12-31; the day 2026-01-02 itself must be checked (the seam).
-  (2) The splice is called with `start = adjusted_through − 7 days` (inspect the request the
-  adapter received, not the function's own argument). (3) After the splice `adjusted_through`
-  equals the tail's last date and rows after it are absent. (4) The planner skips only (a) and
-  refetches (b), (c), (d), each from `adjusted_through − 7 days`. **Must-not-contain:** a
-  spliced index whose seam-day return differs from the all-provider return by more than 1e-5
-  (an invented crash or jump). Fail = any of (1)–(4).
-- **Kind.** property (every post-seam day; all four manifest states).
+- **Claim.** When the lake vouches a fund that has a record from an older source, the sync replaces
+  it with the lake's whole history (`tr_index = adj_close / adj_close[0]` on every row), so the
+  index has no seam from the old record's cut on: every day is within 1e-5 of the lake's adjusted
+  ratio and of the §4.1 formula, both rebased to the cut, and the seam day's return is the true
+  return. The entry is `source: lake` with `adjusted_through` the vouched date. A later run that
+  re-bases the history (a new dividend lowers every earlier adjusted close) rewrites the whole
+  record. (Changed 2026-12-09 from the tail splice, which retires with the Tiingo downloader:
+  owner decision PS-Div-Q2, single price source spec 9,
+  `docs/reviews/2026-12-09_gate-change_a-ps-03-whole-record.md`.)
+- **Setup.** The VTI fixture as the lake's file (full history to 2026-10-12, `adj_close` the
+  fixture's `adjClose`); a store holding an old-source record derived from it (index scaled by
+  1.07 up to 2025-12-31, price-only after, to the end of February) and its stale entry; the sync
+  (`run_sync`, forced) over the lake in QSE's layout.
+- **Observation.** (1) The record holds the lake's dates from the first row to the last, `close`
+  unchanged, `tr_index` 1.0 on the first row and finite everywhere, equal to the lake's own index
+  within 1e-12 on every row (a surviving old row would be 7% off). (2) For every date from
+  2026-01-02 on, `|tr / tr_cut ÷ reference − 1| ≤ 1e-5` against the lake's adjusted ratio and
+  against the §4.1 formula recomputed from `close`, `divCash` and `splitFactor`; the day
+  2026-01-02 itself is checked (the seam). (3) The entry is `source: lake`, `status: ok`,
+  `adjusted_through = last_date =` 2026-10-12. (4) A second run whose lake has a dividend factor
+  0.995 on the 20th row from the end and two more sessions: the record equals the new lake's index
+  on every row within 1e-12 (the rows before the dividend are rewritten, not kept), the step
+  across the dividend equals the lake's within 1e-5, and the entry advances to the new date.
+  **Must-not-contain:** a seam-day return that differs from the lake's by more than 1e-5 (an
+  invented crash or jump). Fail = any of (1)–(4).
+- **Kind.** property (every post-seam day; both runs).
 
-### A-PS-04 — the seed converts the lake faithfully, refuses post-adjustment drift, and never writes to the lake
+### A-PS-04 — the lake record: converted faithfully, labelled `lake`, and never written to
 Phase 0 · unit
-- **Claim.** `scripts/seed_r2_from_lake.py` converts each lake parquet to the canonical record with
-  `tr_index = adj_close / adj_close[0]`, refuses to upload anything when any row after
-  `--adjusted-through` has `adj_close ≠ close`, writes manifest entries `source: seed`,
-  `status: pending`, `adjusted_through` as given, exits non-zero with a clear message when the
-  lake path is missing or holds fewer than 1,000 files, and leaves every lake file byte-identical.
+- **Claim.** The lake sync (`scripts/sync_lake.py`) converts each vouched lake price file to the
+  canonical record `prices/{SYMBOL}.parquet` with `tr_index = adj_close / adj_close[0]` (every lake
+  row kept, `close` unchanged, rows after the vouched date price-only), writes manifest entries
+  `source: lake` (never `seed`, never `pending`) whose `adjusted_through` is the vouched date and
+  whose status follows the date rule, refuses a lake it cannot read (missing path, no vouch file)
+  with a message naming the path and writes nothing, and leaves every lake file byte-identical.
+  (Changed 2026-12-09 from the one-time seed script, which retires: owner decision PS-Div-Q2,
+  single price source spec 9, `docs/reviews/2026-12-09_gate-change_a-ps-04-lake-record.md`.)
 - **Setup.** The three-symbol fixture lake `tests/fixtures/lake/` (columns `date, open, high, low,
-  close, adj_close, volume`), a `LocalStore` target, and a second copy of the lake in which one
-  row dated after `--adjusted-through` has `adj_close ≠ close`. The file-count floor is lowered
-  by a test-only flag or by pointing at a lake of ≥ 1,000 tiny files; the test must exercise the
-  floor either way.
-- **Observation.** (1) Clean lake: every uploaded `prices/{SYMBOL}.parquet` has `tr_index[0] == 1.0`
-  and `tr_index_t / tr_index_{t−1} == adj_close_t / adj_close_{t−1}` within 1e-12 for all days;
-  rows after `--adjusted-through` are price-only (no `tr_index` beyond that date, or flagged as
-  such per the store's convention); manifest entries carry exactly `source: seed`,
-  `status: pending`, the given `adjusted_through`. (2) Drifted lake: exit non-zero, the message
-  names the symbol and date, and the store holds **zero** `prices/` keys afterwards (not "some").
-  (3) `--dry-run`: the assertion report and the latest per-symbol adjustment dates are printed,
-  zero keys written. (4) Missing path and under-1,000 files: non-zero exit, message names the
-  path. (5) SHA-256 of every lake file before == after in all runs. **Must-not-contain:** any
-  write under the lake path (also assert no new files appear there). Fail = any leg.
-- **Kind.** property (every symbol and day of the fixture lake; both lake variants).
+  close, adj_close, volume`) in QSE's layout with its two run files, VTI vouched through its last
+  row (2026-03-13), SGOV through 2026-03-12 and AAPL through 2026-03-06; a `LocalStore` target;
+  the sync (`run_sync`, forced, at 2026-03-16 07:30 PDT so `D_G` is 2026-03-13); the repository's
+  universe (VTI tier 1, SGOV tier 2, AAPL tier 3). A second lake with no vouch file, a third with
+  an unreadable one, and a missing path.
+- **Observation.** (1) Clean lake: exit 0; `prices/` holds exactly the three records; each has
+  `tr_index[0] == 1.0` and `tr_index_t / tr_index_{t−1} == adj_close_t / adj_close_{t−1}` within
+  1e-12 for all days up to the vouched date; rows after it are price-only (no `tr_index`);
+  `close` is the lake's; `div_cash` and `split_factor` are null; each entry carries
+  `source: lake`, `status: ok`, `adjusted_through` the vouched date and the lake's first and last
+  dates. (2) `dry_run`: exit 0 and zero keys written. (3) Missing path, no vouch file, garbled
+  vouch file: `LakeUnreadable` naming the path, zero store keys, and no new lake file. (4)
+  SHA-256 of every lake file before == after in all runs, and no new file or empty directory
+  appears. **Must-not-contain:** any write under the lake path; a `seed` or `pending` label. Fail = any
+  leg.
+- **Kind.** property (every symbol and day of the fixture lake; clean and refused lakes).
 
 ### A-PS-05 — missing prices stay missing
 Phase 0 · unit
@@ -399,52 +417,44 @@ Phase 0 · unit
   monkeypatching those pandas methods to raise during the run). Fail = any leg.
 - **Kind.** property (every day of the three synthetic records).
 
-### A-PS-06 — the provider budget ledger stops, sleeps and resumes at the configured limits
-Phase 0 · unit
-- **Claim.** The downloader reads limits from `meta/provider_limits.json` (else the env fallbacks
-  45/900/450), counts requests per UTC hour and day and unique symbols per month in
-  `meta/budget.json`, sleeps to the next hour when the hourly budget is spent, exits cleanly when
-  the daily or monthly budget is spent, and resumes on the next run from where it stopped.
-- **Setup.** `LocalStore`; a fake clock injected into the downloader; a fake provider that records
-  every call; a configured nightly set of 100 symbols; limits file with `req_per_hour = 10`,
-  `req_per_day = 25`, `unique_symbols_per_month = 30`; a second scenario with no limits file and
-  env fallbacks; a `measure-limits` scenario with a fake provider returning 429 on the 37th call.
-- **Observation.** (1) After 10 calls in one clock-hour the next call is preceded by a sleep to
-  the top of the next hour (fake clock advanced, no provider call in between). (2) At 25 calls in
-  a day the run exits 0 with a "daily budget spent" message and the ledger shows 25. (3) A rerun
-  the same day makes zero provider calls; a rerun the next day continues with the 26th symbol of
-  the priority order, not the 1st. (4) At 30 unique symbols in a month, a 31st new symbol is not
-  fetched; a previously fetched symbol still is. (5) With no limits file, the first run uses
-  45/900/450 (assert via the ledger's recorded limits). (6) `measure-limits` writes
-  `meta/provider_limits.json` with keys `provider, tier, req_per_hour, req_per_day,
-  unique_symbols_per_month, measured_on, method` and `tier = "starter"`, `method = "probe"`
-  when the 429 arrives before the 60th probe; with no 429, `tier` records "at least 60/10 min"
-  semantics as the spec states and `method = "probe"`. **Must-not-contain:** a provider call
-  beyond any limit in any scenario (count the fake provider's calls). Fail = any leg.
-- **Kind.** property (hour, day, month limits; file and env sources; both probe outcomes).
+### A-PS-06 — retired 2026-12-09
+Phase 0 · retired
+- **Was.** The downloader reads its limits from `meta/provider_limits.json`, counts requests in
+  `meta/budget.json`, sleeps to the next hour and stops or resumes at the daily and monthly limits.
+- **Why retired.** Every leg ran the Tiingo downloader and its request ledger. The server fetches
+  no prices now (single price source spec 1, decisions 1 and 2; spec 9, P5), so there is no
+  request to budget. No leg describes live behavior. The nightly's "no network" rule is pinned in
+  A-PS-30. Owner decision PS-Div-Q2 (answer a), 2026-12-09;
+  `docs/reviews/2026-12-09_gate-change_a-ps-06-budget-ledger.md`.
 
 ### A-PS-07 — served means current
 Phase 0 · unit
 - **Claim.** A symbol's manifest status is `ok` exactly when `last_date ≥ D − 10` and
   `adjusted_through ≥ D − 10` trading days; a seed record follows the same date rule and is never
-  `pending`; a served symbol that falls behind becomes `stale` and recovers to `ok` on the next
-  successful refresh; `meta/symbols.json` lists `ok` symbols only with `tiers_served` derived from
-  them; `unavailable` symbols are retried on the first run of each month. (Changed 2026-12-09 from
-  3 sessions and seed `pending`: owner decision PS-Div-Q2, single price source spec 6 and 7.1;
-  `docs/reviews/2026-12-09_gate-change_a-ps-07-ten-sessions.md`.)
-- **Setup.** `LocalStore`, a fixed `D_G`, the XNYS calendar, a fake provider; manifest with symbols
-  in each state plus two seeded symbols stored `pending` (one with old adjustments, one current)
-  and one 404 symbol.
-- **Observation.** Drive the status rule and the refresh over a sequence of fake days: the seeds
-  take their status by the date rule (old adjustments `stale`, current `ok`), and `stale → ok`
-  after the tail refresh; `ok → stale` when the symbol is 11 trading days behind `D_G` with no
-  new rows (still `ok` at 10); `stale → ok` after one successful fetch (refresh visits it
-  although it is `stale`); `unavailable` stays so and is re-requested only on a run dated the 1st
-  of a month. Boundary: `adjusted_through = D − 10` is `ok`, `D − 11` is not, for every source
-  including `seed`. `meta/symbols.json` after each rewrite contains exactly the `ok` ids (set
-  equality, not subset) and `tiers_served` equals the tiers of those ids. **Must-not-contain:** a
-  `pending` status; a `stale` or `unavailable` id in `symbols.json`. Fail = any transition or
-  listing differs.
+  `pending`; a served symbol that falls behind becomes `stale` and recovers to `ok` when new data
+  arrives through the lake sync; `meta/symbols.json` lists `ok` symbols only with `tiers_served`
+  derived from them; an `unavailable` symbol stays so, with no record invented for it, until the
+  lake vouches it. (Changed 2026-12-09 from 3 sessions and seed `pending`: owner decision
+  PS-Div-Q2, single price source spec 6 and 7.1,
+  `docs/reviews/2026-12-09_gate-change_a-ps-07-ten-sessions.md`; and again the same day from the
+  downloader-driven sequence to the lake sync, spec 9 P5,
+  `docs/reviews/2026-12-09_gate-change_a-ps-07-lake-sequence.md`.)
+- **Setup.** `LocalStore`, the XNYS calendar, the fixture lake in QSE's layout; a manifest with
+  VTI (current), SGOV (stale, records at 02-04), AAPL (a seed: prices current, adjustments old),
+  SEED2 (a seed, both current; stored `pending`, as the old rule wrote it), GONE (`unavailable`,
+  nobody vouches it) and MSFT (`unavailable`, vouched by the lake on 03-03).
+- **Observation.** Drive the lake sync (`run_sync`, forced) and the nightly's recompute
+  (`restatus`, `write_catalog`) over a sequence of days: the seeds take their status by the date
+  rule (old adjustments `stale`, current `ok`); `stale → ok` when the lake vouches the symbol
+  again (AAPL on 02-24 with the lake's rows through 02-23, SGOV on 03-01); `ok → stale` when the
+  symbol is 11 trading days behind `D_G` with no new rows (still `ok` at 10); an `unavailable`
+  symbol stays so on every day, including the 1st of a month, with its reason and no record, until
+  the lake vouches it: MSFT on 03-03 becomes `ok`, `source: lake`, with a record and a catalog row.
+  Boundary: `adjusted_through = D − 10` is `ok`, `D − 11` is not, for every source including
+  `seed`. `meta/symbols.json` after each rewrite contains exactly the `ok` ids (set equality, not
+  subset) and `tiers_served` equals the tiers of those ids. **Must-not-contain:** a `pending`
+  status; a `stale` or `unavailable` id in `symbols.json`. Fail = any transition or listing
+  differs.
 - **Kind.** property (all three statuses, both boundary days, both tier-list sides).
 
 ### A-PS-08 — `D_G` follows the §4.2 calendar rule
@@ -480,25 +490,30 @@ Phase 0 · unit
   non-exact header. Fail = any leg.
 - **Kind.** property (exact header plus two malformed variants; all 16 ids).
 
-### A-PS-10 — runtime code reaches only Tiingo, tsp.gov, R2 and MailChannels, never yfinance or `qse.env`, and redacts tokens from logs
+### A-PS-10 — runtime code reaches only tsp.gov, R2, MailChannels and FRED, never yfinance or `qse.env`, and redacts secrets from logs
 Phase 0 · static + unit
 - **Claim.** No module under `portfoliosight/data/`, `portfoliosight/engine/`,
   `portfoliosight/api/`, `portfoliosight/jobs/` or `scripts/` (excluding `portfoliosight/
   frontier_cli.py` and `scripts/make_fixtures.py`) imports `yfinance`, references `qse.env`, or
-  contains a URL host other than `api.tiingo.com`, `www.tsp.gov`, `*.r2.cloudflarestorage.com`
-  and `api.mailchannels.net`; and no log line emitted by the Tiingo adapter contains the API key.
-- **Setup.** The repository tree at HEAD; the Tiingo adapter run against `responses` with
-  `TIINGO_API_KEY=ZZ-SENTINEL-KEY-ZZ` and logging captured at DEBUG, including a forced 404 and a
-  forced 429 so error paths log too.
+  contains a URL host other than `www.tsp.gov`, `*.r2.cloudflarestorage.com`,
+  `api.mailchannels.net` and `fred.stlouisfed.org`; and no log line emitted by the alert sender
+  contains a key or an address it was given. (Changed 2026-12-09: `api.tiingo.com` is no longer
+  allowed and the log leg moves from the Tiingo adapter to the alert sender, owner decision
+  PS-Div-Q2, single price source spec 9,
+  `docs/reviews/2026-12-09_gate-change_a-ps-10-no-tiingo-host.md`.)
+- **Setup.** The repository tree at HEAD; the alert sender (`portfoliosight.data.alerts.send_alert`)
+  given `PS_SYNC_HC_URL`, `PUSHOVER_TOKEN`, `PUSHOVER_USER` and `PS_PUSHOVER_URL` values that carry
+  `ZZ-SENTINEL` markers, and a `post` that raises an error whose text carries the address and the
+  keys, one that answers HTTP 500 and one that answers 200; logging captured at DEBUG.
 - **Observation.** (1) A grep over the scoped paths for `\byfinance\b`, `qse\.env` and
-  `https?://[^\s"']+` finds no hit outside the allowed hosts; the allowed-host list is declared in
-  the test and the grep must find at least one hit for `api.tiingo.com` and one for `www.tsp.gov`
-  (proves the scan is reading the real code, not an empty tree). (2) The captured log text
-  contains no occurrence of `ZZ-SENTINEL-KEY-ZZ` and no `Token ` followed by anything but a
-  redaction marker; it **must contain** at least one line for the 404 and one for the 429 (so the
-  redaction is proven on the lines that would carry the header). Fail = any forbidden hit, any
-  key leak, or a missing allowed-host hit.
-- **Kind.** property (every file in scope; success, 404 and 429 log paths).
+  `https?://[^\s"']+` finds no hit outside the allowed hosts (`api.tiingo.com` is now outside
+  them); the allowed-host list is declared in the test and the grep must find at least one hit for
+  `www.tsp.gov` and see `portfoliosight/data/providers/tsp.py` (proves the scan is reading the real
+  code, not an empty tree). (2) The captured log text contains no `ZZ-SENTINEL` value and no
+  `Token ` followed by anything but a redaction marker; it **must contain** a line for the 500 and
+  a line for the failed request (so the redaction is proven on the lines that would carry the
+  secrets). Fail = any forbidden hit, any leak, or a missing allowed-host hit.
+- **Kind.** property (every file in scope; raising, refused and accepted send paths).
 
 ### A-PS-11 — the backup refuses loudly when D: is unmounted, mirrors with `--delete`, restores without it, and the cron installer is idempotent
 Phase 0 · unit (shell, fake PATH)
@@ -551,21 +566,16 @@ Phase 0 · live (laptop; `~/.secrets/portfoliosight.env`)
   that exits 0 without having deleted the probe. Fail = non-zero exit or a lingering probe.
 - **Kind.** example.
 
-### A-PS-14 — the Tiingo adapter returns the four fields live and `measure-limits` records the tier
-Phase 0 · live (laptop; `~/.secrets/portfoliosight.env`)
-- **Claim.** Against the real API the adapter returns ≥ 250 rows with `close, adjClose, divCash,
-  splitFactor` for VTI and for VBIAX, and `download --mode measure-limits` writes
-  `meta/provider_limits.json` with `provider, tier, req_per_hour, req_per_day,
-  unique_symbols_per_month, measured_on, method`.
-- **Setup.** `PS_LIVE_TESTS=1`, `PS_STORE=local` with a temp `PS_LOCAL_STORE_DIR`; the real
-  `TIINGO_API_KEY`.
-- **Observation.** Both frames have ≥ 250 rows, all four columns non-null on every row, dates
-  tz-naive and strictly increasing, VBIAX has at least one `divCash > 0` row dated 2025-12;
-  the limits file exists with the seven keys, `measured_on` is today's date, `method` is
-  `probe` or `documented`, and the three numeric limits are positive integers. **Must-not-
-  contain:** a frame missing any of the four columns; a limits file with `tier` empty. Fail =
-  any leg.
-- **Kind.** example.
+### A-PS-14 — retired 2026-12-09
+Phase 0 · retired
+- **Was.** Against the real API the Tiingo adapter returns at least 250 rows with `close, adjClose,
+  divCash, splitFactor` for VTI and VBIAX, and the recorded `meta/provider_limits.json` has its
+  seven keys.
+- **Why retired.** Both legs call Tiingo (the live API, and the limits its downloader recorded).
+  Tiingo stops being a source and the server fetches no prices (single price source spec 1,
+  decisions 1 and 2; spec 9, P5). No leg describes live behavior. The live checks of the
+  replacement path are the lake sync's, run on the laptop (P2). Owner decision PS-Div-Q2
+  (answer a), 2026-12-09; `docs/reviews/2026-12-09_gate-change_a-ps-14-tiingo-live.md`.
 
 ### Phase 1 — engine
 

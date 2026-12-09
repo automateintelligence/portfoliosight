@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import cast
 
 import numpy as np
@@ -16,7 +17,6 @@ from portfoliosight.api.queue import build_job
 from portfoliosight.data import manifest as manifest_mod
 from portfoliosight.data import returns as returns_mod
 from portfoliosight.data import store as store_mod
-from portfoliosight.data.providers import tiingo
 from portfoliosight.engine import ENGINE_VERSION, builder
 from portfoliosight.engine.ranges import one_year_ranges
 from portfoliosight.engine.shape import (
@@ -39,7 +39,6 @@ from portfoliosight.jobs.build import (
     put_tensor,
     range_model_from_store,
 )
-from tests.data.test_splice import CUT, SEAM, VTI, _seed_record
 
 MENU = ["VTI", "BND", "VNQ", "FIENX"]
 GRID = {"nx": 12, "ny": 8, "levels": 3}
@@ -564,11 +563,31 @@ def _with_catalog_version(store, symbol: str, at: str) -> None:
     manifest_mod.write_catalog(store, catalog, datetime(2026, 10, 14, tzinfo=UTC))
 
 
+VTI = Path(__file__).resolve().parents[1] / "fixtures" / "provider" / "VTI.json"
+CUT = date(2025, 12, 31)
+SEAM = "2026-01-02"
+
+
+def _joined_record(rows: list[dict]) -> pd.DataFrame:
+    """A stored record joined at ``CUT``: rows up to it carry no actions, the rows after it do."""
+    frame = pd.DataFrame(
+        {
+            "close": [float(r["close"]) for r in rows],
+            "adj_close": [float(r["adjClose"]) for r in rows],
+            "div_cash": [float(r["divCash"]) for r in rows],
+            "split_factor": [float(r["splitFactor"]) for r in rows],
+        },
+        index=pd.DatetimeIndex(pd.to_datetime([r["date"][:10] for r in rows]), name="date"),
+    )
+    record = returns_mod.provider_rows_to_record(frame)
+    record.loc[record["date"] <= pd.Timestamp(CUT), ["div_cash", "split_factor"]] = np.nan
+    return record
+
+
 def test_splice_dates_mark_where_a_seeded_record_s_provider_tail_starts(store, d_g, tmp_path):
-    """Seed rows carry no actions, provider rows do (tests/data/test_splice.py's records)."""
+    """Records the sync has not replaced yet are joined: rows before the join carry no actions."""
     rows = json.loads(VTI.read_text())
-    seeded, _ = returns_mod.splice_tail(_seed_record(rows), tiingo.rows_to_frame(rows), CUT)
-    store_mod.put_record(store, "VTI", seeded)
+    store_mod.put_record(store, "VTI", _joined_record(rows))
     _with_catalog_version(store, "VTI", "2026-10-14T09:00:00+00:00")
     lake = store_mod.get_record(store, "BND")  # a lake record: no actions on any row
     lake["div_cash"] = lake["split_factor"] = np.nan

@@ -36,7 +36,7 @@ class ManifestEntry(BaseModel):
     kind: str  # etf | mutual_fund | stock | tsp
     tier: int
     income: bool = False
-    source: str  # seed | tiingo | tsp | seed+tiingo | lake
+    source: str  # lake | tsp; an older entry keeps its retired label (spec 2026-11-16, 6)
     first_date: date | None = None
     last_date: date | None = None
     adjusted_through: date | None = None

@@ -13,13 +13,12 @@ SCOPED_DIRS = (
     "portfoliosight/jobs",
     "scripts",
 )
-# Offline tools never run by the app: fixture generation and the research input freezer (FRED).
+# Offline tools never run by the app: fixture generation.
 EXCLUDED_FILES = (
     "portfoliosight/frontier_cli.py",
     "scripts/make_fixtures.py",
-    "scripts/freeze_fixed_risk_inputs.py",
 )
-ALLOWED_HOSTS = ("api.tiingo.com", "www.tsp.gov", "api.mailchannels.net")
+ALLOWED_HOSTS = ("www.tsp.gov", "api.mailchannels.net", "fred.stlouisfed.org")
 ALLOWED_SUFFIX = ".r2.cloudflarestorage.com"
 URL_RE = re.compile(r"""https?://[^\s"']+""")
 # The other project's env file. Its name is put together here because the gate (A-PS-32)
@@ -60,9 +59,11 @@ def _scoped_files() -> list[Path]:
 
 
 def test_host_rule():
-    assert _allowed(_host("https://api.tiingo.com/tiingo/daily/{symbol}/prices?x=1"))
+    assert not _allowed(_host("https://api.tiingo.com/tiingo/daily/{symbol}/prices?x=1"))
     assert _allowed(_host("https://${account}.r2.cloudflarestorage.com/bucket"))
     assert _allowed(_host("https://www.tsp.gov/data/fund-price-history.csv)."))
+    assert _allowed(_host("https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}"))
+    assert not _allowed(_host("https://fred.stlouisfed.org.evil.example/x"))
     for url in (
         "https://query1.finance.yahoo.com/v8/x",
         "http://localhost:8000/v1/health",
@@ -92,14 +93,13 @@ def test_scoped_code_names_only_allowed_hosts_and_no_forbidden_source():
                     problems.append(f"{rel}:{number}: host {host}")
     assert not problems, "forbidden references in runtime code:\n" + "\n".join(problems)
     # The scan must have read the real provider code.
-    assert hits.get("api.tiingo.com", 0) >= 1 and hits.get("www.tsp.gov", 0) >= 1
+    assert hits.get("www.tsp.gov", 0) >= 1
     scanned = {path.relative_to(ROOT).as_posix() for path in files}
     assert {
-        "portfoliosight/data/providers/tiingo.py",
         "portfoliosight/data/providers/tsp.py",
         "portfoliosight/data/store.py",
         "scripts/r2_backup.sh",
-        "scripts/seed_r2_from_lake.py",
+        "scripts/sync_lake.py",
     } <= scanned
     assert "portfoliosight/frontier_cli.py" not in scanned
 

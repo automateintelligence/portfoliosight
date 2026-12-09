@@ -7,8 +7,8 @@
 #
 # Settings and secrets are read from $PS_ENV_FILE, else ~/.secrets/portfoliosight.env:
 # PS_BASE_URL (the site), PS_GATE_SECRET, PS_SHARE_TEST_RECIPIENT, PS_KS001_SSH_HOST,
-# CLOUDFLARE_API_BASE, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, the two R2 keys and
-# TIINGO_API_KEY. No host is spelled here. Output is redacted by the reporter; traces, video and
+# CLOUDFLARE_API_BASE, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN and the two R2 keys.
+# No host is spelled here. Output is redacted by the reporter; traces, video and
 # HAR are off (web/playwright.config.ts).
 set -euo pipefail
 

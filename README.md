@@ -11,13 +11,13 @@ Spec: `docs/specs/2026-10-13-portfoliosight-demo-design.md`. What comes next: `R
 ## Layout
 
 ```
-portfoliosight/data/    providers (Tiingo, tsp.gov) behind one Protocol, returns, manifest, R2/local store
+portfoliosight/data/    tsp.gov provider behind one Protocol, returns, manifest, lake overlay, R2/local store
 portfoliosight/engine/  pure math: moments, caps, frontier, diversification surface, stress, tensor builder
 portfoliosight/api/     FastAPI build service (/v1/*): gate, limits, queue, presets, health
 portfoliosight/jobs/    one tensor build from the store; the nightly refresh and publish
 web/                    Vite + React + D3 page (src/), Cloudflare Worker (worker/), tests, e2e/
 deploy/                 Dockerfile, compose files, systemd timer templates for KS-001
-scripts/                seed, backup, deploy and smoke scripts, fixture builders
+scripts/                lake sync, backup, deploy and smoke scripts, fixture builders
 data/                   universes and tiers, presets, the default menu's holdings file
 docs/                   specs/, plans/ (plan, KS-001 runbook 2026-10-13-ks001-cloudflare-runbook.md), reviews/
 assertions/             the frozen done-gate for the spec (never edited)
@@ -47,13 +47,16 @@ scripts/deploy_ks001.sh <sha>    # build and start the service on KS-001; same c
   the catalog and every tensor. KS-001 keeps nothing but a 300 MB scratch cache.
 - `/mnt/d/portfoliosight-data` on the laptop is the backup of the bucket (`scripts/r2_backup.sh`,
   nightly from cron; `--restore` copies it back). With the drive unmounted the backup stops and says so.
-- The lake that seeds the bucket once is the WSL working copy
-  `~/tft-quantile-forecaster/data/tft/raw/eodhd/datalake_us_core/` (`scripts/seed_r2_from_lake.py`);
-  `/mnt/d/tft-quantile-forecaster` is only QSE's mirror of it, and nothing here writes to either.
-- After the seed, prices come from Tiingo and tsp.gov and, for stocks and funds no provider has
-  refreshed, from the owner's QSE lake (`scripts/sync_lake.py`, weekday laptop cron). The nightly
-  job on KS-001 rebuilds the three ready-made menus (`data/presets.json`) for six lookbacks and
-  publishes a generation only when every tensor exists. Rules: spec §5.2, §5.4, §5.6.
+- The lake is QSE's price store, the WSL working copy
+  `~/tft-quantile-forecaster/data/tft/raw/eodhd/datalake_us_core/`; `/mnt/d/tft-quantile-forecaster` is only
+  QSE's mirror of it, and nothing here writes to either.
+- Prices come from the lake (Schwab prices, yfinance dividends and splits, checked by QSE), copied to the
+  bucket by `scripts/sync_lake.py` (weekday laptop cron: a morning window, and an evening one once QSE's
+  evening run is on), which also fetches the TSP funds
+  from tsp.gov. The nightly job on KS-001 fetches no prices: it rebuilds the three ready-made menus
+  (`data/presets.json`) for six lookbacks and publishes a generation only when the lake's run is as new as
+  the generation date and every tensor exists. Rules: spec §5.2, §5.4, §5.6, amended by
+  `docs/specs/2026-11-16-single-price-source-design.md`.
 
 ## Deployment
 
