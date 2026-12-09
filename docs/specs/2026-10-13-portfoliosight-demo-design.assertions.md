@@ -82,9 +82,9 @@ why it is load-bearing.
 - **A-PS-03 — the lake's record replaces the old one whole, without a seam.** (F10, §4.1, §5.4;
   changed 2026-12-09) A seam where the old record ended is an invented one-day return in every
   window that spans it.
-- **A-PS-04 — the seed converts the lake faithfully, refuses post-adjustment drift, and never writes
-  to the lake.** (M2, §5.4) The one-time seed is the base of 1,400 histories; QSE's files must stay
-  untouched.
+- **A-PS-04 — the lake record: converted faithfully, labelled `lake`, and never written to.** (M2,
+  §5.4; changed 2026-12-09) The lake sync is the source of every non-TSP history; QSE's files must
+  stay untouched.
 - **A-PS-05 — missing prices stay missing.** (M7, §4.1, §5.6) Nothing is interpolated, back-filled or
   carried forward; windows use only the shared dates.
 - **A-PS-06 — the provider budget ledger stops, sleeps and resumes at the configured limits.** (§5.2,
@@ -370,29 +370,33 @@ Phase 0 · unit
   invented crash or jump). Fail = any of (1)–(4).
 - **Kind.** property (every post-seam day; both runs).
 
-### A-PS-04 — the seed converts the lake faithfully, refuses post-adjustment drift, and never writes to the lake
+### A-PS-04 — the lake record: converted faithfully, labelled `lake`, and never written to
 Phase 0 · unit
-- **Claim.** `scripts/seed_r2_from_lake.py` converts each lake parquet to the canonical record with
-  `tr_index = adj_close / adj_close[0]`, refuses to upload anything when any row after
-  `--adjusted-through` has `adj_close ≠ close`, writes manifest entries `source: seed`,
-  `status: pending`, `adjusted_through` as given, exits non-zero with a clear message when the
-  lake path is missing or holds fewer than 1,000 files, and leaves every lake file byte-identical.
+- **Claim.** The lake sync (`scripts/sync_lake.py`) converts each vouched lake price file to the
+  canonical record `prices/{SYMBOL}.parquet` with `tr_index = adj_close / adj_close[0]` (every lake
+  row kept, `close` unchanged, rows after the vouched date price-only), writes manifest entries
+  `source: lake` (never `seed`, never `pending`) whose `adjusted_through` is the vouched date and
+  whose status follows the date rule, refuses a lake it cannot read (missing path, no vouch file)
+  with a message naming the path and writes nothing, and leaves every lake file byte-identical.
+  (Changed 2026-12-09 from the one-time seed script, which retires: owner decision PS-Div-Q2,
+  single price source spec 9, `docs/reviews/2026-12-09_gate-change_a-ps-04-lake-record.md`.)
 - **Setup.** The three-symbol fixture lake `tests/fixtures/lake/` (columns `date, open, high, low,
-  close, adj_close, volume`), a `LocalStore` target, and a second copy of the lake in which one
-  row dated after `--adjusted-through` has `adj_close ≠ close`. The file-count floor is lowered
-  by a test-only flag or by pointing at a lake of ≥ 1,000 tiny files; the test must exercise the
-  floor either way.
-- **Observation.** (1) Clean lake: every uploaded `prices/{SYMBOL}.parquet` has `tr_index[0] == 1.0`
-  and `tr_index_t / tr_index_{t−1} == adj_close_t / adj_close_{t−1}` within 1e-12 for all days;
-  rows after `--adjusted-through` are price-only (no `tr_index` beyond that date, or flagged as
-  such per the store's convention); manifest entries carry exactly `source: seed`,
-  `status: pending`, the given `adjusted_through`. (2) Drifted lake: exit non-zero, the message
-  names the symbol and date, and the store holds **zero** `prices/` keys afterwards (not "some").
-  (3) `--dry-run`: the assertion report and the latest per-symbol adjustment dates are printed,
-  zero keys written. (4) Missing path and under-1,000 files: non-zero exit, message names the
-  path. (5) SHA-256 of every lake file before == after in all runs. **Must-not-contain:** any
-  write under the lake path (also assert no new files appear there). Fail = any leg.
-- **Kind.** property (every symbol and day of the fixture lake; both lake variants).
+  close, adj_close, volume`) in QSE's layout with its two run files, VTI vouched through its last
+  row (2026-03-13), SGOV through 2026-03-12 and AAPL through 2026-03-06; a `LocalStore` target;
+  the sync (`run_sync`, forced, at 2026-03-16 07:30 PDT so `D_G` is 2026-03-13); the repository's
+  universe (VTI tier 1, SGOV tier 2, AAPL tier 3). A second lake with no vouch file, a third with
+  an unreadable one, and a missing path.
+- **Observation.** (1) Clean lake: exit 0; `prices/` holds exactly the three records; each has
+  `tr_index[0] == 1.0` and `tr_index_t / tr_index_{t−1} == adj_close_t / adj_close_{t−1}` within
+  1e-12 for all days up to the vouched date; rows after it are price-only (no `tr_index`);
+  `close` is the lake's; `div_cash` and `split_factor` are null; each entry carries
+  `source: lake`, `status: ok`, `adjusted_through` the vouched date and the lake's first and last
+  dates. (2) `dry_run`: exit 0 and zero keys written. (3) Missing path, no vouch file, garbled
+  vouch file: `LakeUnreadable` naming the path, zero store keys, and no new lake file. (4)
+  SHA-256 of every lake file before == after in all runs. **Must-not-contain:** any write under
+  the lake path (also assert no new files appear there); a `seed` or `pending` label. Fail = any
+  leg.
+- **Kind.** property (every symbol and day of the fixture lake; clean and refused lakes).
 
 ### A-PS-05 — missing prices stay missing
 Phase 0 · unit

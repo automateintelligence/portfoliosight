@@ -27,7 +27,7 @@ assertions:
     level: spec
     kind: property
   - id: A-PS-04
-    claim: "scripts/seed_r2_from_lake.py converts each lake parquet to the canonical record with tr_index = adj_close / adj_close[0], refuses to upload anything when any row after --adjusted-through has adj_close != close, writes manifest entries source: seed, status: pending, adjusted_through as given, exits non-zero with a clear message when the lake path is missing or holds fewer than 1,000 files, and leaves every lake file byte-identical."
+    claim: "The lake sync (scripts/sync_lake.py) converts each vouched lake price file to the canonical record with tr_index = adj_close / adj_close[0] (every row kept, close unchanged, rows after the vouched date price-only), writes manifest entries source: lake (never seed, never pending) with adjusted_through the vouched date and the status of the date rule, refuses a lake it cannot read with a message naming the path and writes nothing, and leaves every lake file byte-identical."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_04_seed_from_lake.py"
     setup: ""
     teardown: ""
