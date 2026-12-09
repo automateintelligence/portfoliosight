@@ -776,10 +776,12 @@ Phase 1 · unit
 
 ### A-PS-25 — the engine is pure and fully covered
 Phase 1 · static + unit
-- **Claim.** `pytest --cov=portfoliosight/engine` reports 100% line coverage for every module
-  under `portfoliosight/engine/`, and no module there imports `requests`, `boto3`, `urllib`,
-  `socket`, `pathlib`/`open` for I/O, or anything from `portfoliosight.data`.
-- **Setup.** The repository at HEAD; the engine test suite.
+- **Claim.** `pytest tests/engine --cov=portfoliosight/engine` (the engine's own tests) reports
+  100% line coverage for every module under `portfoliosight/engine/`, and no module there imports
+  `requests`, `boto3`, `urllib`, `socket`, `pathlib`/`open` for I/O, or anything from
+  `portfoliosight.data`.
+- **Setup.** The repository at HEAD; the engine test suite (`tests/engine/`; gate change
+  2026-12-09, owner decision PS-Div-Q8: the whole suite's pass/fail stays with A-PS-65).
 - **Observation.** Parse the coverage report: every `portfoliosight/engine/*.py` row shows
   `100%` and the `Missing` column is empty; the report lists at least six engine modules (stats,
   torsion, optimize, surface, suggest, stress, caps, builder — proves the package is real). AST

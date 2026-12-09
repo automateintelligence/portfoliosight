@@ -195,7 +195,7 @@ assertions:
     level: spec
     kind: contract
   - id: A-PS-25
-    claim: "pytest --cov=portfoliosight/engine reports 100% line coverage for every module under portfoliosight/engine/, and no module there imports requests, boto3, urllib, socket, pathlib/open for I/O, or anything from portfoliosight.data."
+    claim: "pytest tests/engine --cov=portfoliosight/engine (the engine's own tests) reports 100% line coverage for every module under portfoliosight/engine/, and no module there imports requests, boto3, urllib, socket, pathlib/open for I/O, or anything from portfoliosight.data."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_25_engine_pure_covered.py"
     setup: ""
     teardown: ""

@@ -1,15 +1,22 @@
 """A-PS-25 — the engine is pure and fully covered.
 
-Claim: `pytest --cov=portfoliosight/engine` reports 100% line coverage for every module under
-`portfoliosight/engine/`, and no module there imports `requests`, `boto3`, `urllib`, `socket`,
-`pathlib`/`open` for I/O, or anything from `portfoliosight.data`.
+Claim: `pytest tests/engine --cov=portfoliosight/engine` (the engine's own tests) reports 100%
+line coverage for every module under `portfoliosight/engine/`, and no module there imports
+`requests`, `boto3`, `urllib`, `socket`, `pathlib`/`open` for I/O, or anything from
+`portfoliosight.data`.
 
 Pinned interface (the product must provide exactly this): the package `portfoliosight/engine/`
 with at least six of the modules `stats`, `torsion`, `optimize`, `surface`, `suggest`, `stress`,
-`caps`, `builder` (each with code); the test suite under `tests/`; `pytest` and `pytest-cov` in
-the project virtualenv `.venv`. Coverage is measured with an EMPTY coverage configuration
-(the product's own omit / exclude settings do not apply), `# pragma: no cover` is not allowed in
-engine sources, and no engine line may be excluded.
+`caps`, `builder` (each with code); the engine tests under `tests/engine/` (the selection
+`ENGINE_TESTS` below); `pytest` and `pytest-cov` in the project virtualenv `.venv`. Coverage is
+measured with an EMPTY coverage configuration (the product's own omit / exclude settings do not
+apply), `# pragma: no cover` is not allowed in engine sources, and no engine line may be excluded.
+
+Gate change 2026-12-09 (owner decision PS-Div-Q8, docs/reviews/2026-12-09_gate-change_a-ps-25-
+engine-tests-only.md): the coverage run selects the engine's tests instead of the whole suite.
+A subset of the suite can only cover fewer engine lines than the whole suite, never more, so the
+unchanged 100% assertion still proves every engine line is run; the whole suite stays green
+under A-PS-65.
 """
 
 from __future__ import annotations
@@ -28,6 +35,9 @@ ENGINE = ROOT / "portfoliosight" / "engine"
 NAMED = {"stats", "torsion", "optimize", "surface", "suggest", "stress", "caps", "builder"}
 FORBIDDEN_ROOTS = {"requests", "boto3", "urllib", "socket", "pathlib"}
 PRAGMA = "pragma: " + "no cover"
+# The tests run under coverage: paths relative to ROOT, each an existing directory or file under
+# tests/. Add a path here only if the engine needs it to reach 100%.
+ENGINE_TESTS = ("tests/engine",)
 
 
 def _project_python() -> Path | None:
@@ -50,12 +60,15 @@ def _engine_modules() -> list[Path]:
 
 
 def _engine_coverage() -> tuple[dict, dict]:
-    """Run the product's tests under coverage; return (engine rows by relative path, totals)."""
+    """Run the engine's tests under coverage; return (engine rows by relative path, totals)."""
     py = _project_python()
     if py is None:
         pytest.fail("A-PS-25 red: no project virtualenv (.venv/bin/python) to run the test suite")
-    if not (ROOT / "tests").is_dir():
-        pytest.fail("A-PS-25 red: tests/ does not exist")
+    tests_dir = (ROOT / "tests").resolve()
+    for selected in ENGINE_TESTS:
+        path = (ROOT / selected).resolve()
+        if not path.exists() or tests_dir not in path.parents:
+            pytest.fail(f"A-PS-25 red: the engine test path {selected} is not under tests/")
     env = dict(os.environ)
     for name in ("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PS_GATE_INNER", "PS_LIVE_TESTS", "PYTHONPATH"):
         env.pop(name, None)
@@ -64,7 +77,7 @@ def _engine_coverage() -> tuple[dict, dict]:
         rc_file.write_text("")  # our own, empty: no omit, no extra exclusions
         report = Path(tmp) / "coverage.json"
         env["COVERAGE_FILE"] = str(Path(tmp) / ".coverage")
-        cmd = [str(py), "-m", "pytest", "tests", "-q", "-p", "no:cacheprovider"]
+        cmd = [str(py), "-m", "pytest", *ENGINE_TESTS, "-q", "-p", "no:cacheprovider"]
         cmd += ["--cov=portfoliosight/engine", f"--cov-config={rc_file}"]
         cmd += ["--cov-report=term-missing", f"--cov-report=json:{report}"]
         try:
@@ -72,11 +85,12 @@ def _engine_coverage() -> tuple[dict, dict]:
                 cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=1000
             )
         except subprocess.TimeoutExpired:
-            pytest.fail("A-PS-25 red: the test suite did not finish within 1000 s")
+            pytest.fail("A-PS-25 red: the engine tests did not finish within 1000 s")
         tail = (proc.stdout[-3000:] + "\n" + proc.stderr[-1500:]).strip()
+        selection = " ".join(ENGINE_TESTS)
         assert proc.returncode == 0, (
-            f"A-PS-25 red: `pytest tests --cov=portfoliosight/engine` exited {proc.returncode}:\n"
-            + tail
+            f"A-PS-25 red: `pytest {selection} --cov=portfoliosight/engine` exited "
+            f"{proc.returncode}:\n" + tail
         )
         if not report.is_file():
             pytest.fail("A-PS-25 red: pytest wrote no coverage JSON report:\n" + tail)
