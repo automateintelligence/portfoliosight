@@ -38,7 +38,8 @@ not regress.
 | Phase 5 (smoke tests and docs) | A-PS-61 … A-PS-65 |
 
 **No owner-gated group.** Two things were owner-gated while this file was drafted and both cleared
-on 2026-10-13: §9.6 approves loading Tiingo-sourced data into R2 for development and testing, and
+on 2026-10-13: §9.6 approves loading Tiingo-sourced data into R2 for development and testing (moot
+since 2026-12-09: Tiingo is no longer a source, single price source spec 2026-11-16), and
 the owner added `Zone › Zone WAF › Edit` to the Cloudflare token (listing the zone's rulesets now
 succeeds), so the build can create the two WAF custom rules and the rate-limiting rule of §9.4
 itself. The WAF assertions (A-PS-66…68) therefore sit in the normal Phase 4 group. If
