@@ -873,10 +873,18 @@ Phase 2 · api/unit
   tensor with `D_G` passed in, switches `meta/current.json` only after all 18 keys exist,
   resumes an interrupted run without rewriting anything under `meta/{G}/`, skips to the
   post-publication steps when `current.json` already points at G, deletes generations older
-  than the previous one, and marks TSP `stale` (not failed) when the tsp.gov fetch breaks.
-- **Setup.** `LocalStore` with canonical records for the 23 + 5 preset funds (synthetic) and a
-  fake clock fixing `D_G`; the nightly entry point; a fault injector that aborts after the 5th
-  preset tensor; a store wrapper recording every `put`; a fake TSP provider that raises.
+  than the previous one, fetches no prices (no provider, no network), and publishes only when
+  the lake record allows it: the lake run recorded in `meta/lake.json` started after `D_G`'s
+  session closed (`started_at`) and vouches `D_G` or later (`vouched_through`, the same run's). With no lake record, an earlier start or an older
+  vouched date it publishes nothing and `current.json` stays as it was. (Gate change
+  2026-12-09, owner decision PS-Div-Q2 and single price source spec 2026-11-16 §3.1:
+  `docs/reviews/2026-12-09_gate-change_a-ps-30-no-fetch-gate.md`. Until then the claim ended
+  "and marks TSP `stale` (not failed) when the tsp.gov fetch breaks".)
+- **Setup.** `LocalStore` with canonical records for the 23 + 5 preset funds (synthetic), a lake
+  record `meta/lake.json` (every non-TSP entry, `started_at` after the close of `D_G`) and a
+  fake clock fixing `D_G`; the nightly entry point with no provider; `socket.socket` replaced by
+  a class that fails the test on any internet socket (AF_INET, AF_INET6); a fault injector that aborts after the 5th preset tensor; a
+  store wrapper recording every `put`.
 - **Observation.** (1) Interrupted run: `current.json` still points at the previous G (or is
   absent on a first run); `meta/{G}/generation.json` exists; 5 tensor keys exist; no
   `presets.json`. (2) Rerun: 7 more tensors built, `presets.json` written once, `current.json`
@@ -885,11 +893,15 @@ Phase 2 · api/unit
   row after `D_G` influenced it (a record with an extra row dated `D_G + 1` that would change
   `mu_sample` yields the same tensor as without it). (4) A third run with `current.json`
   already at G performs zero builds. (5) With three generations present, the oldest is deleted
-  and the previous kept. (6) TSP fetch failure: the run finishes, TSP symbols are `stale`,
-  `meta/status.json` records the error, and `current.json` is still switched when the 18 keys
-  exist. **Must-not-contain:** a `current.json` switch before the 18th key; any rewrite of a
-  `meta/{G}/` key; a tensor with `asof ≠ D_G`. Fail = any leg.
-- **Kind.** property (interrupt/resume/skip/prune/TSP-failure paths).
+  and the previous kept. (6) The lake gate: with no lake record, with a lake run that started
+  before the close (and was saved after it), with a record without `started_at`, and with a
+  latest vouched date before `D_G`, the run builds nothing, writes no key under
+  `tensors/{G}/` or `meta/{G}/`, leaves the bytes of `current.json` as they were and records
+  a `publish` error in `meta/status.json`; with both conditions met the same store publishes
+  G. No leg opens a network socket. **Must-not-contain:** a `current.json` switch before the 18th key;
+  any rewrite of a `meta/{G}/` key; a tensor with `asof ≠ D_G`; a publish the gate refuses; a
+  socket. Fail = any leg.
+- **Kind.** property (interrupt/resume/skip/prune/lake-gate paths).
 
 ### A-PS-31 — presets and health bodies match `data/presets.json` and the holdings CSV
 Phase 2 · api
