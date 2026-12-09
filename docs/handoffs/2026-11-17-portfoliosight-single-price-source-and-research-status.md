@@ -163,3 +163,8 @@ All branches pushed; no runs of this session in flight. Nothing new starts until
 **Also with Jeff:** PS-Div-Q18 (approve four past locked-check edits so nine checks refreeze), PS-Div-Q21 (Schwab and Yahoo data licences: settle before any of their prices reach a public page; no deploy and no price-design change until then), PS-Div-Q6 (deploy).
 
 **On resume:** run the held full suites one at a time via `~/.local/bin/suite-slot` (#224, then #228, then #225); targeted runs capped at 2 workers.
+
+## Owner ruling 2026-12-09 12:2x PST (via Marshal 3)
+
+- PS-Div-Q21 settled: "We are NOT showing their prices publicly! We are using prices internally." Data licensing for Schwab and yfinance prices does not arise; P4 and P5 proceed as designed. Recorded as decision 13 in docs/specs/2026-11-16-single-price-source-design.md. Do not raise it again. PS-Div-Q20 (footer wording) stays open.
+- Budget stop lifted 12:04 PST. QSE #199 updated over #201/#202/#192/#195 (332387ae; 408 targeted tests pass); its full check runs when a slot is free.
