@@ -1504,13 +1504,15 @@ Phase 4 · live (laptop)
 ### A-PS-59 — every served symbol is current and the runbook records the licensing decision
 Phase 4 · prod + static
 - **Claim.** Every symbol in `/api/symbols` has manifest `status: ok` with `adjusted_through ≥
-  D_G − 3` trading days and `last_date ≥ D_G − 3`, no `pending` or `unavailable` symbol appears,
+  D_G − 10` trading days and `last_date ≥ D_G − 10`, no `pending` or `unavailable` symbol appears,
   `tiers_served` equals the tiers present, and `docs/plans/2026-10-13-ks001-cloudflare-runbook.md`
   records the §9.6 personal-use decision with a date in place of the superseded owner checkbox.
+  (Changed 2026-12-09 from 3 trading days: owner decision PS-Div-Q2, single price source spec
+  7.1; `docs/reviews/2026-12-09_gate-change_a-ps-59-ten-sessions.md`.)
 - **Setup.** Header-bearing client; `meta/manifest.json` read from R2 with the laptop keys; `D_G`
   from `/api/presets`'s generation; the XNYS calendar.
 - **Observation.** For a random sample of 20 symbols (and all 16 TSP ids) the manifest entry
-  is `ok` with both dates within 3 trading days of `D_G`; the set of `/api/symbols` ids equals
+  is `ok` with both dates within 10 trading days of `D_G`; the set of `/api/symbols` ids equals
   the set of manifest ids with `status == "ok"` (set equality, both directions); `tiers_served`
   equals `{tier of s for s in symbols}`; the runbook contains a line matching
   `personal use.*2026-\d{2}-\d{2}` or `2026-\d{2}-\d{2}.*personal use` under §9.5 step 3's

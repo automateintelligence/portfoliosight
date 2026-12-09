@@ -467,7 +467,7 @@ assertions:
     level: spec
     kind: example
   - id: A-PS-59
-    claim: "Every symbol in /api/symbols has manifest status ok with adjusted_through and last_date within 3 trading days of D_G, no pending or unavailable symbol is listed, tiers_served equals the tiers present, and the runbook records the dated personal-use decision."
+    claim: "Every symbol in /api/symbols has manifest status ok with adjusted_through and last_date within 10 trading days of D_G, no pending or unavailable symbol is listed, tiers_served equals the tiers present, and the runbook records the dated personal-use decision."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_59_served_symbols_current.py"
     setup: ""
     teardown: ""
