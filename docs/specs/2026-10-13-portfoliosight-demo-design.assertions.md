@@ -87,8 +87,9 @@ why it is load-bearing.
   stay untouched.
 - **A-PS-05 — missing prices stay missing.** (M7, §4.1, §5.6) Nothing is interpolated, back-filled or
   carried forward; windows use only the shared dates.
-- **A-PS-06 — the provider budget ledger stops, sleeps and resumes at the configured limits.** (§5.2,
-  §5.4) Overrunning the plan is a billing/terms problem that looks like success.
+- **A-PS-06 — retired 2026-12-09.** The provider budget ledger it tested retires with the Tiingo
+  downloader (owner decision PS-Div-Q2, single price source spec 9; see
+  `docs/reviews/2026-12-09_gate-change_a-ps-06-budget-ledger.md`). The id is not reused.
 - **A-PS-07 — served means current.** (S24, F13, §5.2) A `pending` or `stale` symbol must never reach
   `/api/symbols`; a `stale` one recovers on the next successful fetch.
 - **A-PS-08 — `D_G` follows the §4.2 calendar rule.** (F13, §4.2) Every freshness claim downstream is
@@ -414,29 +415,15 @@ Phase 0 · unit
   monkeypatching those pandas methods to raise during the run). Fail = any leg.
 - **Kind.** property (every day of the three synthetic records).
 
-### A-PS-06 — the provider budget ledger stops, sleeps and resumes at the configured limits
-Phase 0 · unit
-- **Claim.** The downloader reads limits from `meta/provider_limits.json` (else the env fallbacks
-  45/900/450), counts requests per UTC hour and day and unique symbols per month in
-  `meta/budget.json`, sleeps to the next hour when the hourly budget is spent, exits cleanly when
-  the daily or monthly budget is spent, and resumes on the next run from where it stopped.
-- **Setup.** `LocalStore`; a fake clock injected into the downloader; a fake provider that records
-  every call; a configured nightly set of 100 symbols; limits file with `req_per_hour = 10`,
-  `req_per_day = 25`, `unique_symbols_per_month = 30`; a second scenario with no limits file and
-  env fallbacks; a `measure-limits` scenario with a fake provider returning 429 on the 37th call.
-- **Observation.** (1) After 10 calls in one clock-hour the next call is preceded by a sleep to
-  the top of the next hour (fake clock advanced, no provider call in between). (2) At 25 calls in
-  a day the run exits 0 with a "daily budget spent" message and the ledger shows 25. (3) A rerun
-  the same day makes zero provider calls; a rerun the next day continues with the 26th symbol of
-  the priority order, not the 1st. (4) At 30 unique symbols in a month, a 31st new symbol is not
-  fetched; a previously fetched symbol still is. (5) With no limits file, the first run uses
-  45/900/450 (assert via the ledger's recorded limits). (6) `measure-limits` writes
-  `meta/provider_limits.json` with keys `provider, tier, req_per_hour, req_per_day,
-  unique_symbols_per_month, measured_on, method` and `tier = "starter"`, `method = "probe"`
-  when the 429 arrives before the 60th probe; with no 429, `tier` records "at least 60/10 min"
-  semantics as the spec states and `method = "probe"`. **Must-not-contain:** a provider call
-  beyond any limit in any scenario (count the fake provider's calls). Fail = any leg.
-- **Kind.** property (hour, day, month limits; file and env sources; both probe outcomes).
+### A-PS-06 — retired 2026-12-09
+Phase 0 · retired
+- **Was.** The downloader reads its limits from `meta/provider_limits.json`, counts requests in
+  `meta/budget.json`, sleeps to the next hour and stops or resumes at the daily and monthly limits.
+- **Why retired.** Every leg ran the Tiingo downloader and its request ledger. The server fetches
+  no prices now (single price source spec 1, decisions 1 and 2; spec 9, P5), so there is no
+  request to budget. No leg describes live behavior. The nightly's "no network" rule is pinned in
+  A-PS-30. Owner decision PS-Div-Q2 (answer a), 2026-12-09;
+  `docs/reviews/2026-12-09_gate-change_a-ps-06-budget-ledger.md`.
 
 ### A-PS-07 — served means current
 Phase 0 · unit

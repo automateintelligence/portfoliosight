@@ -105,9 +105,9 @@ the docstring is authoritative for that test.
 - Data: `portfoliosight.data.returns.build_tr_index`, `build_returns`, `window_sample`;
   `portfoliosight.data.download.run(mode, *, store, providers, clock, sleep, symbols=None,
   tiers=None)` and `plan_refresh`; `portfoliosight.data.manifest.status_for`;
-  `portfoliosight.data.providers.base.RateLimited` and `SymbolMeta`;
+  `portfoliosight.data.providers.base.SymbolMeta`;
   `portfoliosight.data.providers.tsp.parse_tsp_csv`; `portfoliosight.data.cache.fetch_into_cache`
-  and `evict`; the `meta/budget.json` shape; `scripts/r2_backup.sh` and
+  and `evict`; `scripts/r2_backup.sh` and
   `scripts/install_backup_cron.sh` read `PS_ENV_FILE`, else `~/.secrets/portfoliosight.env`.
 - Engine: `torsion.min_torsion`, `torsion.effective_number_of_bets`, `optimize.cholesky_factor`,
   `tensor.check_weights`, `tensor.InvariantError`, `tensor.select_window`,
@@ -143,7 +143,8 @@ the docstring is authoritative for that test.
 
 ## Encoding decisions (accepted by the coordinator)
 
-- The gate holds 68 machine assertions, A-PS-01 to A-PS-68. The real-browser check through
+- The gate holds 67 machine assertions, A-PS-01 to A-PS-68 without A-PS-06 (retired 2026-12-09, with
+  the budget ledger it tested). The real-browser check through
   Cloudflare's human check is not in the gate; it is the owner's manual check H-PS-01 in the
   assertions file.
 - A-PS-10 has no exception for deployment or smoke scripts. Every `http(s)://` literal in a

@@ -1,5 +1,6 @@
 # Done-gate manifest for docs/specs/2026-10-13-portfoliosight-demo-design.md
-# One entry per machine assertion A-PS-01 .. A-PS-68 (H-PS-01 is the owner's manual check, not in the gate).
+# One entry per machine assertion A-PS-01 .. A-PS-68 (H-PS-01 is the owner's manual check, not in the gate),
+# except A-PS-06, retired 2026-12-09 (docs/reviews/2026-12-09_gate-change_a-ps-06-budget-ledger.md).
 # Interfaces the tests assume: INTERFACES.md in this directory.
 assertions:
   - id: A-PS-01
@@ -40,14 +41,6 @@ assertions:
     setup: ""
     teardown: ""
     timeout: 120
-    level: spec
-    kind: property
-  - id: A-PS-06
-    claim: "The downloader reads limits from meta/provider_limits.json (else the env fallbacks 45/900/450), counts requests per UTC hour and day and unique symbols per month in meta/budget.json, sleeps to the next hour when the hourly budget is spent, exits cleanly when the daily or monthly budget is spent, and resumes on the next run from where it stopped."
-    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_06_budget_ledger.py"
-    setup: ""
-    teardown: ""
-    timeout: 180
     level: spec
     kind: property
   - id: A-PS-07
