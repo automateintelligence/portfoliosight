@@ -1371,14 +1371,25 @@ Phase 3 · ui
   and details, the address bar contains `u`, `r`, `d`, `t`, `x`, `unit` (and `lb`), opening that
   URL in a fresh browser context reproduces the same `risk-readout-bad`, `range-low`, `div-word`,
   `data-theme`, unit and details state, and `share-copy` places that exact URL on the clipboard.
+  The same holds for a priced page (owner decision 2026-12-09): a custom menu in Shares whose rows
+  carry the prices an uploaded file gave them (`f`, `p`, `unit=shares`, §8.1).
 - **Setup.** As A-PS-41; clipboard permission granted; a second `browser.newContext()` with
-  empty storage.
+  empty storage. For the priced page: three held funds in Shares, two with a file price that
+  differs from the service's last close and one without, opened as `f`, `p`, `unit=shares`.
 - **Observation.** The URL after the changes parses to the expected keys; the fresh context's
   five readouts equal the first context's text exactly; `navigator.clipboard.readText()` after
-  `share-copy` equals `location.href`; `share-link` shows the same string. **Must-not-contain:**
+  `share-copy` equals `location.href`; `share-link` shows the same string. For the priced page:
+  each fund's entered share (`mix-entered-{ID}`) equals its value over the total value, a row's
+  value being its shares at the file's price (at the service's last close for the fund without
+  one), which differs from the mix the service's closes give; after a change that makes the page
+  write its own address, `f`, `p` (read as ID to price) and `unit` hold the expected values and no
+  key is outside §8.1; the fresh context shows the same entered mix and
+  readouts and keeps `f`, `p`, `unit`, `r`, `d` and `x`; there, choosing "$" drops `p` from the
+  address and choosing Shares again does not bring it back. **Must-not-contain:**
   a key outside §8.1; a readout that differs between contexts; a URL that depends on
-  `localStorage` (the fresh context has none). Fail = any.
-- **Kind.** example (one full state; checked on two viewports).
+  `localStorage` (the fresh context has none); a priced page valued at the service's closes.
+  Fail = any.
+- **Kind.** example (one full state and one priced state; checked on two viewports).
 
 ### A-PS-52 — the bundle carries no secret, no gate header and no origin host
 Phase 3 · static

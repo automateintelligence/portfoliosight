@@ -12,6 +12,16 @@ storage and the same device profile: `risk-readout-bad`, `range-low`, `div-word`
 selected unit and the `details-enb` line equal the first context's text exactly, and the six keys
 keep their values.
 
+A second test does the same for a priced page (owner decision 2026-12-09): a custom menu in the Shares
+unit whose rows carry the price per share an uploaded file gave them (`f`, `p`, `unit=shares`; spec 8.1).
+Two of its three rows have a file price and one does not, and the file prices differ from the service's
+last closes, so the entered mix of the page ("Now", `mix-entered-{ID}`) is the one the file's own
+dollars give, not the one the service's closes would give. After a change that makes the page write its
+own address, the address carries `f`, `p` and `unit` with the expected values and no key outside spec
+8.1; `share-link` and the clipboard hold it; in a fresh context it reproduces the same entered mix,
+readouts and the share-count line, and keeps `f`, `p` and `unit`. There, choosing "$" drops `p` from the
+address, and choosing Shares again does not bring it back (spec 8.1: dropped when the unit changes).
+
 The Playwright spec mocks /api/* itself (page.route) from web/fixtures/guide2017_5y.json and
 data/holdings/holdings_guide2017_step2.csv: GET /api/presets (guide2017 with its "$" allocation and
 tsp with allocation null, a distinct hash and the same tensor re-labelled), GET /api/tensors/{G}/
@@ -27,6 +37,8 @@ Pinned interface (beyond the shared pins)
   direction 2026-11-11) into a decimal above 0.
 - `unit-toggle` holds an option with the text "Shares"; the selected option is marked with
   `aria-pressed`, `aria-checked`, `aria-selected` = "true" or is a checked input.
+- `mix-entered-{ID}` holds the fund's entered share of the mix as a percent with one decimal ("42.4%"),
+  and `funds-entered` reads "N shares entered" in the Shares unit (INTERFACES.md).
 - `share-open` is visible in the header, or becomes reachable after `chip-settings`; `share-link` is
   an input (value) or an element (text) holding the address.
 - `theme-switch` as in A-PS-49.
@@ -338,7 +350,7 @@ async function advanceTheme(page: Page): Promise<string> {
 // ---------------------------------------------------------------------------------------------
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
-const URL_KEYS = ["u", "f", "unit", "c", "lb", "g", "r", "d", "t", "x", "nl"]; // spec 8.1, the whole set
+const URL_KEYS = ["u", "f", "p", "unit", "c", "lb", "g", "r", "d", "t", "x", "nl"]; // spec 8.1, the whole set
 const DECIMAL = /^\d+(\.\d+)?$/;
 
 // The focusable handle of a slider test id: the element itself or its inner ARIA slider / range input.
@@ -476,8 +488,128 @@ test("url reproduces the view in a fresh context", async ({ page, browser, baseU
     await fresh.close();
   }
 });
+
+// ---------------------------------------------------------------------------------------------
+// A-PS-51, priced page (spec 8.1 `p`): a custom menu in Shares with the prices an uploaded file gave
+// ---------------------------------------------------------------------------------------------
+// Two rows carry a file price that differs from the service's last close; VNQ has none and is valued
+// at the service's last close, so the address writes `p` for two of the three rows.
+const PRICED_ROWS: { id: string; shares: number; price: number | null }[] = [
+  { id: "VTI", shares: 10, price: 200 },
+  { id: "BND", shares: 40, price: 50 },
+  { id: "VNQ", shares: 5, price: null },
+];
+
+// Percent text of each row's share of the whole, as the page shows it (one decimal).
+function enteredText(values: number[]): string[] {
+  const total = values.reduce((a, b) => a + b, 0);
+  return values.map((v) => `${((100 * v) / total).toFixed(1)}%`);
+}
+
+async function pricedReadouts(page: Page): Promise<Record<string, string>> {
+  const base = await readouts(page);
+  const first = PRICED_ROWS[0].id;
+  await expect(page.getByTestId(`mix-entered-${first}`)).not.toHaveText("");
+  const out: Record<string, string> = { ...base, count: norm((await page.getByTestId("funds-entered").textContent()) ?? "") };
+  for (const row of PRICED_ROWS) out[`entered-${row.id}`] = norm((await page.getByTestId(`mix-entered-${row.id}`).textContent()) ?? "");
+  return out;
+}
+
+test("a link with a file's prices reproduces the view in a fresh context", async ({ page, browser, baseURL }, testInfo) => {
+  const tensor = readFixtureTensor();
+  const close = new Map<string, number>(tensor.universe.funds.map((f: any) => [f.id, f.last_close]));
+  for (const row of PRICED_ROWS) expect(close.get(row.id), `the fixture has a last close for ${row.id}`).toBeGreaterThan(0);
+  // what "Now" must show: shares at the file's price where the file gave one, else at the service's last close
+  const withFilePrices = enteredText(PRICED_ROWS.map((r) => r.shares * (r.price ?? close.get(r.id)!)));
+  const atServiceCloses = enteredText(PRICED_ROWS.map((r) => r.shares * close.get(r.id)!));
+  expect(withFilePrices, "the file's prices and the service's closes must give different mixes").not.toEqual(atServiceCloses);
+  const r = threeInts(tensor)[1];
+  const fValue = PRICED_ROWS.map((row) => `${row.id}:${row.shares}`).join(",");
+  const pValue = PRICED_ROWS.filter((row) => row.price !== null).map((row) => `${row.id}:${row.price}`).join(",");
+  const shareCount = `${PRICED_ROWS.reduce((a, row) => a + row.shares, 0)} shares entered`;
+
+  await installMock(page, tensor);
+  await openApp(page, `f=${fValue}&p=${pValue}&unit=shares&lb=5y&r=${r}&d=0`);
+  await page.getByTestId("chip-funds").click();
+  await expect(page.getByTestId("section-funds")).toHaveAttribute("aria-expanded", "true");
+  expect(await selectedUnit(page)).toMatch(/shares/i);
+  await expect(page.getByTestId("funds-entered")).toHaveText(shareCount);
+  for (const [i, row] of PRICED_ROWS.entries()) {
+    await expect(page.getByTestId(`mix-entered-${row.id}`), `${row.id} is valued at the file's price`).toHaveText(withFilePrices[i]);
+  }
+
+  // a change makes the page write its own address: it must keep the file's prices
+  await page.getByTestId("details-toggle").click();
+  await expect.poll(() => urlParam(page, "x")).toBe("1");
+  const href = page.url();
+  const params = new URL(href).searchParams;
+  for (const key of Array.from(params.keys())) expect(URL_KEYS, `URL key "${key}" is outside spec 8.1`).toContain(key);
+  expect(params.get("f")).toBe(fValue);
+  // p is read as ID -> price, so neither the order of its entries nor how a price is spelled matters
+  const priceMap = (text: string | null) => Object.fromEntries((text ?? "").split(",").filter((entry) => entry !== "").map((entry) => [entry.split(":")[0], Number(entry.split(":")[1])]));
+  expect(priceMap(params.get("p"))).toEqual(priceMap(pValue));
+  expect(params.get("p"), "p is present").not.toBeNull();
+  expect(params.get("unit")).toBe("shares");
+  expect(params.get("u")).toBeNull();
+  expect(params.getAll("p")).toHaveLength(1);
+
+  const first = await pricedReadouts(page);
+  expect(first.unit).toMatch(/shares/i);
+  expect(first.count).toBe(shareCount);
+  for (const [i, row] of PRICED_ROWS.entries()) expect(first[`entered-${row.id}`]).toBe(withFilePrices[i]);
+
+  // share: the link shown and the clipboard both hold exactly this address, prices included
+  const opener = page.getByTestId("share-open").filter({ visible: true }).first();
+  if ((await opener.count()) === 0) {
+    await page.getByTestId("chip-settings").click();
+    await expect(page.getByTestId("section-settings")).toHaveAttribute("aria-expanded", "true");
+  }
+  await opener.click();
+  const link = page.getByTestId("share-link");
+  await expect(link).toBeVisible();
+  const shown = await link.evaluate((el: any) => String(el.value ?? el.textContent ?? "").trim() || String(el.textContent ?? "").trim());
+  expect(page.url(), "the address did not change while sharing").toBe(href);
+  expect(shown, "share-link shows the address").toBe(href);
+  await page.getByTestId("share-copy").click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()), { message: "clipboard after share-copy" }).toBe(href);
+  const copied: string = await page.evaluate(() => navigator.clipboard.readText());
+
+  // a second context with empty storage, same device profile
+  const use: any = testInfo.project.use;
+  const fresh = await browser.newContext({
+    baseURL, viewport: use.viewport, userAgent: use.userAgent, deviceScaleFactor: use.deviceScaleFactor,
+    isMobile: use.isMobile, hasTouch: use.hasTouch,
+  });
+  try {
+    expect((await fresh.storageState()).origins, "the fresh context starts with empty storage").toEqual([]);
+    const second = await fresh.newPage();
+    await installMock(second, tensor);
+    await second.goto(copied);
+    await expect(second.getByTestId("chart-canvas")).toBeVisible();
+    await expect(second.getByTestId("div-word")).toHaveText(/\S/);
+    const again = await pricedReadouts(second);
+    expect(again, "readouts and entered mix in the fresh context").toEqual(first);
+    const keys = Array.from(new URL(second.url()).searchParams.keys());
+    for (const key of keys) expect(URL_KEYS, `URL key "${key}" is outside spec 8.1`).toContain(key);
+    for (const key of ["f", "p", "unit", "r", "d", "x"]) {
+      expect(new URL(second.url()).searchParams.get(key), `URL key ${key} kept in the fresh context`).toBe(params.get(key));
+    }
+    // a file's prices are for its share counts: they leave the address when the unit leaves Shares, and are not back with it
+    await second.getByTestId("unit-toggle").getByText("$", { exact: true }).click();
+    await expect.poll(() => new URL(second.url()).searchParams.get("unit"), { message: "unit after choosing $" }).toBe("usd");
+    expect(new URL(second.url()).searchParams.get("p"), "p after the unit left Shares").toBeNull();
+    await second.getByTestId("unit-toggle").getByText("Shares", { exact: true }).click();
+    await expect.poll(() => new URL(second.url()).searchParams.get("unit"), { message: "unit after choosing Shares again" }).toBe("shares");
+    expect(new URL(second.url()).searchParams.get("p"), "p after the unit came back to Shares").toBeNull();
+  } finally {
+    await fresh.close();
+  }
+});
 """
-EXPECTED_TITLES = {"url reproduces the view in a fresh context"}
+EXPECTED_TITLES = {
+    "url reproduces the view in a fresh context",
+    "a link with a file's prices reproduces the view in a fresh context",
+}
 
 
 def _free_port() -> int:
