@@ -486,6 +486,32 @@ def test_pruning_never_touches_prices_or_archive(unpublished, generation):
     assert after == kept
 
 
+def test_a_sync_that_writes_the_catalog_during_the_nightlys_write_keeps_its_symbols_view(
+    unpublished, d_g
+):
+    """The laptop sync writes the manifest and its view between the nightly's manifest write
+    and the nightly's view write: the view left at the end is the sync's catalog, not the
+    nightly's older one."""
+
+    class SyncLandsInBetween(store_mod.LocalStore):
+        landed = False
+
+        def put(self, key, data):
+            if key == manifest_mod.SYMBOLS_KEY and not self.landed:
+                self.landed = True
+                catalog = manifest_mod.load_manifest(self)
+                vti = catalog.symbols["VTI"]
+                catalog.symbols["NEWF"] = vti.model_copy(update={"name": "A new fund"})
+                manifest_mod.write_catalog(self, catalog, NOW)
+            super().put(key, data)
+
+    store = SyncLandsInBetween(unpublished.root)
+    nightly.write_catalog(store, d_g, NOW)
+    assert store.landed
+    listed = {row["id"] for row in store_mod.get_json(store, "meta/symbols.json")["symbols"]}
+    assert "NEWF" in listed and "NEWF" in manifest_mod.load_manifest(store).symbols
+
+
 def test_generations_are_ordered_by_date_then_version(tmp_path):
     store = store_mod.LocalStore(tmp_path)
     names = ["2026-10-09-0.1.0", "2026-10-12-0.2.0", "2026-10-12-0.10.0", "2026-10-08-0.1.0"]
