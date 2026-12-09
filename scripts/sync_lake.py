@@ -27,8 +27,9 @@ from the Yahoo Finance library (a state file that is missing or not what QSE wri
 sync before anything is written). A
 name-only change rewrites the entry, not the record. Entries other writers keep that have no
 name get the lake's name when it has one. The entries go to ``meta/lake.json`` (written by
-this job only, with the run's ``generated_at`` and ``started_at``: the start of QSE's daily
-price run, which the nightly's publish gate reads; a run without one records none), then
+this job only, with the run's ``generated_at``, ``started_at`` (the start of QSE's daily
+price run; a run without one records none) and ``vouched_through`` (the latest date it vouches
+among the symbols taken): the nightly's publish gate reads the last two), then
 into ``meta/manifest.json`` by a conditional read-modify-write (never over a write it did not
 read), then ``meta/symbols.json``. Nothing is released: a symbol that was
 taken and no longer qualifies keeps its entry and record, its status by the date rule. A
@@ -1089,15 +1090,30 @@ def run_sync(
         emit("ALERT sync_lake: the lake changed during the sync; catalog not updated, rerun")
         return SyncResult(1, synced=False)
 
+    # The latest date this run vouches among the symbols taken from it (written or unchanged).
+    vouched_days = [
+        o.entry.adjusted_through
+        for o in outcomes
+        if o.action in ("written", "unchanged")
+        and o.entry is not None
+        and o.entry.adjusted_through is not None
+    ]
+    this_vouched = max(vouched_days).isoformat() if vouched_days else None
+
     def publish_overlay(symbols: dict[str, LakeEntry], this_run: bool) -> LakeOverlay:
-        """Write ``meta/lake.json``. Its ``generated_at`` and ``started_at`` name one lake run:
-        this one once it is synced (``this_run``), else the run the previous overlay named."""
-        generated_at, started_at = (
-            run.stamp() if this_run else (previous.generated_at, previous.started_at)
-        )
+        """Write ``meta/lake.json``. Its ``generated_at``, ``started_at`` and
+        ``vouched_through`` name one lake run: this one once it is synced (``this_run``), else
+        the run the previous overlay named, whatever entries it holds meanwhile."""
+        if this_run:
+            generated_at, started_at = run.stamp()
+            vouched_through = this_vouched
+        else:
+            generated_at, started_at = previous.generated_at, previous.started_at
+            vouched_through = previous.vouched_through
         overlay = LakeOverlay(
             generated_at=generated_at,
             started_at=started_at,
+            vouched_through=vouched_through,
             synced_at=now.astimezone(UTC).isoformat(),
             symbols=symbols,
         )
@@ -1198,14 +1214,8 @@ def run_sync(
         manifest_mod.fill_names(manifest, fills)
         return manifest.to_json()
 
-    written = Manifest.model_validate(
-        store_mod.update_json(store, manifest_mod.MANIFEST_KEY, change)
-    )
-    store_mod.put_json(
-        store,
-        manifest_mod.SYMBOLS_KEY,
-        manifest_mod.symbols_view(written, now.astimezone(UTC)),
-    )
+    written = store_mod.update_json(store, manifest_mod.MANIFEST_KEY, change)
+    manifest_mod.write_symbols_view(store, written, now.astimezone(UTC))
     redact = RedactingFilter().redact
 
     def sample(found: dict[str, str]) -> str:

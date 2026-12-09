@@ -130,6 +130,7 @@ def _lake_record(
     record = {
         "generated_at": "2026-10-13T01:40:00+00:00",
         "started_at": started_at,
+        "vouched_through": max(entry["adjusted_through"] for entry in entries.values()),
         "synced_at": "2026-10-13T01:45:00+00:00",
         "symbols": entries,
     }
@@ -397,6 +398,16 @@ def test_a_lake_record_without_started_at_publishes_nothing(unpublished, generat
     _, pointer = _published_before(store)
     _lake_record(store, started_at=None)
     _refused(store, generation, pointer)
+
+
+def test_a_started_at_stored_as_a_number_is_a_publish_refusal(unpublished, generation):
+    store = unpublished
+    _, pointer = _published_before(store)
+    _lake_record(store)
+    record = store_mod.get_json(store, lake_mod.LAKE_KEY)
+    store_mod.put_json(store, lake_mod.LAKE_KEY, record | {"started_at": 1760317500})
+    status = _refused(store, generation, pointer)
+    assert "1760317500" in status["gate"]
 
 
 def test_a_run_that_meets_both_publishes(unpublished, generation):

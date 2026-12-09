@@ -3,9 +3,11 @@
 The build publishes a generation for ``D_G`` only when the lake run the laptop sync recorded in
 ``meta/lake.json`` proves its prices: the run *started* after ``D_G``'s session closed (a run
 that starts before the close can hold intraday bars, whenever it ends; ``generated_at`` is
-written at the end of every save of the lake, so it proves nothing), and the latest date the
-lake vouches is ``D_G`` or later. Anything else, a missing record included, publishes nothing
-and the site stays on the last generation.
+written at the end of every save of the lake, so it proves nothing), and the latest date that
+same run vouches among the symbols the sync took from it (``vouched_through``) is ``D_G`` or
+later. Both values are the record's own, written together for one run; the entries are never
+read here, since they may hold claims or entries kept from earlier runs. Anything else, a
+missing record included, publishes nothing and the site stays on the last generation.
 """
 
 from __future__ import annotations
@@ -25,19 +27,19 @@ def _started(raw: str) -> datetime | None:
     return moment.astimezone(UTC) if moment.tzinfo is not None else None
 
 
-def latest_vouched(overlay: LakeOverlay) -> date | None:
-    """The latest ``adjusted_through`` among the overlay's entries the owner did not withhold."""
-    days = [
-        entry.adjusted_through
-        for entry in overlay.symbols.values()
-        if entry.withheld is None and entry.adjusted_through is not None
-    ]
-    return max(days, default=None)
+def _day(raw: str | None) -> date | None:
+    """An ISO date, ``None`` when ``raw`` is not one."""
+    if raw is None:
+        return None
+    try:
+        return date.fromisoformat(raw) if len(raw) == 10 else None
+    except ValueError:
+        return None
 
 
 def publish_allowed(overlay: LakeOverlay, d_g: date) -> tuple[bool, str]:
     """``(allowed, reason)``: may the generation of ``d_g`` be published from this lake record?"""
-    if not overlay.symbols:
+    if overlay.generated_at is None and not overlay.symbols:
         return False, "no lake record in meta/lake.json: nothing is published"
     if overlay.started_at is None:
         return False, (
@@ -56,11 +58,15 @@ def publish_allowed(overlay: LakeOverlay, d_g: date) -> tuple[bool, str]:
             f"the lake run started at {started.isoformat()}, not after the close of "
             f"{d_g.isoformat()} at {close.isoformat()}: nothing is published"
         )
-    latest = latest_vouched(overlay)
-    if latest is None or latest < d_g:
-        through = latest.isoformat() if latest is not None else "no date"
+    latest = _day(overlay.vouched_through)
+    if latest is None:
         return False, (
-            f"the lake vouches prices through {through}, before {d_g.isoformat()}: "
+            f"the lake record's vouched_through {overlay.vouched_through!r} is not a date: "
+            "nothing is published"
+        )
+    if latest < d_g:
+        return False, (
+            f"the lake vouches prices through {latest.isoformat()}, before {d_g.isoformat()}: "
             "nothing is published"
         )
     return True, (

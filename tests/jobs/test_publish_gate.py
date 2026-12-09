@@ -11,7 +11,6 @@ import pytest
 
 from portfoliosight.data import lake as lake_mod
 from portfoliosight.data.calendar import session_close
-from portfoliosight.data.withheld import Withheld
 from portfoliosight.jobs.publish_gate import publish_allowed
 
 D_G = date(2026, 11, 16)
@@ -34,9 +33,12 @@ def _entry(through: date) -> lake_mod.LakeEntry:
 def _overlay(
     started_at: str | None, vouched: date, generated_at: str = "2026-11-17T02:40:00+00:00"
 ) -> lake_mod.LakeOverlay:
+    """The record of one synced lake run: its start, its save, and the latest date it vouches
+    among the entries it took (``vouched_through``)."""
     return lake_mod.LakeOverlay(
         generated_at=generated_at,
         started_at=started_at,
+        vouched_through=vouched.isoformat(),
         synced_at="2026-11-17T02:50:00+00:00",
         symbols={"VTI": _entry(vouched), "BND": _entry(date(2026, 11, 13))},
     )
@@ -106,12 +108,28 @@ def test_microseconds_and_another_offset_are_read_as_the_same_instant():
     assert publish_allowed(_overlay(started, D_G), D_G)[0] is True
 
 
-def test_a_withheld_entry_does_not_vouch_the_generation_date():
+def test_an_entry_the_run_did_not_vouch_does_not_stand_in_for_it():
+    """The vouched date is the synced run's own, recorded with its start: an entry dated D_G
+    that the record holds from elsewhere (a claim, a kept entry) does not count."""
     overlay = _overlay("2026-11-17T02:10:00+00:00", date(2026, 11, 13))
-    withheld = Withheld(note="bad prints", good_through=D_G, since=date(2026, 11, 17))
-    held = _entry(D_G).model_copy(update={"withheld": withheld})
-    overlay.symbols["CTVA"] = held
-    assert publish_allowed(overlay, D_G)[0] is False
+    overlay.symbols["MSFT"] = _entry(D_G)
+    allowed, reason = publish_allowed(overlay, D_G)
+    assert allowed is False and "2026-11-13" in reason
+
+
+@pytest.mark.parametrize("vouched_through", [None, "Monday", "2026-11-16T00:00:00"])
+def test_a_record_without_a_readable_vouched_date_is_refused(vouched_through):
+    overlay = _overlay("2026-11-17T02:10:00+00:00", D_G)
+    overlay.vouched_through = vouched_through
+    allowed, reason = publish_allowed(overlay, D_G)
+    assert allowed is False and "vouched" in reason
+
+
+def test_a_started_at_stored_as_a_number_is_refused_not_a_crash():
+    record = _overlay("x", D_G).to_json() | {"started_at": 1765000000}
+    overlay = lake_mod.LakeOverlay.model_validate(record)
+    allowed, reason = publish_allowed(overlay, D_G)
+    assert allowed is False and "1765000000" in reason
 
 
 def test_no_lake_record_is_refused():

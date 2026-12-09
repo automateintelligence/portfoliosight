@@ -193,6 +193,29 @@ def symbols_view(manifest: Manifest, catalog_at: datetime) -> dict[str, Any]:
     }
 
 
+VIEW_ATTEMPTS = 5
+
+
+def write_symbols_view(store: store_mod.Store, written: Any, catalog_at: datetime) -> None:
+    """Write ``meta/symbols.json`` for ``written``, the manifest document just written, and
+    again from the stored manifest while another writer changed it in between.
+
+    Every writer of the catalog (the laptop sync, the nightly) writes its view this way, so the
+    one that finishes last leaves the view of the manifest as stored then, whichever order their
+    writes interleave in.
+    """
+    for _ in range(VIEW_ATTEMPTS):
+        view = symbols_view(Manifest.model_validate(written), catalog_at)
+        store_mod.put_json(store, SYMBOLS_KEY, view)
+        stored = store_mod.get_json(store, MANIFEST_KEY)
+        if stored == written:
+            return
+        written = stored
+    store_mod.put_json(
+        store, SYMBOLS_KEY, symbols_view(Manifest.model_validate(written), catalog_at)
+    )
+
+
 def write_catalog(store: store_mod.Store, manifest: Manifest, catalog_at: datetime) -> None:
     """Rewrite the manifest and the symbols view derived from it (each key replaced whole)."""
     store_mod.put_json(store, MANIFEST_KEY, manifest.to_json())

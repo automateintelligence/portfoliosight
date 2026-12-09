@@ -1904,6 +1904,8 @@ def test_the_sync_copies_started_at_into_the_lake_record(lake, store):
     assert code == 0, lines
     overlay = lake_mod.load_lake(store)
     assert (overlay.generated_at, overlay.started_at) == (GENERATED, STARTED)
+    # The latest date the run vouches among the symbols it took (not OLD's, not AHEAD's).
+    assert overlay.vouched_through == "2026-10-13"
     assert json.loads(store.get(lake_mod.LAKE_KEY))["started_at"] == STARTED
 
 
@@ -1946,13 +1948,17 @@ def test_a_synced_run_whose_record_lacks_started_at_is_synced_again(lake, store)
 
 
 def test_a_sync_that_cannot_store_a_record_keeps_the_previous_run_whole(lake, store):
-    """A run with failures is not recorded as synced: ``generated_at`` and ``started_at`` stay
-    the previous run's together, so the gate never pairs a start with another run's save."""
-    _write_lake(lake, _vouched(lake), started=STARTED)
+    """A run with failures is not recorded as synced: ``generated_at``, ``started_at`` and
+    ``vouched_through`` stay the previous run's together, so the gate never pairs a start with
+    another run's save or dates, even though entries of the new run are in the record."""
+    latest = _vouched(lake)
+    earlier = {s: ("2026-10-12" if d == LATEST.isoformat() else d) for s, d in latest.items()}
+    _write_lake(lake, earlier, started=STARTED)
     assert _sync(lake, store)[0] == 0
+    assert lake_mod.load_lake(store).vouched_through == "2026-10-12"
     _write_lake(
         lake,
-        _vouched(lake),
+        latest,
         generated="2026-10-15T13:52:00+00:00",
         started="2026-10-15T13:45:00+00:00",
     )
@@ -1970,6 +1976,8 @@ def test_a_sync_that_cannot_store_a_record_keeps_the_previous_run_whole(lake, st
     assert code == 1, lines
     overlay = lake_mod.load_lake(store)
     assert (overlay.generated_at, overlay.started_at) == (GENERATED, STARTED)
+    assert overlay.vouched_through == "2026-10-12"
+    assert overlay.symbols["MSFT"].adjusted_through == LATEST  # the new run's entry is in it
 
 
 @pytest.mark.parametrize(
@@ -2009,3 +2017,25 @@ def test_a_state_file_started_at_that_is_not_an_aware_time_is_refused(lake, valu
     (lake / "_corporate_actions_state.json").write_text(json.dumps(doc | {"started_at": value}))
     with pytest.raises(sync_lake.LakeUnreadable, match="started_at"):
         sync_lake.read_lake_run(lake)
+
+
+def test_a_nightly_catalog_write_during_the_syncs_write_keeps_the_symbols_view_current(lake, store):
+    """The nightly writes the manifest and its view between the sync's manifest write and the
+    sync's view write: the view left at the end is the latest manifest's."""
+
+    class NightlyLandsInBetween(LocalStore):
+        landed = False
+
+        def put(self, key, data):
+            if key == manifest_mod.SYMBOLS_KEY and not self.landed:
+                self.landed = True
+                catalog = manifest_mod.load_manifest(self)
+                catalog.symbols["NEWF"] = catalog.symbols["MSFT"].model_copy()
+                manifest_mod.write_catalog(self, catalog, NOW)
+            super().put(key, data)
+
+    racing = NightlyLandsInBetween(store.root)
+    code, lines = _sync(lake, racing)
+    assert code == 0 and racing.landed, lines
+    listed = {row["id"] for row in store_mod.get_json(store, manifest_mod.SYMBOLS_KEY)["symbols"]}
+    assert "NEWF" in listed and "NEWF" in _manifest(store)

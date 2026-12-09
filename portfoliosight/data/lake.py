@@ -19,7 +19,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from portfoliosight.data import manifest as manifest_mod
 from portfoliosight.data import store as store_mod
@@ -147,19 +147,29 @@ class LakeEntry(ManifestEntry):
 class LakeOverlay(BaseModel):
     """``meta/lake.json``: the lake run synced (its ``generated_at``) and the entries taken.
 
-    ``started_at`` is the UTC ISO start of that lake run's daily price step, as QSE records it
-    in ``_adjusted_through.json`` (``None`` when the lake gave none). It goes with
-    ``generated_at``: both name the same run. The nightly's publish gate reads it
-    (``portfoliosight/jobs/publish_gate.py``); ``generated_at`` changes on every save of the
-    lake, price run or not, so it never stands for the time the prices were fetched.
+    ``generated_at``, ``started_at`` and ``vouched_through`` name one lake run and are written
+    together by the sync: ``started_at`` is the UTC ISO start of that run's daily price step,
+    as QSE records it in ``_adjusted_through.json`` (``None`` when the lake gave none), and
+    ``vouched_through`` the latest date (ISO) that run vouches among the symbols the sync took
+    from it. The nightly's publish gate reads those two (``portfoliosight/jobs/publish_gate.py``)
+    and never the entries, which may hold claims or entries kept from earlier runs.
+    ``generated_at`` changes on every save of the lake, price run or not, so it never stands
+    for the time the prices were fetched. A value of either that is not text is kept as its
+    JSON text, for the gate to refuse.
     """
 
     model_config = ConfigDict(extra="ignore")
 
     generated_at: str | None = None
     started_at: str | None = None
+    vouched_through: str | None = None
     synced_at: str | None = None
     symbols: dict[str, LakeEntry] = {}
+
+    @field_validator("started_at", "vouched_through", mode="before")
+    @classmethod
+    def _as_text(cls, value: Any) -> Any:
+        return value if value is None or isinstance(value, str) else json.dumps(value)
 
     def to_json(self) -> dict[str, Any]:
         return self.model_dump(mode="json")

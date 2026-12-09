@@ -70,7 +70,6 @@ PINNED_KEY = "meta/pinned.json"
 FIXED_NOW_ENV = "PS_FIXED_NOW"
 MAX_STATUS_ERRORS = 200
 MAX_ERROR_CHARS = 300
-VIEW_ATTEMPTS = 5  # rewrites of meta/symbols.json while the manifest keeps changing under it
 _GENERATION_RE = re.compile(r"(\d{4}-\d{2}-\d{2})-([0-9.]+)")
 # Where a generation keeps its keys: metadata, tensors, and the volatility model's files.
 GENERATION_PREFIXES = ("meta/", "tensors/", "models/")
@@ -194,10 +193,9 @@ def write_catalog(store: store_mod.Store, d_g: date, catalog_at: datetime) -> No
     write it back with its symbols view (the laptop sync writes both the same way).
 
     The manifest is rewritten by a conditional read-modify-write from the stored bytes, never
-    from a copy held during the run, so an entry the sync wrote meanwhile is kept. The view is
-    written after it, and when the manifest changed under it (the sync wrote both in between),
-    written again from the manifest as stored then, so the view left is never older than the
-    manifest. A store with no catalog yet is left without one.
+    from a copy held during the run, so an entry the sync wrote meanwhile is kept; the view is
+    written by ``manifest.write_symbols_view``, which rewrites it while the manifest changed
+    under it. A store with no catalog yet is left without one.
     """
     if not store.exists(manifest_mod.MANIFEST_KEY):
         return
@@ -209,13 +207,7 @@ def write_catalog(store: store_mod.Store, d_g: date, catalog_at: datetime) -> No
         return manifest.to_json()
 
     written = store_mod.update_json(store, manifest_mod.MANIFEST_KEY, change)
-    for _ in range(VIEW_ATTEMPTS):
-        view = manifest_mod.symbols_view(Manifest.model_validate(written), catalog_at)
-        store_mod.put_json(store, manifest_mod.SYMBOLS_KEY, view)
-        stored = store_mod.get_json(store, manifest_mod.MANIFEST_KEY)
-        if stored == written:
-            return
-        written = stored
+    manifest_mod.write_symbols_view(store, written, catalog_at)
 
 
 def _build_presets(
