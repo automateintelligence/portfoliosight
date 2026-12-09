@@ -63,6 +63,18 @@ def latest_closed_session(now: datetime) -> date:
     raise RuntimeError(f"no {EXCHANGE} session closed in the {_LOOKBACK.days} days before {day}")
 
 
+def session_close(day: date) -> datetime:
+    """The close of ``day``'s XNYS session (UTC), early closes included.
+
+    Raises ``ValueError`` when ``day`` has no session (a weekend or an exchange holiday).
+    """
+    calendar = _calendar()
+    if not calendar.is_session(day.isoformat()):
+        raise ValueError(f"no {EXCHANGE} session on {day.isoformat()}")
+    close = pd.Timestamp(calendar.session_close(day.isoformat())).tz_convert("UTC")
+    return datetime.fromisoformat(close.isoformat())
+
+
 def refresh_deadline(run_at: datetime, minutes_before: int) -> datetime:
     """The first instant after ``run_at`` that is ``minutes_before`` a scheduled start (UTC).
 
