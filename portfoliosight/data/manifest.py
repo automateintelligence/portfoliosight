@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
 
 from portfoliosight.data import store as store_mod
 from portfoliosight.data.calendar import session_back
@@ -43,6 +43,16 @@ class ManifestEntry(BaseModel):
     # True when a dividend or split row of the lake record dated after 2026-03-20 came from the
     # Yahoo Finance library (lake symbols only, spec 5.4); reviewed before public launch.
     relies_on_yfinance: bool = False
+    # True when the lake prices this symbol from the Yahoo Finance library because Schwab has
+    # none for it (owner-named, spec 2026-11-16 section 6). Written only when true.
+    prices_from_yfinance: bool = False
+
+    @model_serializer(mode="wrap")
+    def _label_only_when_set(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and not self.prices_from_yfinance:
+            data.pop("prices_from_yfinance", None)
+        return data
 
 
 class Manifest(BaseModel):
