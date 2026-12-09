@@ -145,6 +145,7 @@ Grid specifics (the look that was first called HUD; theme id `grid`): cyan on bl
 | One-year range in the details | — | "One-year range, two ways: from this history … · Textbook bell-curve figure (normal, μ ± 1.96σ): L to H around M" (the bell-curve figure appears only behind details) |
 | Caps | "No single fund above 25% (menu of 23)" | "Editable default: max = max(0.25, 3/N)" |
 | Excluded fund | "{FUND}: history starts {date}, not enough for the {window} view" (e.g. a fund launched in 2025 under the 3-year view) | — |
+| Late fund (single price source spec, section 7.1) | "prices as of {date}" in the fund's row of the Funds table (`data-testid="asof-note"`), as an ISO date, e.g. "prices as of 2026-11-12"; shown for a fund in use whose last close is before the date of the plotted results, never for a fund on that date or one with no last-close date | - |
 | Stress card | "What this mix did: −31% (Selected mix)"; "**Your starting mix: −27.6%**" in bold | "Buy-and-hold with the selected weights, 2008-09-01 to 2009-03-09" |
 | Stress gap | "2 of 18 funds (11% of the mix) didn't exist yet; result is for the rest." | — |
 | Current mix | "Your starting mix" | — |
