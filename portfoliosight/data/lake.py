@@ -145,11 +145,19 @@ class LakeEntry(ManifestEntry):
 
 
 class LakeOverlay(BaseModel):
-    """``meta/lake.json``: the lake run synced (its ``generated_at``) and the entries taken."""
+    """``meta/lake.json``: the lake run synced (its ``generated_at``) and the entries taken.
+
+    ``started_at`` is the UTC ISO start of that lake run's daily price step, as QSE records it
+    in ``_adjusted_through.json`` (``None`` when the lake gave none). It goes with
+    ``generated_at``: both name the same run. The nightly's publish gate reads it
+    (``portfoliosight/jobs/publish_gate.py``); ``generated_at`` changes on every save of the
+    lake, price run or not, so it never stands for the time the prices were fetched.
+    """
 
     model_config = ConfigDict(extra="ignore")
 
     generated_at: str | None = None
+    started_at: str | None = None
     synced_at: str | None = None
     symbols: dict[str, LakeEntry] = {}
 

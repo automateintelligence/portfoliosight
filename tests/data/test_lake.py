@@ -263,6 +263,21 @@ def test_overlay_round_trips_through_the_store(tmp_path):
     assert json.loads(store.get(lake_mod.LAKE_KEY))["symbols"]["AAPL"]["digest"] == "d" * 64
 
 
+def test_started_at_round_trips_and_a_record_without_it_reads_as_none(tmp_path):
+    store = LocalStore(tmp_path)
+    overlay = lake_mod.LakeOverlay(
+        generated_at="2026-10-15T01:35:00+00:00",
+        started_at="2026-10-15T01:00:00.250000+00:00",
+        synced_at="2026-10-15T01:40:00+00:00",
+        symbols={"AAPL": _lake_entry()},
+    )
+    store_mod.put_json(store, lake_mod.LAKE_KEY, overlay.to_json())
+    assert lake_mod.load_lake(store).started_at == "2026-10-15T01:00:00.250000+00:00"
+    older = {"generated_at": "2026-10-14T13:50:00+00:00", "symbols": {}}
+    store_mod.put_json(store, lake_mod.LAKE_KEY, older)
+    assert lake_mod.load_lake(store).started_at is None
+
+
 def _stale_entries(symbols, behind: date) -> dict[str, dict]:
     return {
         symbol: {

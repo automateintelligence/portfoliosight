@@ -86,17 +86,23 @@ def _actions(rows: list[tuple[str, str]]) -> pd.DataFrame:
 
 
 def _write_lake(
-    root: Path, vouched: dict[str, str], generated: str = GENERATED, state: dict | None = None
+    root: Path,
+    vouched: dict[str, str],
+    generated: str = GENERATED,
+    state: dict | None = None,
+    started: str | None = None,
 ) -> Path:
     """The run's two files as QSE's ``save_book`` writes them, with one ``generated_at``:
-    ``_adjusted_through.json`` and ``_corporate_actions_state.json`` (rows from ``state``)."""
+    ``_adjusted_through.json`` and ``_corporate_actions_state.json`` (rows from ``state``);
+    both carry ``started_at`` when ``started`` is given (QSE #201), else neither does."""
     for folder in ("eod_history", "dividends", "splits"):
         (root / folder).mkdir(parents=True, exist_ok=True)
+    stamp = {"generated_at": generated} | ({"started_at": started} if started else {})
     (root / "_adjusted_through.json").write_text(
-        json.dumps({"generated_at": generated, "method": "schwab+yfinance", "symbols": vouched})
+        json.dumps(stamp | {"method": "schwab+yfinance", "symbols": vouched})
     )
     (root / "_corporate_actions_state.json").write_text(
-        json.dumps({"generated_at": generated, "symbols": state or {}})
+        json.dumps(stamp | {"symbols": state or {}})
     )
     return root
 
@@ -1882,3 +1888,124 @@ def test_a_requested_ticker_with_an_unserved_entry_reports_that_entrys_reason(la
         lake=lake, store=store, now=NOW, tiers=asked, withheld_file=path, emit=lines.append
     )
     assert "requested GONE: not yet: no data since 2026-03-27" in lines, lines
+
+
+# The start of the run that wrote GENERATED: Wednesday 2026-10-14, 06:45 PDT.
+STARTED = "2026-10-14T13:45:00+00:00"
+
+
+def _vouched(lake: Path) -> dict[str, str]:
+    return json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+
+
+def test_the_sync_copies_started_at_into_the_lake_record(lake, store):
+    _write_lake(lake, _vouched(lake), started=STARTED)
+    code, lines = _sync(lake, store)
+    assert code == 0, lines
+    overlay = lake_mod.load_lake(store)
+    assert (overlay.generated_at, overlay.started_at) == (GENERATED, STARTED)
+    assert json.loads(store.get(lake_mod.LAKE_KEY))["started_at"] == STARTED
+
+
+def test_a_lake_run_without_started_at_leaves_none(lake, store):
+    code, lines = _sync(lake, store)
+    assert code == 0, lines
+    overlay = lake_mod.load_lake(store)
+    assert overlay.generated_at == GENERATED and overlay.started_at is None
+
+
+def test_the_next_run_replaces_started_at_and_a_save_that_is_not_a_price_run_keeps_it(lake, store):
+    _write_lake(lake, _vouched(lake), started=STARTED)
+    assert _sync(lake, store)[0] == 0
+    # The evening price run of the same day: a new start and a new save.
+    evening = "2026-10-15T01:00:00+00:00"
+    _write_lake(lake, _vouched(lake), generated="2026-10-15T01:35:00+00:00", started=evening)
+    code, lines = _sync(lake, store, now=datetime(2026, 10, 15, 1, 40, tzinfo=UTC))
+    assert code == 0, lines
+    assert lake_mod.load_lake(store).started_at == evening
+    # A later save that is not a price run (a repair): generated_at moves, started_at does not.
+    _write_lake(lake, _vouched(lake), generated="2026-10-15T03:00:00+00:00", started=evening)
+    code, lines = _sync(lake, store, now=datetime(2026, 10, 15, 3, 5, tzinfo=UTC), force=True)
+    assert code == 0, lines
+    overlay = lake_mod.load_lake(store)
+    assert (overlay.generated_at, overlay.started_at) == ("2026-10-15T03:00:00+00:00", evening)
+
+
+def test_a_synced_run_whose_record_lacks_started_at_is_synced_again(lake, store):
+    """A record written by a sync that did not know ``started_at`` gets it at the next poll."""
+    _write_lake(lake, _vouched(lake), started=STARTED)
+    assert _sync(lake, store)[0] == 0
+    older = json.loads(store.get(lake_mod.LAKE_KEY))
+    del older["started_at"]
+    store_mod.put_json(store, lake_mod.LAKE_KEY, older)
+    code, lines = _sync(lake, store)
+    assert code == 0 and not any("already synced" in line for line in lines), lines
+    assert lake_mod.load_lake(store).started_at == STARTED
+    # Now it is synced, with the same record bytes.
+    assert any("already synced" in line for line in _sync(lake, store)[1])
+
+
+def test_a_sync_that_cannot_store_a_record_keeps_the_previous_run_whole(lake, store):
+    """A run with failures is not recorded as synced: ``generated_at`` and ``started_at`` stay
+    the previous run's together, so the gate never pairs a start with another run's save."""
+    _write_lake(lake, _vouched(lake), started=STARTED)
+    assert _sync(lake, store)[0] == 0
+    _write_lake(
+        lake,
+        _vouched(lake),
+        generated="2026-10-15T13:52:00+00:00",
+        started="2026-10-15T13:45:00+00:00",
+    )
+    frame = pd.read_parquet(lake / "eod_history" / "AAPL.parquet")
+    frame.loc[frame.index[-1], "volume"] = 2000
+    frame.to_parquet(lake / "eod_history" / "AAPL.parquet", index=False)
+
+    class Failing(Recording):
+        def put(self, key, data):
+            if key == "prices/AAPL.parquet":
+                raise OSError("R2 kept answering 500")
+            super().put(key, data)
+
+    code, lines = _sync(lake, Failing(store), now=datetime(2026, 10, 15, 14, 30, tzinfo=UTC))
+    assert code == 1, lines
+    overlay = lake_mod.load_lake(store)
+    assert (overlay.generated_at, overlay.started_at) == (GENERATED, STARTED)
+
+
+@pytest.mark.parametrize(
+    "started",
+    [
+        "2026-10-14T13:45:00",  # no UTC offset
+        "this morning",
+        "2026-10-14T13:55:00+00:00",  # after the run's own save
+    ],
+    ids=["naive", "not-a-time", "after-the-save"],
+)
+def test_a_started_at_that_is_not_the_runs_start_is_refused(
+    lake, store, tmp_path, monkeypatch, started
+):
+    _write_lake(lake, _vouched(lake), started=started)
+    with pytest.raises(sync_lake.LakeUnreadable, match="started_at"):
+        sync_lake.read_lake_run(lake)
+    monkeypatch.setenv("PS_STORE", "local")
+    monkeypatch.setenv("PS_LOCAL_STORE_DIR", str(store.root))
+    before = _snapshot(store.root)
+    args = ["--lake", str(lake), "--lock", str(tmp_path / "sync.lock"), "--force"]
+    assert sync_lake.main(args, now=NOW) == 1
+    assert _snapshot(store.root) == before
+
+
+def test_a_started_at_that_is_not_a_string_is_refused(lake):
+    doc = json.loads((lake / "_adjusted_through.json").read_text())
+    (lake / "_adjusted_through.json").write_text(json.dumps(doc | {"started_at": 1765000000}))
+    with pytest.raises(sync_lake.LakeUnreadable, match="started_at"):
+        sync_lake.read_lake_run(lake)
+
+
+@pytest.mark.parametrize("value", ["2026-10-14T13:45:00", 5, None])
+def test_a_state_file_started_at_that_is_not_an_aware_time_is_refused(lake, value):
+    _write_lake(lake, _vouched(lake), started=STARTED)
+    doc = json.loads((lake / "_corporate_actions_state.json").read_text())
+    (lake / "_corporate_actions_state.json").write_text(json.dumps(doc | {"started_at": value}))
+    with pytest.raises(sync_lake.LakeUnreadable, match="started_at"):
+        sync_lake.read_lake_run(lake)
