@@ -96,9 +96,9 @@ why it is load-bearing.
   measured against this value.
 - **A-PS-09 — tsp.gov rows are parsed only under the exact header.** (F10, §5.5) A silently changed
   column order would put the wrong fund's prices under a TSP id.
-- **A-PS-10 — runtime code reaches only Tiingo, tsp.gov, R2, MailChannels and FRED, never yfinance
-  or `qse.env`, and redacts tokens from logs.** (M2, M3, §5.1) Static hygiene that is cheap to check and
-  expensive to discover late.
+- **A-PS-10 — runtime code reaches only tsp.gov, R2, MailChannels and FRED, never yfinance or
+  `qse.env`, and redacts secrets from logs.** (M2, M3, §5.1; Tiingo removed 2026-12-09) Static
+  hygiene that is cheap to check and expensive to discover late.
 - **A-PS-11 — the backup refuses loudly when D: is unmounted, mirrors with `--delete`, restores
   without it, and the cron installer is idempotent.** (S21, §5.3) A silent skip is the stated failure.
 - **A-PS-12 — the KS-001 cache never exceeds its cap.** (M5, §5.3) Disk growth on KS-001 is a must-not.
@@ -482,26 +482,30 @@ Phase 0 · unit
   non-exact header. Fail = any leg.
 - **Kind.** property (exact header plus two malformed variants; all 16 ids).
 
-### A-PS-10 — runtime code reaches only Tiingo, tsp.gov, R2, MailChannels and FRED, never yfinance or `qse.env`, and redacts tokens from logs
+### A-PS-10 — runtime code reaches only tsp.gov, R2, MailChannels and FRED, never yfinance or `qse.env`, and redacts secrets from logs
 Phase 0 · static + unit
 - **Claim.** No module under `portfoliosight/data/`, `portfoliosight/engine/`,
   `portfoliosight/api/`, `portfoliosight/jobs/` or `scripts/` (excluding `portfoliosight/
   frontier_cli.py` and `scripts/make_fixtures.py`) imports `yfinance`, references `qse.env`, or
-  contains a URL host other than `api.tiingo.com`, `www.tsp.gov`, `*.r2.cloudflarestorage.com`,
-  `api.mailchannels.net` and `fred.stlouisfed.org`; and no log line emitted by the Tiingo adapter
-  contains the API key.
-- **Setup.** The repository tree at HEAD; the Tiingo adapter run against `responses` with
-  `TIINGO_API_KEY=ZZ-SENTINEL-KEY-ZZ` and logging captured at DEBUG, including a forced 404 and a
-  forced 429 so error paths log too.
+  contains a URL host other than `www.tsp.gov`, `*.r2.cloudflarestorage.com`,
+  `api.mailchannels.net` and `fred.stlouisfed.org`; and no log line emitted by the alert sender
+  contains a key or an address it was given. (Changed 2026-12-09: `api.tiingo.com` is no longer
+  allowed and the log leg moves from the Tiingo adapter to the alert sender, owner decision
+  PS-Div-Q2, single price source spec 9,
+  `docs/reviews/2026-12-09_gate-change_a-ps-10-no-tiingo-host.md`.)
+- **Setup.** The repository tree at HEAD; the alert sender (`portfoliosight.data.alerts.send_alert`)
+  given `PS_SYNC_HC_URL`, `PUSHOVER_TOKEN`, `PUSHOVER_USER` and `PS_PUSHOVER_URL` values that carry
+  `ZZ-SENTINEL` markers, and a `post` that raises an error whose text carries the address and the
+  keys, one that answers HTTP 500 and one that answers 200; logging captured at DEBUG.
 - **Observation.** (1) A grep over the scoped paths for `\byfinance\b`, `qse\.env` and
-  `https?://[^\s"']+` finds no hit outside the allowed hosts; the allowed-host list is declared in
-  the test and the grep must find at least one hit for `api.tiingo.com` and one for `www.tsp.gov`
-  (proves the scan is reading the real code, not an empty tree). (2) The captured log text
-  contains no occurrence of `ZZ-SENTINEL-KEY-ZZ` and no `Token ` followed by anything but a
-  redaction marker; it **must contain** at least one line for the 404 and one for the 429 (so the
-  redaction is proven on the lines that would carry the header). Fail = any forbidden hit, any
-  key leak, or a missing allowed-host hit.
-- **Kind.** property (every file in scope; success, 404 and 429 log paths).
+  `https?://[^\s"']+` finds no hit outside the allowed hosts (`api.tiingo.com` is now outside
+  them); the allowed-host list is declared in the test and the grep must find at least one hit for
+  `www.tsp.gov` and see `portfoliosight/data/providers/tsp.py` (proves the scan is reading the real
+  code, not an empty tree). (2) The captured log text contains no `ZZ-SENTINEL` value and no
+  `Token ` followed by anything but a redaction marker; it **must contain** a line for the 500 and
+  a line for the failed request (so the redaction is proven on the lines that would carry the
+  secrets). Fail = any forbidden hit, any leak, or a missing allowed-host hit.
+- **Kind.** property (every file in scope; raising, refused and accepted send paths).
 
 ### A-PS-11 — the backup refuses loudly when D: is unmounted, mirrors with `--delete`, restores without it, and the cron installer is idempotent
 Phase 0 · unit (shell, fake PATH)
