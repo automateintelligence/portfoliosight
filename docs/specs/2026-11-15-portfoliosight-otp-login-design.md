@@ -162,8 +162,10 @@ Access **Session Duration** for the app: one month (`720h`), the maximum Cloudfl
 which is the owner's 30 days. The session is the `CF_Authorization` cookie that Cloudflare
 sets for the hostname; the Worker never sets, reads or renews it. The team's **global
 session** is left as it is; the rollout step 7 checks that a tester is not asked to log in
-again before 30 days, and raises the global session to one month if so (builder's call,
-recorded in the runbook).
+again before 30 days. If so, and only after the runbook's three other causes are excluded,
+raising the global session to one month is the **owner's decision**, not the builder's: the
+setting is the team's and applies to every application of the shared account, SecuritySight's
+facilities included (the runbook's step 7 check 3 records the value before and after).
 
 ### 4.4 Logout
 
@@ -213,8 +215,8 @@ style of `preview.ts` (plain Node loadable, nothing from `cloudflare:*`):
   cached key lookup per request. What it cannot catch: a policy loosened by mistake. Access
   then issues a valid assertion with our `aud` to the wrong person and the Worker serves them.
   That is caught only by configuration readback: the script's dry run answering `unchanged`
-  three times (4.12) and the production check of 6.3 (policy names, rule keys and counts), which
-  the runbook runs after every policy change.
+  for the app and both of its policies (4.12) and the production check of 6.3 (policy names,
+  rule keys and counts), which the runbook runs after every policy change.
 
 ### 4.6 How the login, the preview key, the admin cookie and the edge rules coexist
 
@@ -280,8 +282,9 @@ run again.
 | Expired code (10 minutes) | Cloudflare's error, request a new one | Nothing |
 | Code consumed by a mail scanner | "already used" | Request a new code (Cloudflare's own advice) |
 | Session expired while the page is open | A reload, then the login page | 4.8 |
-| Access app deleted, moved or overridden by another app | Nothing served: 401 page | 4.5; `scripts/cloudflare_access.py --apply` (4.12) restores the app and its policies |
-| Policy loosened by mistake | Nothing visible: the wrong people can log in | Not caught by the Worker (4.5); the script's dry run and the 6.3 readback after every change; `--apply` puts the policy back |
+| Access app deleted (the recorded id answers 404) | Nothing served: 401 page | 4.5; `scripts/cloudflare_access.py --apply` (4.12) creates the app anew with its two policies in one request and records the new id; the audience tag changes, so section 7 step 5 is run again |
+| Access app overridden by another app on or above the hostname | Nothing served: 401 page, or the wrong login page | 4.5; the script refuses (4.12 "Refusals") and names the covering app; nobody changes it from this project's runbook: the owner decides (the one-hostname rule, runbook) |
+| Policy loosened by mistake | Nothing visible: the wrong people can log in | Not caught by the Worker (4.5); the script's dry run and the 6.3 readback after every change; `--apply` puts the app's two policies back (they are embedded in our app, so nothing else is touched) |
 | Access certs endpoint unreachable | 503 `login_unavailable` for the minutes it lasts | Fail closed; nothing cached longer than 5 minutes |
 | `PS_LOGIN=access` deployed before the app exists | Nobody gets in (no assertion) | Rollout order of section 7 forbids it; the smoke test of 6.3 catches it |
 | Service token expired | Smoke tests fail with 302/401 | Rotate per 4.7; the token's expiry date is in the runbook |
@@ -314,16 +317,17 @@ run again.
 | `~/.secrets/portfoliosight.env` | `PS_ACCESS_CLIENT_ID`, `PS_ACCESS_CLIENT_SECRET` | laptop only | the smoke service token |
 | `~/.secrets/portfoliosight.env` | `PS_ACCESS_TEAM_DOMAIN`, `PS_ACCESS_AUD` | laptop only | the same two values, for `wrangler secret put` and the production test |
 | `~/.secrets/portfoliosight.env` | `PS_ACCESS_DOMAINS`, `PS_ACCESS_EMAILS` | laptop only | the tester list for the script of 4.12: comma-separated allowed domains (without `@`) and individually invited addresses (may be empty) |
-| `~/.secrets/portfoliosight.env` | `PS_ACCESS_APP_ID`, `PS_ACCESS_SMOKE_POLICY_ID`, `PS_ACCESS_TESTERS_POLICY_ID` | laptop only | the ids of what the script created, its only notion of ownership (4.12); empty before the first `--apply` |
+| `~/.secrets/portfoliosight.env` | `PS_ACCESS_STATE` | laptop only | the path of the script's state file, under `~/.secrets/` (say `~/.secrets/portfoliosight-access.json`); the script writes the app id there itself, the only notion of ownership (4.12); the file does not exist before the first `--apply` |
+| `~/.secrets/portfoliosight-access.json` | `app_id`, `created_at`, `aud_prefix`, `pending` | laptop only, written by the script | the id of the one application the script owns, its creation time as the API returned it, the first four characters of its `aud`, and a `pending` record while a create is in flight (4.12 "Ownership") |
 | `~/.secrets/portfoliosight.env` | `PS_ACCESS_CLIENT_ID_NEXT` | laptop only, during a rotation | the incoming token's Client ID, admitted beside the current one until the swap is done (4.7) |
 | `~/.secrets/portfoliosight.env` | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_BASE` | already there | what `scripts/cloudflare_rules.py` uses today; the script of 4.12 uses the same |
 | Cloudflare dashboard | the OTP provider check, the service token | owner's hands | section 7 steps 1 and 3 |
-| `scripts/cloudflare_access.py` | the Access app and its two policies | laptop, question 6b | section 7 step 4, 4.12 |
+| `scripts/cloudflare_access.py` | the Access app with its two embedded policies | laptop, question 6b | section 7 step 4, 4.12 |
 
 No new secret goes to KS-001. The Cloudflare API token needs no change under question 6b: the
 account token already has `Access: Apps and Policies Write` and `Zero Trust Write` (checked
 2026-12-09), which Cloudflare's API reference lists as sufficient for creating and updating
-Access applications and reusable policies. Whether they also cover the two reads of 4.12 (the
+Access applications and their policies. Whether they also cover the two reads of 4.12 (the
 identity-provider list and the service-token list) is not confirmed from the docs, which list
 `Access: Organizations, Identity Providers, and Groups Read` and `Access: Service Tokens Read`
 for those; the script's dry run tells, and a 403 there names the permission to add.
@@ -332,86 +336,162 @@ for those; the script's dry run tells, and a 403 there names the permission to a
 
 `scripts/cloudflare_access.py [--dry-run | --apply] [--api-base URL]`, written after
 `scripts/cloudflare_rules.py` and on the same `scripts/cloudflare_api.py` client. Without
-`--apply` nothing is written: the plan is printed, one JSON line per resource. Running it twice
-changes nothing the second time.
+`--apply` nothing is written: the plan is printed, one JSON line for the application and one per
+embedded policy. Running it twice changes nothing the second time.
+
+**One resource, policies inside it.** The script owns exactly one Access application. Its two
+policies of 4.1 are *application-scoped*: created inside the app's `policies` array, never as
+reusable policies of the account. Cloudflare's API reference for creating an application
+(`developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/applications/methods/create/`,
+read 2026-12-09) says of that field: "The policies that Access applies to the application, in
+ascending order of precedence. Items can reference existing policies or create new policies
+exclusive to the application. Reusable and inline policies are mutually exclusive." An inline item
+carries `name`, `decision`, `include`, optional `id`, `precedence`, `require`, `exclude` and
+`session_duration`. The product docs
+(`developers.cloudflare.com/cloudflare-one/policies/access/policy-management/`, "Legacy
+policies", page dated 2026-12-08, read 2026-12-09) say such a policy is "scoped to a specific
+application", that removing it from the application deletes it, and that it becomes a reusable
+policy only through an explicit `PUT .../access/apps/<app>/policies/<policy>/make_reusable`,
+which this script never calls. So the P1 of the earlier design cannot occur: a policy that lives
+only inside our app cannot be attached to a SecuritySight app, and editing our tester list cannot
+change anyone else's access. The standalone legacy endpoints
+(`POST`/`PUT .../access/apps/<app>/policies[/<policy>]`, the ones SecuritySight's
+`deploy/onboard.sh:325-342` uses) are marked "This operation is deprecated" in the same reference
+(read 2026-12-09); the script does not use them. It uses only `GET`/`POST`/`PUT
+/accounts/<id>/access/apps[/<id>]` (Generally Available) and the two reads below. It never calls
+`/access/policies` (the reusable-policy endpoints), in any method, and a test proves it.
 
 - **Settings** (environment, from the laptop env file): `CLOUDFLARE_API_TOKEN`,
-  `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_BASE`, `PS_ACCESS_DOMAINS`, `PS_ACCESS_EMAILS`, and
-  the three id lines of "Ownership" below (may be empty), `PS_ACCESS_CLIENT_ID` (the smoke
-  token of 4.7) and, during a rotation only, `PS_ACCESS_CLIENT_ID_NEXT`. A
-  domain containing `@` or whitespace, an address without exactly one `@`, or an empty
-  `PS_ACCESS_DOMAINS` with an empty `PS_ACCESS_EMAILS` is refused before any call.
-- **Reads first.** The identity providers (`GET /accounts/<id>/access/identity_providers`): exactly
-  one of type `onetimepin`, else stop. The service tokens (`GET /accounts/<id>/access/service_tokens`,
-  which returns each token's `id` and `client_id`, never the secret): exactly one enabled token
-  whose `client_id` equals `PS_ACCESS_CLIENT_ID`, and exactly one more for
-  `PS_ACCESS_CLIENT_ID_NEXT` when that is set; a Client ID that matches no token, a disabled
-  token, or two matches stops everything. Names play no part: a token someone else named
-  `portfoliosight-smoke-anything` is never admitted. The Client IDs go through the redactor like
-  the API token (the smoke reporter redacts them too, 4.7). The reusable
-  policies and the applications (`per_page=1000`; a truncated list stops everything, as the
-  runbook's readback does).
-- **Ownership by recorded id, never by name.** The script never adopts an existing resource.
-  The three env lines `PS_ACCESS_APP_ID`, `PS_ACCESS_SMOKE_POLICY_ID` and
-  `PS_ACCESS_TESTERS_POLICY_ID` hold the ids of what the script created; they are empty before
-  the first `--apply`, which prints the three new ids (UUIDs, not secrets) for the owner to put
-  in the env file. With an id recorded, the script updates exactly that resource, after checking
-  that it still carries our name (and, for the app, type `self_hosted` and the destination
-  `portfoliosight.ai` only); a mismatch refuses. A recorded id that the API no longer knows (404:
-  the owner deleted the app at a rollback) means create anew and print the new id. With no id
-  recorded, the script creates, and refuses first if any resource of the account already carries
-  one of our names (SecuritySight's reusable policies share the account; a same-shaped `Testers`
-  of theirs is not ours). A resource is thus written only when the owner has named it by id or
-  when nothing of that name exists; nothing else, however it is named or shaped.
-- **Desired state**, under the ownership rule above, updated in place by recorded id, created
-  when nothing is recorded and nothing of the name exists, never any other resource of the
-  account:
-  - Reusable policy `Smoke tests`: decision `non_identity` (the API's name for Service Auth),
-    include one `{"service_token": {"token_id": <id>}}` per Client ID given (one, or two during
-    a rotation), no require, no exclude, `session_duration` unset (the application's).
-  - Reusable policy `Testers`: decision `allow`, include one
-    `{"email_domain": {"domain": <domain>}}` per domain and one `{"email": {"email":
-    <address>}}` per address, nothing else.
+  `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_BASE`, `PS_ACCESS_DOMAINS`, `PS_ACCESS_EMAILS`,
+  `PS_ACCESS_STATE` (the state file's path, see "Ownership"), `PS_ACCESS_CLIENT_ID` (the smoke
+  token of 4.7) and, during a rotation only, `PS_ACCESS_CLIENT_ID_NEXT`. A domain containing `@`
+  or whitespace, an address without exactly one `@`, an empty `PS_ACCESS_DOMAINS` with an empty
+  `PS_ACCESS_EMAILS`, or a `PS_ACCESS_STATE` whose directory does not exist or is not writable, is
+  refused before any call.
+- **Reads first.** The identity providers (`GET /accounts/<id>/access/identity_providers`):
+  exactly one of type `onetimepin`, else stop. The service tokens (`GET
+  /accounts/<id>/access/service_tokens`, which returns each token's `id` and `client_id`, never
+  the secret): exactly one enabled token whose `client_id` equals `PS_ACCESS_CLIENT_ID`, and
+  exactly one more for `PS_ACCESS_CLIENT_ID_NEXT` when that is set; a Client ID that matches no
+  token, a disabled token, or two matches stops everything. Names play no part: a token someone
+  else named `portfoliosight-smoke-anything` is never admitted. The Client IDs go through the
+  redactor like the API token (the smoke reporter redacts them too, 4.7). The applications (`GET
+  /accounts/<id>/access/apps?per_page=1000`; a truncated list stops everything, as the runbook's
+  readback does), read for one purpose only: the hostname check of "Refusals". The script never
+  reads a policy of another application back to the terminal, and never lists the account's
+  reusable policies.
+- **Ownership by the state file, never by name, shape or time.** The file at `PS_ACCESS_STATE`
+  (under `~/.secrets/`, written by the script, read by the script and the readback, never
+  committed) holds `app_id`, `created_at` (as the API returned it), `aud_prefix` (four
+  characters) and, while a create is in flight, `pending`. It is the script's only notion of
+  ownership. With no file, the script creates (after the refusals); with a file, it updates
+  exactly the app whose id is recorded, after checking that it still carries our name, type
+  `self_hosted` and the destination `portfoliosight.ai` only, and that every policy embedded in it
+  is one of our two names (a third policy, a reusable one attached by hand, or a missing one, is a
+  mismatch; the script does not know how to tell a foreign policy from ours by shape, so it
+  refuses). A recorded id the API no longer knows (404: the owner deleted the app at a rollback)
+  means create anew, overwriting the file. The script never adopts an existing resource, never
+  lists resources to find "ours", never matches by name or creation time, and never edits,
+  renames or deletes an application it did not create or a policy outside its own app.
+  - *Why a state file and not the printed id or a tag.* The earlier design printed the ids for the
+    operator to paste into the env file, and recovery after a lost terminal matched a resource by
+    name and creation time in the dashboard: that is adoption, and a same-named resource created
+    around the same minute by anyone else would be adopted. A state file written by the process
+    that made the create removes the operator from the loop and the matching with it. Cloudflare's
+    application `tags` would mark the app unambiguously but are account-level resources of their
+    own (`/access/tags`), one more thing to create, list and possibly collide with in the shared
+    account; not chosen.
+  - *The one write.* The first `--apply` makes a single request: `POST /access/apps` with the
+    two policies inline. There is no partial set. Before sending it the script writes `pending`
+    (the UTC second and the SHA-256 of the request body) to the state file; after the 201 it
+    writes `app_id`, `created_at` and `aud_prefix` and clears `pending`, with an atomic replace
+    (temp file, fsync, rename) and **before** anything is printed. Both writes happen in the
+    laptop's own file system, so the only window left is a process killed between the API's answer
+    and the rename, which the `pending` record marks. If the file shows `pending` and no `app_id`,
+    the script refuses every later run with "a create may have gone through at <second>; see the
+    runbook's recovery": it does not look for the app, and nothing in this project's docs tells
+    the operator to adopt one. The owner decides (runbook step 4c "If `--apply` was interrupted").
+- **Desired state**, under the ownership rule above, sent as one body (`POST` to create, `PUT`
+  to update), never any other resource of the account:
   - Application `PortfolioSight`: `type` `self_hosted`, `domain` `portfoliosight.ai`,
     `destinations` `[{"type": "public", "uri": "portfoliosight.ai"}]` (one entry, no path, no
     wildcard, no `www`), `session_duration` `720h`, `allowed_idps` `[<the OTP provider's id>]`,
     `auto_redirect_to_identity` true (one provider: the login page goes straight to the email
-    field), `app_launcher_visible` false, `policies` `[{"id": <Smoke tests>, "precedence": 1},
-    {"id": <Testers>, "precedence": 2}]`. No logo (builder's call; add a field here if the owner
-    provides an image URL). The script owns every field it sets: a value changed by hand in the
-    dashboard is put back on the next `--apply`.
-- **Refusals before any write** (the one-hostname rule, runbook): any existing application
-  other than the one named `PortfolioSight` whose destinations include `portfoliosight.ai`
-  exactly (one such app is already one too many: creating ours beside it is the 2026-08-05
-  pattern); any application whose destination is a wildcard or parent covering it, or a `www.`,
-  `api.` or path form of it; any existing policy or application with one of our names whose id
-  is not the recorded one; a recorded id whose resource does not carry our name or hostname.
-  Each refusal names what it found by name and count and does nothing; the owner deletes the
-  other app or policy in the dashboard, or renames it, and runs the dry run again.
-- **Output and errors.** Per resource: `op` (`create`, `update`, `unchanged`), `applied`, the
-  name, its id (after a create, the id to record in the env file), the decision, rule counts per
-  kind, and for the app its `session_duration`, the OTP provider id and the first four characters
-  of its `aud`. Never a domain, an address, a Client ID, a token's secret or the full `aud`.
-  Each line is printed as soon as its write has answered, so an `--apply` that stops after the
-  first create has already shown that resource's id; a "no recorded id" refusal names the
-  resource's id and `created_at`, so an id whose output was lost can be matched against the
-  dashboard and recorded (the runbook's recovery). Every line and every relayed API error passes
-  through the client's redaction, which is fed the API token, the Client IDs, every domain and
-  every address. The full `aud` goes into the env file from the dashboard (section 7 step 4),
-  not from the script.
-- **Rollback.** Deleting the application is one click in the dashboard (section 7 step 4), and
-  `--apply` recreates it with the same policies; the script has no delete mode.
+    field), `app_launcher_visible` false, and `policies`, in this order:
+    1. inline `Smoke tests`: decision `non_identity` (the API's name for Service Auth),
+       `precedence` 1, include one `{"service_token": {"token_id": <id>}}` per Client ID given
+       (one, or two during a rotation), no require, no exclude, `session_duration` unset (the
+       application's).
+    2. inline `Testers`: decision `allow`, `precedence` 2, include one `{"email_domain":
+       {"domain": <domain>}}` per domain and one `{"email": {"email": <address>}}` per address,
+       nothing else.
+  - No logo (builder's call; add a field here if the owner provides an image URL). The script
+    owns every field it sets: a value changed by hand in the dashboard is put back on the next
+    `--apply`.
+  - On an update the two inline items carry the `id` each policy has in the app as read back
+    (the application create and update references list `id` on an inline item, read
+    2026-12-09), so the policies are updated in place and keep their ids. The reference does not
+    say in words that a `PUT` with the full `policies` array replaces the set, nor that an inline
+    item with an `id` updates rather than duplicates; Cloudflare's Terraform resource for the
+    application is built on this field and manages inline policies in place, which is the basis
+    for expecting it. The post-write readback below is what makes the expectation safe.
+- **Refusals before any write** (the one-hostname rule, runbook). Any application other than the
+  recorded one whose destinations include `portfoliosight.ai` exactly (one such app is already
+  one too many: creating ours beside it is the 2026-08-05 pattern); any application whose
+  destination is a wildcard or parent covering it, or a `www.`, `api.` or path form of it; a
+  recorded id whose application does not carry our name, type or hostname, or carries a policy
+  that is not one of our two; a state file with `pending` and no `app_id`. Each refusal names
+  what it found by name and count and does nothing. **The refusal is the end of the script's
+  job**: the other application belongs to whoever created it, and nothing in this spec, the plan
+  or the runbook tells the operator to delete, rename or edit it. The operator reports the
+  refusal to the owner with the names and counts; the owner, who sees both projects, decides what
+  happens to the foreign resource.
+- **Post-write readback.** After every `POST` or `PUT` the script reads the application back
+  (`GET /access/apps/<id>`) and requires: our name, type and the one destination; exactly two
+  embedded policies, named `Smoke tests` and `Testers`, with the decisions and rule counts it
+  sent. Anything else (a third policy, a duplicated one, a rule count off) is printed as a
+  mismatch, the exit is nonzero and the script makes no further write of any kind; the owner
+  decides (the resource is ours, so the owner may fix it in the dashboard under Applications >
+  PortfolioSight, which touches nothing else in the account).
+- **Output and errors.** One line for the app: `op` (`create`, `update`, `unchanged`), `applied`,
+  the name, its id, `session_duration`, the OTP provider id and the first four characters of its
+  `aud`; one line per embedded policy: `op`, the name, its id, the decision and the rule counts
+  per kind. Never a domain, an address, a Client ID, a token's secret or the full `aud`. The app's
+  line is printed only after the state file holds its id. Every line and every relayed API error
+  passes through the client's redaction, which is fed the API token, the Client IDs, every domain
+  and every address. The full `aud` goes into the env file from the dashboard (section 7 step
+  4), not from the script.
+- **Rollback.** Deleting the application is one click in the dashboard (section 7 step 4), and it
+  deletes the two policies with it (they are scoped to the app). `--apply` recreates the app and
+  both policies in one request and writes the new id to the state file; the script has no delete
+  mode.
 - **Tests** (`tests/deploy/test_cloudflare_access.py`, after
-  `tests/deploy/test_cloudflare_rules.py`, mocked API, no network): the bodies are exactly the
-  above for a given list; plan is create/update/unchanged and idempotent; each refusal above,
-  including a same-named, same-shaped policy with no recorded id (never adopted), a recorded id
-  whose resource has another name or hostname, and one differently named app on the apex; a
-  recorded id answering 404 → create and the new id printed; a token matched only by Client ID
-  (a same-named token with another `client_id` is not admitted; no match, a disabled match or
-  two matches stop everything); dry run makes only `GET` calls; apply writes policies before the app, in order; stdout and
-  stderr never contain a domain, an address or the token, including when the mocked API's error
-  message echoes an address; a missing setting is named and nothing is called; the script
-  spells no URL (the existing `test_the_scripts_spell_no_url` pattern).
+  `tests/deploy/test_cloudflare_rules.py`, mocked API, no network): the body is exactly the above
+  for a given list, policies inline; plan is create/update/unchanged and idempotent; each refusal
+  above, including a recorded id whose app has another name, hostname, type or a third policy, a
+  `pending` state file, and one differently named app on the apex; a recorded id answering 404 →
+  create and the state file rewritten; a token matched only by Client ID (a same-named token with
+  another `client_id` is not admitted; no match, a disabled match or two matches stop everything);
+  dry run makes only `GET` calls and writes no file; apply writes the state file before stdout
+  carries the id; **no call of any method ever goes to a path containing `/access/policies`** (the
+  reusable-policy endpoints) or to `/access/apps/<id>/policies` (the deprecated app-scoped
+  endpoints); the post-write readback refuses a third policy and a duplicate; stdout and stderr
+  never contain a domain, an address or the token, including when the mocked API's error message
+  echoes an address; a missing setting is named and nothing is called; the script spells no URL
+  (the existing `test_the_scripts_spell_no_url` pattern).
+- **Not confirmed from the docs (2026-12-09)**, settled by the first dry run and the first apply
+  at runbook step 4: that the `GET` of an application returns its embedded policies with `name`
+  and `precedence` (the reference's read schema was seen to carry `id`, `decision`, `include`,
+  `exclude`, `created_at`; `name` and `precedence` were seen on the write schema only; the
+  runbook's readback check 1 already reads `name` from the list, as SecuritySight's does); that
+  a `PUT` with the full inline `policies` array updates in place (above); and the meaning of the
+  product docs' sentence "Legacy policies are scoped to a specific application and cannot be
+  added to newly created Access applications", which may describe the dashboard (new
+  applications pick reusable policies there) or may mean the API refuses inline policies on a
+  new application. If the first `--apply` is refused on that ground, or returns the app with
+  no embedded policies, the script's readback stops it, nothing else has been written, the owner
+  deletes the policy-less app (it is ours: its id is in the state file) and this design needs
+  another structure before anything is retried; record the API's message in the runbook.
 
 ## 5. The future path: a one-time code built into the Worker (question 1b)
 
@@ -547,16 +627,18 @@ The current preview key keeps working until step 6. Each step is recorded in
 3. **Service token (owner, dashboard).** Create `portfoliosight-smoke`; put its two values
    in the env file. Nothing changes on the site. Stays in the dashboard: the secret is shown
    once and goes straight into the env file by hand; no code touches it.
-4. **Access app (laptop, the script of 4.12, question 6b).** `PS_ACCESS_DOMAINS` and
-   `PS_ACCESS_EMAILS` into the env file; `scripts/cloudflare_access.py --dry-run`, read the
-   plan, then `--apply`: the two policies of 4.1 and the self-hosted app on `portfoliosight.ai`
-   with One-time PIN as the only provider, session `720h`, name "PortfolioSight". Then the
-   three ids the script printed into the env file (its ownership record, 4.12) and the app's
-   audience tag from the dashboard into the env file. **From this moment Cloudflare's
-   login page is in front of the site** and the `?k=` link no longer reaches the Worker without
-   a login; the owner does this step when the first tester is ready. Rollback: delete the app
-   in the dashboard; the site is back on the preview key within a minute; `--apply` recreates
-   it.
+4. **Access app (laptop, the script of 4.12, question 6b).** `PS_ACCESS_DOMAINS`,
+   `PS_ACCESS_EMAILS` and `PS_ACCESS_STATE` into the env file; `scripts/cloudflare_access.py
+   --dry-run`, read the plan, then `--apply`: one request creates the self-hosted app on
+   `portfoliosight.ai` with One-time PIN as the only provider, session `720h`, name
+   "PortfolioSight", and the two policies of 4.1 embedded in it. The script writes the app's id
+   to its state file itself (its ownership record, 4.12); the app's audience tag goes from the
+   dashboard into the env file. A refusal (another app on or above the hostname) ends the step:
+   report it to the owner; nothing foreign is changed. **From this moment Cloudflare's login
+   page is in front of the site** and the `?k=` link no longer reaches the Worker without a
+   login; the owner does this step when the first tester is ready. Rollback: delete the app in
+   the dashboard (its policies go with it); the site is back on the preview key within a minute;
+   `--apply` recreates it.
 5. **Secrets (laptop).** `PS_ACCESS_TEAM_DOMAIN` and `PS_ACCESS_AUD` into the env file and
    `wrangler secret put` for both (values on stdin only, as `runbook:297-299`).
 6. **The switch (laptop).** `PS_LOGIN: "access"` in `wrangler.jsonc`, commit on a branch,
@@ -596,7 +678,7 @@ The current preview key keeps working until step 6. Each step is recorded in
 | `web/tests/bundle-hygiene.test.ts` | three forbidden strings |
 | `web/e2e/helpers.ts`, `web/e2e/smoke-lib.ts`, `web/e2e/preview.spec.ts` | service-token headers, redaction names, the three production cases |
 | `scripts/smoke.sh`, `scripts/smoke_preview.sh` | require the token names when `PS_LOGIN` is on |
-| `scripts/cloudflare_access.py`, `tests/deploy/test_cloudflare_access.py` | new: the Access app and policies script of 4.12 and its tests |
+| `scripts/cloudflare_access.py`, `tests/deploy/test_cloudflare_access.py` | new: the script of 4.12 (one Access app with two embedded policies, a state file for the id) and its tests |
 | `docs/plans/2026-10-13-ks001-cloudflare-runbook.md` | "Tester login" heading, steps 1 to 9 |
 | `ROADMAP.md` | the item moves to "Shipped" at step 9 |
 | `docs/specs/2026-10-13-portfoliosight-demo-design.md` | dated notes at 9.6, S19, M4 (question 7) |

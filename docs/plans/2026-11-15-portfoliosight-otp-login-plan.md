@@ -73,7 +73,10 @@ login of spec 5 is revisited at the owner's word, with "passcodes" to define the
   `extraHTTPHeaders`), and the reporter redacts both values.
 - PR F: the script writes nothing without `--apply`; no domain, address or secret reaches
   stdout, stderr or an exception message (the mocked API's error echoing an address is the
-  test); the one-hostname refusals run before any write; running it twice changes nothing.
+  test); the one-hostname refusals run before any write; running it twice changes nothing; no
+  call ever goes to a reusable-policy or legacy app-policy endpoint (the policies live inside
+  our app only, spec 4.12); the state file holds the app id before stdout does; a refusal
+  message never tells the operator to change another project's resource.
 - PR D: `PS_LOGIN` is the only line changed; the rollback command is in the runbook before
   the deploy.
 - PR E: removing `?k=` leaves `x-ps-gate` intact for the API origin and the WAF exemption.
@@ -95,7 +98,7 @@ login of spec 5 is revisited at the owner's word, with "passcodes" to define the
 | `web/e2e/helpers.ts`, `web/e2e/smoke-lib.ts`, `web/e2e/preview.spec.ts` | 2 | token headers; redaction; production cases |
 | `scripts/smoke.sh`, `scripts/smoke_preview.sh` | 2 | token names required when `PS_LOGIN` is on |
 | `web/tests/smoke-lib.test.ts`, `tests/test_smoke_scripts.py` | 2 | redaction of the two new names; the scripts' token check |
-| `scripts/cloudflare_access.py`, `tests/deploy/test_cloudflare_access.py` | F | new: the Access app and policies script (spec 4.12) and its tests |
+| `scripts/cloudflare_access.py`, `tests/deploy/test_cloudflare_access.py` | F | new: the Access app script (one app, two embedded policies, a state file; spec 4.12) and its tests |
 | `docs/plans/2026-10-13-ks001-cloudflare-runbook.md` | 3, 4 | "Tester login" heading |
 | `ROADMAP.md`, `docs/specs/2026-10-13-portfoliosight-demo-design.md` | 5 | shipped item; dated notes |
 | `web/worker/preview.ts`, `web/tests/worker-preview.test.ts` | 5 | `?k=` and `ps_preview` removed |
@@ -106,7 +109,7 @@ login of spec 5 is revisited at the owner's word, with "passcodes" to define the
 |---|---|---|---|---|
 | 1 | A: the Worker verifies Access, behind `PS_LOGIN=off` | 1.1 to 1.6 | 4.5, 4.6, 4.8, 4.10, 6.1, 6.2, 6.4, 8 | opus, high |
 | 2 | B: smoke tests with the service token | 2.1 to 2.3 | 4.7, 6.3 | sonnet, xhigh |
-| 3 | F: the Access app and policies script (Python, test-first) | 6.1, 6.2 | 4.12, 4.1, 4.10, 11 q6 | sonnet, xhigh |
+| 3 | F: the Access app script (Python, test-first) | 6.1, 6.2 | 4.12, 4.1, 4.10, 11 q6 | sonnet, xhigh |
 | 4 | C: the runbook's "Tester login" steps (docs only; delivered as draft PR #217) | 3.1 | 7, 4.11 | fable, high |
 | 5 | D: the switch | 4.1 | 7 step 6 | this session, at the owner's word |
 | 6 | E: cleanup after the owner declares the rollout done | 5.1, 5.2 | 7 step 9, 11 q7 | sonnet, xhigh |
@@ -120,7 +123,8 @@ does not depend on PR A or PR B and may be built in parallel with them.
 Care needed: PR A is auth code (fail closed, constant-time where a secret is compared, nothing
 logged); PR D touches the live gate. Those are the opus and owner-attended steps. PR F writes
 the account's Access configuration with a write-capable token: its tests prove it writes only the
-three named resources and nothing without `--apply`.
+one application it recorded (with its two embedded policies), nothing without `--apply`, and
+never a resource SecuritySight could be using (spec 4.12).
 
 ---
 
@@ -383,92 +387,136 @@ Starts after PR A merges. Questions 4 (y) and 6 (b) were answered on 2026-12-09.
 
 ---
 
-## PR F: the Access app and policies script (question 6b)
+## PR F: the Access app script (question 6b)
 
 Branch `login/access-script`. Python only, after `scripts/cloudflare_rules.py` and its tests in
 `tests/deploy/test_cloudflare_rules.py` (the `env`, `mock` and `capsys` fixtures, the plan
 dataclass, the `_matches` comparison, the redaction and exit-code conventions of
 `scripts/cloudflare_api.py`). Independent of PR A and PR B.
 
-### Task 6.1: builders and the plan
+The structure, from spec 4.12 "One resource, policies inside it": the script owns one Access
+application, identified by the id in its own state file; the two policies are inline items of the
+app's `policies` array, so they exist only inside our app and cannot be attached to any other.
+There is no reusable policy, no policy id in the env file, and no path by which another
+application could use a policy of ours; the tests below prove it by what the script never calls,
+not by a check it performs.
 
-**Spec:** 4.12 ("Settings", "Desired state", "Refusals before any write"), 4.1, 4.10.
+### Task 6.1: builders, the state file and the plan
+
+**Spec:** 4.12 ("Settings", "Ownership by the state file", "Desired state", "Refusals before any
+write"), 4.1, 4.10.
 
 - [ ] Tests, failing first, in `tests/deploy/test_cloudflare_access.py`, pure functions, no
-  mock API:
-  - `test_tester_policy_is_exactly_the_spec_rules`: two domains and one address →
-    `Testers`, decision `allow`, include `[{"email_domain": {"domain": d1}}, {"email_domain":
-    {"domain": d2}}, {"email": {"email": a1}}]`, `require` and `exclude` empty, no
-    `session_duration`.
+  mock API (`tmp_path` for the state file):
+  - `test_tester_policy_is_exactly_the_spec_rules`: two domains and one address → an inline
+    item `Testers`, decision `allow`, `precedence` 2, include `[{"email_domain": {"domain":
+    d1}}, {"email_domain": {"domain": d2}}, {"email": {"email": a1}}]`, `require` and `exclude`
+    empty, no `session_duration`, and no `id` when none is given; the given `id` when one is.
   - `test_smoke_policy_admits_exactly_the_given_client_ids`: a token list with one token whose
     `client_id` is `PS_ACCESS_CLIENT_ID`, one named `portfoliosight-smoke-2027` with another
-    `client_id`, and `other` → `Smoke tests`, decision `non_identity`, one `service_token` rule
-    with the first token's `id` (the same-named token is not admitted); with
+    `client_id`, and `other` → inline `Smoke tests`, decision `non_identity`, `precedence` 1, one
+    `service_token` rule with the first token's `id` (the same-named token is not admitted); with
     `PS_ACCESS_CLIENT_ID_NEXT` set to the second token's `client_id` → two rules. `parametrize`
     the refusals: no token with the Client ID, the matching token disabled, two tokens with one
     Client ID → `ValueError` that does not contain the Client ID.
   - `test_app_body_is_exactly_the_spec_app`: name `PortfolioSight`, `type` `self_hosted`,
     `domain` `portfoliosight.ai`, one public destination, `session_duration` `720h`,
     `allowed_idps` `[otp_id]`, `auto_redirect_to_identity` true, `app_launcher_visible` false,
-    `policies` `[{smoke, 1}, {testers, 2}]`, and no other key.
+    `policies` `[<Smoke tests inline>, <Testers inline>]` in that order, and no other key; no
+    item of `policies` is a bare id or an `{"id": ...}` reference (spec 4.12: inline only).
   - `test_bad_list_values_are_refused` (`parametrize`): a domain with `@`, a domain with a
     space, an address without `@`, an address with two, both lists empty → `ValueError` whose
     message carries no list value (assert the value is absent from `str(error)`).
   - `test_otp_provider_must_be_exactly_one`: zero or two `onetimepin` providers → `ValueError`.
-  - `test_plan_creates_updates_and_leaves_alone`: for policies and for the app, by recorded
-    id: no id recorded and nothing of the name present → `create`; id recorded, resource equal
-    under `_matches` → `unchanged`; id recorded, different → `update` to that id; other
-    resources never appear in the steps.
-  - `test_nothing_is_adopted_by_name` (`parametrize`, spec 4.12 "Ownership"): no id recorded
-    and an existing `Testers` that is byte-for-byte what the script would build; an existing
-    `Testers` with decision `deny`; an existing `Smoke tests`; an existing app `PortfolioSight`
-    on the apex with exactly our settings → `ValueError` naming the resource and "no recorded
-    id", before any plan step and with no write.
-  - `test_a_recorded_id_must_still_be_ours` (`parametrize`): `PS_ACCESS_TESTERS_POLICY_ID`
-    points at a policy named `Facility staff`; `PS_ACCESS_APP_ID` points at an app named
-    `PortfolioSight` on `staging.portfoliosight.ai`, or with two destinations, or of type
-    `saas` → `ValueError` naming the id and the mismatch.
-  - `test_a_recorded_id_that_is_gone_means_create`: `GET` on the recorded app id answers 404 and
-    no app of the name exists → `create`, and the output line carries the new id.
+  - `test_state_file_is_read_written_atomically_and_never_elsewhere` (spec 4.12 "Ownership"):
+    `read_state(path)` on a missing file → "no app"; on `{"app_id": ...}` → that id; on
+    `{"pending": {...}}` without `app_id` → `ValueError` naming the pending second and saying a
+    create may have gone through; `write_state(path, ...)` leaves no temp file behind, the
+    directory holds exactly one file after, and a directory that does not exist or is read-only
+    → `ValueError` before any API call (the caller is tested in 6.2).
+  - `test_plan_creates_updates_and_leaves_alone`: no state → `create` with the whole body; state
+    with an id and an app that equals the desired body under `_matches` (policies compared by
+    name, decision, precedence and rules, ids carried over) → `unchanged` for the app and each
+    policy; one rule fewer in the read-back `Testers` → `update` of the app with both inline
+    items carrying their read-back ids, the `Testers` line `update`, the `Smoke tests` line
+    `unchanged`; no step ever names another application.
+  - `test_a_recorded_app_must_still_be_ours` (`parametrize`, spec 4.12 "Refusals"): the state's
+    id points at an app named `Facility staff`; at `PortfolioSight` on `staging.portfoliosight.ai`;
+    with two destinations; of type `saas`; at our app carrying a third embedded policy named
+    `Allowed users`; at our app with `Testers` missing → `ValueError` naming the id and the
+    mismatch, before any plan step and with no write.
+  - `test_a_recorded_id_that_is_gone_means_create`: `GET` on the recorded id answers 404 →
+    `create`, and after the mocked 201 the state file holds the new id.
   - `test_one_hostname_refusals` (`parametrize`): an existing app with destination
     `*.portfoliosight.ai`, `portfoliosight.ai/app`, `www.portfoliosight.ai`,
-    `api.portfoliosight.ai`, or `*`; one existing app named anything but `PortfolioSight` on
-    `portfoliosight.ai`; two existing apps on `portfoliosight.ai` → `ValueError` naming the
-    count and the offending app's name, before any plan step.
+    `api.portfoliosight.ai`, or `*`; one existing app not ours (no state, or another id) on
+    `portfoliosight.ai`; two existing apps on `portfoliosight.ai` → `ValueError` naming the count
+    and the offending app's name, before any plan step; the message contains no verb that tells
+    the operator what to do to that app (assert `delete`, `rename` and `remove` are absent, spec
+    4.12 "The refusal is the end of the script's job").
+  - `test_nothing_is_adopted` (`parametrize`, spec 4.12 "Ownership"): no state file and an
+    existing app `PortfolioSight` on the apex that is byte-for-byte what the script would build,
+    created a second ago → the one-hostname refusal above, never `unchanged` or `update`; the
+    same with a state file whose `pending` has no `app_id` → the pending refusal, and the
+    existing app is not named in the output.
 - [ ] Implement `scripts/cloudflare_access.py`: `parse_lists(domains, emails)`,
-  `build_testers_policy`, `build_smoke_policy(tokens)`, `build_app(otp_id, smoke_id,
-  testers_id)`, `plan(existing, desired, recorded_ids)`, `refuse_covering_apps(apps)`,
-  `refuse_unrecorded_names(policies, apps, recorded_ids)`, `smoke_token_ids(tokens,
-  client_ids)`; `SESSION = "720h"`, `HOSTNAME = "portfoliosight.ai"`, `ID_SETTINGS =
-  {"PortfolioSight": "PS_ACCESS_APP_ID", "Smoke tests": "PS_ACCESS_SMOKE_POLICY_ID", "Testers":
-  "PS_ACCESS_TESTERS_POLICY_ID"}`.
+  `build_testers_policy(domains, emails, policy_id=None)`, `build_smoke_policy(tokens,
+  client_ids, policy_id=None)`, `build_app(otp_id, policies)`, `read_state(path)`,
+  `write_state(path, **fields)` (temp file in the same directory, `fsync`, `os.replace`),
+  `plan(existing_app, desired, state)`, `refuse_covering_apps(apps, own_id)`,
+  `check_recorded_app(app, state)`, `smoke_token_ids(tokens, client_ids)`; `SESSION = "720h"`,
+  `HOSTNAME = "portfoliosight.ai"`, `POLICY_NAMES = ("Smoke tests", "Testers")`.
 - [ ] Tests pass; `ruff check . && ruff format --check . && pyright .`; commit.
 
-### Task 6.2: `main`, dry run, apply, redaction
+### Task 6.2: `main`, dry run, apply, readback, redaction
 
-**Spec:** 4.12 ("Reads first", "Output and errors", "Rollback", "Tests"), 4.10.
+**Spec:** 4.12 ("Reads first", "Post-write readback", "Output and errors", "Rollback",
+"Tests"), 4.10.
 
 - [ ] Tests, failing first, with the mocked API of `test_cloudflare_rules.py:226-360` as the
   pattern (the mock records every call as `(method, path, body)`):
-  - `test_dry_run_reads_only_and_prints_counts`: `GET` identity providers, service tokens,
-    policies (`per_page=1000`), apps (`per_page=1000`); no other method; stdout has one JSON
-    line per resource with `op`, `applied: false`, the name, rule counts per kind, the app's
-    `session_duration`, OTP id and the first four characters of `aud`; no domain, no address,
-    no token id's secret, not the full `aud`.
+  - `test_dry_run_reads_only_and_prints_counts`: `GET` identity providers, service tokens, apps
+    (`per_page=1000`), and `GET /access/apps/<id>` when the state has an id; no other method; the
+    state file is not written (its mtime is unchanged, and no file appears when there was none);
+    stdout has one JSON line for the app with `op`, `applied: false`, the name, `session_duration`,
+    OTP id and the first four characters of `aud`, and one line per embedded policy with `op`,
+    the name, the decision and rule counts per kind; no domain, no address, no token id's secret,
+    not the full `aud`.
   - `test_no_flag_means_dry_run`.
-  - `test_a_truncated_list_stops_everything`: `result_info.total_pages` 2 on apps or policies
-    → exit `EXIT_API`, nothing written.
-  - `test_apply_writes_policies_then_the_app_in_order`: with no ids recorded, creates both
-    policies (`POST /access/policies`), then the app (`POST /access/apps`) with the new policy
-    ids; stdout carries the three new ids; a second run with those ids in the environment makes
-    no write (`unchanged` three times); a second run without them is refused (nothing adopted).
-  - `test_apply_updates_in_place_by_id`: ids recorded, the `Testers` policy at its id has one
-    rule fewer → one update to that id; the app untouched.
-  - `test_a_missing_setting_is_named_and_nothing_is_called` treats the three id settings and
-    `PS_ACCESS_CLIENT_ID_NEXT` as optional (empty allowed) and the six others
-    (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_BASE`,
-    `PS_ACCESS_DOMAINS`, `PS_ACCESS_EMAILS`, `PS_ACCESS_CLIENT_ID`) as required; stdout and
-    stderr never carry a Client ID (it is in the redaction set, like the API token).
+  - `test_a_truncated_list_stops_everything`: `result_info.total_pages` 2 on apps → exit
+    `EXIT_API`, nothing written.
+  - `test_the_script_never_touches_reusable_or_legacy_policy_endpoints` (spec 4.12, the
+    structural guarantee): across every scenario of this file (dry run, first apply, update,
+    404 → create, each refusal), no recorded call of any method has a path containing
+    `/access/policies` or matching `/access/apps/<id>/policies`. This is the test that replaces
+    "check whether another app uses our policy": there is no policy of ours outside our app for
+    another app to use.
+  - `test_first_apply_is_one_request_and_the_state_file_comes_before_stdout`: no state file →
+    exactly one write, `POST /access/apps`, body with both policies inline; the mock, when asked,
+    reads the state file at the moment of the `POST` and finds `pending` with the UTC second and
+    the body's SHA-256 and no `app_id`; after the 201 the file holds `app_id`, `created_at` and
+    `aud_prefix` and no `pending`; the capsys output's app line appears after the file write
+    (the mock's `POST` handler asserts stdout is still empty); a second run with that file makes
+    no write (`unchanged` for the app and both policies); a second run with the file removed is
+    the one-hostname refusal (nothing adopted).
+  - `test_apply_updates_in_place_by_id`: state with an id, the read-back `Testers` has one rule
+    fewer → exactly one write, `PUT /access/apps/<id>`, body with both inline items carrying the
+    read-back policy ids; stdout: app `update`, `Smoke tests` `unchanged`, `Testers` `update`.
+  - `test_post_write_readback_refuses_a_bad_shape` (`parametrize`): after a `POST` or `PUT` the
+    mocked `GET /access/apps/<id>` returns three policies; a duplicated `Testers`; no policies; a
+    `Testers` with a rule count other than sent → stderr names the mismatch, exit nonzero, no
+    further call of any method (the recorded calls end at that `GET`); for the `POST` case the
+    state file still holds the new `app_id` (the app is ours, the owner decides).
+  - `test_pending_state_refuses_before_any_call`: a state file with `pending` and no `app_id` →
+    stderr names the second and says a create may have gone through; no API call at all; exit
+    nonzero.
+  - `test_a_missing_setting_is_named_and_nothing_is_called` (`parametrize` over the seven
+    required settings `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_BASE`,
+    `PS_ACCESS_DOMAINS`, `PS_ACCESS_EMAILS`, `PS_ACCESS_STATE`, `PS_ACCESS_CLIENT_ID`;
+    `PS_ACCESS_CLIENT_ID_NEXT` is optional); stdout and stderr never carry a Client ID (it is in
+    the redaction set, like the API token).
+  - `test_an_unwritable_state_path_is_refused_before_any_call`: `PS_ACCESS_STATE` in a
+    directory that does not exist, or a read-only one → stderr names the path, no API call.
   - `test_an_api_error_echoing_an_address_is_redacted`: the mock answers 400 with a message
     containing an address and a domain from the lists → stderr shows `[redacted]` for both and
     the exit is `EXIT_API`.
@@ -476,17 +524,17 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
     → stderr names the Cloudflare permission the docs list for that read (`Access:
     Organizations, Identity Providers, and Groups Read`; `Access: Service Tokens Read`),
     nothing written.
-  - `test_a_missing_setting_is_named_and_nothing_is_called` (`parametrize` over the five
-    settings).
   - `test_the_scripts_spell_no_url` extended to the new file.
 - [ ] Implement `main(argv)` after `cloudflare_rules.main`: settings via `api.setting`,
-  `client_from_settings(args.api_base, secrets=(*domains, *addresses))`, the reads, the
-  refusals, the plan, the writes under `--apply`, the output lines through `client.redact`.
+  `client_from_settings(args.api_base, secrets=(*domains, *addresses))`, the state file check,
+  the reads, the refusals, the plan, under `--apply` the one write with the `pending` record
+  before and the id after, the readback, the output lines through `client.redact`.
 - [ ] `ruff check . && ruff format --check . && pyright . && pytest tests/deploy -q`. PR body:
-  spec 4.12, 4.1, 4.10, this plan "PR F"; the statement that the dry run is the default and
-  what the first real dry run must show (the four reads answering 200 or a named 403). Review
-  loop, bot threads, then ready. Nothing is run against Cloudflare by this PR; the owner runs
-  the script at runbook step 4.
+  spec 4.12, 4.1, 4.10, this plan "PR F"; the statement that the dry run is the default, what the
+  first real dry run must show (the three reads answering 200 or a named 403), and the two points
+  spec 4.12 lists as not confirmed, which the first apply settles. Review loop, bot threads, then
+  ready. Nothing is run against Cloudflare by this PR; the owner runs the script at runbook
+  step 4.
 
 ---
 
