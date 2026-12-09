@@ -1001,17 +1001,22 @@ Phase 3 · unit (vitest)
 ### A-PS-36 — the URL codec round-trips every state
 Phase 3 · unit (vitest)
 - **Claim.** `decode(encode(state)) == state` for every reachable state of `web/src/state/url.ts`
-  (preset or custom funds with optional amounts, `unit` including `shares`, cap overrides,
-  lookback, ghosts, `r` decimal, `d` decimal, theme, details, the No allocation limits line shown
-  or hidden), unknown keys are ignored,
+  (preset or custom funds with optional amounts, `unit` including `shares`, the file prices `p` of
+  a custom menu in `shares`, cap overrides, lookback, ghosts, `r` decimal, `d` decimal, theme,
+  details, the No allocation limits line shown or hidden), unknown keys are ignored,
   `r` is clamped into the domain on load, and `encode` emits only the §8.1 keys.
 - **Setup.** A generator over the state space (≥ 500 cases) with fund ids drawn from the fixture
   universe; a URL with an unknown key `zz=1` and a `k=` key; an `r` outside `[s_safe, NX−1]`.
 - **Observation.** Round-trip equality for all cases; the key set of every encoded URL ⊆
-  `{u, f, unit, c, lb, g, r, d, t, x, nl}`; `nl` absent decodes to the line shown and is never
+  `{u, f, p, unit, c, lb, g, r, d, t, x, nl}`; `nl` absent decodes to the line shown and is never
   written, `nl=0` decodes to the line hidden and is written last, after `x`, and any other `nl`
-  value decodes as absent and is not written back (owner decision 2026-11-17); the generator
-  includes states with the line hidden; `?u=guide2017&lb=5y&r=19.25&d=0&t=hud` decodes to the
+  value decodes as absent and is not written back (owner decision 2026-11-17); `p` is written as
+  `ID:price` pairs, only for rows that have a price and only in the unit `shares` on a custom menu,
+  is read only in that unit and only as a positive number, belongs to its fund by id whatever order
+  `p` lists the funds in, and a row without a price has no `price` field; where `p` stands among
+  the keys is not pinned (owner decision 2026-12-09); the generator includes states with the line hidden and shares-unit states
+  with file prices, some with only part of the rows priced, and every one of the twelve keys
+  appears in some encoded address; `?u=guide2017&lb=5y&r=19.25&d=0&t=hud` decodes to the
   obvious state and re-encodes to the same string; a query with no `d`, and one with the old
   `d=auto`, decode to `d = 0` (position 0, the best-return mix) and re-encode with `d=0` (owner
   direction 2026-11-11); `zz` and `k` are dropped and do not appear
@@ -1366,14 +1371,25 @@ Phase 3 · ui
   and details, the address bar contains `u`, `r`, `d`, `t`, `x`, `unit` (and `lb`), opening that
   URL in a fresh browser context reproduces the same `risk-readout-bad`, `range-low`, `div-word`,
   `data-theme`, unit and details state, and `share-copy` places that exact URL on the clipboard.
+  The same holds for a priced page (owner decision 2026-12-09): a custom menu in Shares whose rows
+  carry the prices an uploaded file gave them (`f`, `p`, `unit=shares`, §8.1).
 - **Setup.** As A-PS-41; clipboard permission granted; a second `browser.newContext()` with
-  empty storage.
+  empty storage. For the priced page: three held funds in Shares, two with a file price that
+  differs from the service's last close and one without, opened as `f`, `p`, `unit=shares`.
 - **Observation.** The URL after the changes parses to the expected keys; the fresh context's
   five readouts equal the first context's text exactly; `navigator.clipboard.readText()` after
-  `share-copy` equals `location.href`; `share-link` shows the same string. **Must-not-contain:**
+  `share-copy` equals `location.href`; `share-link` shows the same string. For the priced page:
+  each fund's entered share (`mix-entered-{ID}`) equals its value over the total value, a row's
+  value being its shares at the file's price (at the service's last close for the fund without
+  one), which differs from the mix the service's closes give; after a change that makes the page
+  write its own address, `f`, `p` (read as ID to price) and `unit` hold the expected values and no
+  key is outside §8.1; the fresh context shows the same entered mix and
+  readouts and keeps `f`, `p`, `unit`, `r`, `d` and `x`; there, choosing "$" drops `p` from the
+  address and choosing Shares again does not bring it back. **Must-not-contain:**
   a key outside §8.1; a readout that differs between contexts; a URL that depends on
-  `localStorage` (the fresh context has none). Fail = any.
-- **Kind.** example (one full state; checked on two viewports).
+  `localStorage` (the fresh context has none); a priced page valued at the service's closes.
+  Fail = any.
+- **Kind.** example (one full state and one priced state; checked on two viewports).
 
 ### A-PS-52 — the bundle carries no secret, no gate header and no origin host
 Phase 3 · static

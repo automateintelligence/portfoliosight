@@ -6,12 +6,15 @@ environment (no jsdom); importing `web/src/state/url.ts` must not need a DOM.
 
 Pinned interface (`web/src/state/url.ts`)
 - `encode(state: UrlState) -> string`: the query string with its leading `?`, holding only the
-  spec §8.1 keys `u, f, unit, c, lb, g, r, d, t, x, nl`, each at most once.
+  spec §8.1 keys `u, f, p, unit, c, lb, g, r, d, t, x, nl`, each at most once.
 - `decode(search: string, domain?: {s_safe: number, s_max: number}) -> UrlState`: reads only those
   keys, ignores every other key, and clamps `r` into `[s_safe, s_max]` when `domain` is given.
 - `UrlState` has exactly these fields:
   `preset: "guide2017" | "tsp" | null` (`u`; `null` = custom menu),
-  `funds: {id: string, amount: number | null}[]` (`f`, `ID:amount`, amount optional; `[]` with a preset),
+  `funds: {id: string, amount: number | null, price?: number}[]` (`f`, `ID:amount`, amount optional; `[]` with a
+  preset; `price` is `p`, `ID:price`, the price per share an uploaded file gave a fund: a positive number,
+  present only on a custom menu in the shares unit, and no `price` key at all on a row without one;
+  owner decision 2026-12-09),
   `unit: "pct" | "usd" | "shares"` (`unit`; default `pct`),
   `caps: {id: string, min: number | null, max: number | null}[]` (`c`, `ID:min:max`, percent integers, blank = `null`),
   `lookback: "1y" | "2y" | "3y" | "5y" | "10y" | "ew"` (`lb`; default `5y`),
@@ -25,8 +28,13 @@ Pinned interface (`web/src/state/url.ts`)
   the key order `u, f, unit, c, lb, g, r, d, t, x, nl`, that `lb` and `d` are written even at their
   defaults, and that `unit=pct`, an empty `f`/`c`/`g`, `x` off and `nl` shown are omitted. `nl=0` is
   written last, after `x`; any `nl` value other than `0` decodes as shown and is not written back.
+  `p` is written only for rows that have a price, and only while the unit is `shares` on a custom
+  menu; it is read only in the unit `shares`, only as a positive number, and each price goes to the
+  fund with its id. Where `p` stands among the keys, the order of its entries and how many decimals
+  it is written with are not pinned (a codec must keep six decimals of a price, as it does for `r`
+  and `d`).
 - `r` and `d` survive a round trip to within 1e-9 (values carry up to six decimals); every other
-  field survives exactly.
+  field survives exactly, a price with up to six decimals included.
 """
 
 from __future__ import annotations
@@ -44,7 +52,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
-const ALLOWED = new Set(["u", "f", "unit", "c", "lb", "g", "r", "d", "t", "x", "nl"]);
+const ALLOWED = new Set(["u", "f", "p", "unit", "c", "lb", "g", "r", "d", "t", "x", "nl"]);
 const LOOKBACKS = ["1y", "2y", "3y", "5y", "10y", "ew"];
 const UNITS = ["pct", "usd", "shares"];
 const THEMES = [null, "ks-dark", "light", "hud", "grid"];
@@ -111,6 +119,11 @@ function generate(rnd: () => number) {
   state.theme = pick(THEMES);
   state.details = rnd() < 0.5;
   state.noLimitsLine = rnd() < 0.5;
+  // file prices (`p`): only a custom menu in the shares unit carries any; a price has at most six decimals,
+  // and some are large (a fund priced in the hundreds of thousands of dollars a share)
+  if (state.unit === "shares" && state.preset === null) {
+    for (const fund of state.funds) if (rnd() < 0.6) fund.price = Math.max(1, Math.round(rnd() * (rnd() < 0.2 ? 5e11 : 5e8))) / 1e6;
+  }
   return state;
 }
 
@@ -148,7 +161,7 @@ describe("A-PS-36", () => {
     const rnd = mulberry32(8136);
     const bad: string[] = [];
     const seenKeys = new Set<string>();
-    const seen = { preset: 0, custom: 0, amounts: 0, shares: 0, caps: 0, ghosts: 0, dNumber: 0, lineHidden: 0 };
+    const seen = { preset: 0, custom: 0, amounts: 0, shares: 0, caps: 0, ghosts: 0, dNumber: 0, lineHidden: 0, priced: 0, partlyPriced: 0 };
     let cases = 0;
     for (let i = 0; i < 600; i++) {
       const state = generate(rnd);
@@ -170,6 +183,9 @@ describe("A-PS-36", () => {
       if (state.ghosts.length) seen.ghosts += 1;
       if (state.d > 0) seen.dNumber += 1;
       if (!state.noLimitsLine) seen.lineHidden += 1;
+      const prices = state.funds.filter((f: any) => f.price !== undefined).length;
+      if (prices > 0) seen.priced += 1;
+      if (prices > 0 && prices < state.funds.length) seen.partlyPriced += 1;
       cases += 1;
     }
     expect(bad.slice(0, 6).join("\n")).toBe("");
@@ -229,6 +245,65 @@ describe("A-PS-36", () => {
       expect(state.noLimitsLine, `nl=${value}`).toBe(true);
       expect(U.encode(state), `nl=${value}`).toBe("?u=guide2017&lb=5y&d=0");
     }
+  });
+
+  it("p: file prices are written as ID:price, only for rows that have one and only in the shares unit, and are read back only as positive numbers", () => {
+    // the place of p among the keys and the order of its entries are not pinned: it is read as ID -> price
+    const pricesOf = (search: string): Record<string, number> =>
+      Object.fromEntries((new URLSearchParams(search).get("p") ?? "").split(",").filter((entry) => entry !== "").map((entry) => {
+        const [id, price] = entry.split(":");
+        return [id, Number(price)];
+      }));
+    const roundTrips = (search: string) => {
+      const state = U.decode(search);
+      expect(U.decode(U.encode(state)), search).toStrictEqual(state);
+      return state;
+    };
+    const search = "?f=VTI:10,BND:100,VNQ:7&p=VTI:200.5,VNQ:80&unit=shares&lb=5y&d=0";
+    const state = roundTrips(search);
+    expect(state.funds).toStrictEqual([{ id: "VTI", amount: 10, price: 200.5 }, { id: "BND", amount: 100 }, { id: "VNQ", amount: 7, price: 80 }]);
+    expect(Object.keys(state.funds[1])).toEqual(["id", "amount"]);
+    expect(keysOf(U.encode(state)).sort()).toEqual(["d", "f", "lb", "p", "unit"]);
+    expect(pricesOf(U.encode(state))).toEqual({ VTI: 200.5, VNQ: 80 });
+    // a row with a blank amount keeps its price
+    const blank = roundTrips("?f=VTI,BND:5&p=VTI:200&unit=shares");
+    expect(blank.funds).toStrictEqual([{ id: "VTI", amount: null, price: 200 }, { id: "BND", amount: 5 }]);
+    expect(pricesOf(U.encode(blank))).toEqual({ VTI: 200 });
+    // where p and unit sit in the query does not matter when reading
+    expect(U.decode("?unit=shares&p=VTI:200,BND:10&f=VTI:10,BND:5").funds).toStrictEqual([{ id: "VTI", amount: 10, price: 200 }, { id: "BND", amount: 5, price: 10 }]);
+    // a price belongs to its fund by id, not by position: p may list the funds in another order than f, or only some of them
+    const swapped = roundTrips("?f=VTI:10,BND:5,VNQ:1&unit=shares&p=VNQ:80,VTI:200");
+    expect(swapped.funds).toStrictEqual([{ id: "VTI", amount: 10, price: 200 }, { id: "BND", amount: 5 }, { id: "VNQ", amount: 1, price: 80 }]);
+    expect(pricesOf(U.encode(swapped))).toEqual({ VTI: 200, VNQ: 80 });
+    // a price for a fund the address does not list is ignored: no listed row picks it up
+    const unlisted = U.decode("?f=VTI:10,BND:5&unit=shares&p=VNQ:80");
+    expect(unlisted.funds).toStrictEqual([{ id: "VTI", amount: 10 }, { id: "BND", amount: 5 }]);
+    expect(keysOf(U.encode(unlisted))).not.toContain("p");
+    // a large price is kept whole
+    expect(pricesOf(U.encode(roundTrips("?f=VTI:2&p=VTI:612345.678901&unit=shares")))).toEqual({ VTI: 612345.678901 });
+    // an address without prices has no p
+    expect(keysOf(U.encode(roundTrips("?f=VTI:10,BND:100&unit=shares")))).not.toContain("p");
+    // written only in the shares unit, and never with a preset (a preset menu has no funds of its own)
+    const shares = (funds: any[]) => ({ ...U.decode(""), unit: "shares", funds });
+    const funds = [{ id: "VTI", amount: 10, price: 200 }, { id: "BND", amount: 5, price: 10 }];
+    expect(keysOf(U.encode(shares(funds)))).toContain("p");
+    expect(keysOf(U.encode({ ...shares(funds), unit: "pct" }))).not.toContain("p");
+    expect(keysOf(U.encode({ ...shares(funds), unit: "usd" }))).not.toContain("p");
+    const preset = U.decode("?u=tsp&unit=shares&p=VTI:200");
+    expect(preset.funds).toEqual([]);
+    expect(keysOf(U.encode(preset))).not.toContain("p");
+    // read only in the shares unit, wherever unit sits in the query
+    for (const unit of ["", "&unit=pct", "&unit=usd", "&unit=bogus"]) {
+      expect(U.decode(`?f=VTI:10,BND:5&p=VTI:200,BND:10${unit}`).funds, `unit "${unit}"`).toStrictEqual([{ id: "VTI", amount: 10 }, { id: "BND", amount: 5 }]);
+    }
+    expect(U.decode("?p=VTI:200&unit=shares&f=VTI:10").funds).toStrictEqual([{ id: "VTI", amount: 10, price: 200 }]);
+    // a price that is not a positive number is not a price: the row stays as it was and nothing is written back
+    for (const bad of ["VTI:0", "VTI:-3", "VTI:abc", "VTI:", "VTI"]) {
+      const read = U.decode(`?f=VTI:10&unit=shares&p=${bad}`);
+      expect(read.funds, bad).toStrictEqual([{ id: "VTI", amount: 10 }]);
+      expect(keysOf(U.encode(read)), bad).not.toContain("p");
+    }
+    expect(U.decode("?f=VTI:10,BND:5&unit=shares&p=VTI:abc,BND:10").funds).toStrictEqual([{ id: "VTI", amount: 10 }, { id: "BND", amount: 5, price: 10 }]);
   });
 
   it("a query with no d, and the old d=auto, open at position 0 and are written back as d=0", () => {
@@ -298,6 +373,7 @@ EXPECTED_TITLES = {
     "600 generated states round-trip and encode emits only the 8.1 keys",
     "the spec example decodes to the obvious state and re-encodes to itself",
     "nl: absent means the line is shown and writes nothing, nl=0 hides it and is written last, any other value reads as absent",
+    "p: file prices are written as ID:price, only for rows that have one and only in the shares unit, and are read back only as positive numbers",
     "a query with no d, and the old d=auto, open at position 0 and are written back as d=0",
     "unknown keys zz and k are ignored and never re-encoded",
     "r is clamped into the domain on load",
