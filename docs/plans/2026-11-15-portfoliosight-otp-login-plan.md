@@ -11,23 +11,27 @@
 **Architecture:** One new Worker module verifies Cloudflare Access assertions and replaces
 the preview gate only when the var `PS_LOGIN` is `"access"`. Cloudflare's One-time PIN does
 the code, the mail and the session. The page learns the login state from `/api/tier` and gets
-a sign-out link. The smoke tests authenticate with an Access service token. Four small PRs,
-then the owner's own steps in the Cloudflare dashboard, then a cleanup PR.
+a sign-out link. The smoke tests authenticate with an Access service token. A Python script
+creates and updates the Access application and its two policies from the laptop env file. Four
+small PRs and the runbook, then the owner's two dashboard steps and the script, then a cleanup
+PR.
 
 **Tech stack:** TypeScript on Cloudflare Workers (`web/worker`), React/Vite (`web/src`),
 vitest, Playwright, bash. No new dependency: the JWT check uses `crypto.subtle`, as
 SecuritySight's Pages Function does.
 
-**Spec:** sections are cited as "spec 4.5". The spec is a draft until the owner answers its
-section 11; this plan is written for the recommended answers (1a, 2y, 3a, 4y, 5a, 6a, 7a).
-Section "If the owner picks 1b" at the end says what changes.
+**Spec:** sections are cited as "spec 4.5". The owner answered section 11 on 2026-12-09: 1a,
+2y, 3a, 4y, 5a, 6b, 7 deferred to the switch. This plan follows those answers; 6b adds PR F
+(the Access app script, spec 4.12). The last section keeps the Worker-built code (1b) as the
+owner's stated future path, not as work.
 
-Written 2026-11-15. No code, run or commit was made while writing it.
+Written 2026-11-15; brought to the owner's answers 2026-12-09. No code, run or commit was made
+while writing it.
 
 ## Global constraints
 
-- Nothing in PR 1 to PR 3 changes what a visitor sees: `PS_LOGIN` stays `"off"` in
-  `web/wrangler.jsonc` until PR 4, and the unit tests of task 1.4 prove the off path is
+- Nothing in PR A, B, F or C changes what a visitor sees: `PS_LOGIN` stays `"off"` in
+  `web/wrangler.jsonc` until PR D, and the unit tests of task 1.4 prove the off path is
   byte-identical to today (spec 4.5, 7).
 - Never read `~/.secrets/*`. Secret names may be grepped; values never printed, logged,
   committed or quoted in a PR (spec 4.11, demo plan run rule 4).
@@ -40,9 +44,10 @@ Written 2026-11-15. No code, run or commit was made while writing it.
   logs, never on source text. Deterministic: tokens are signed in the test with a key pair
   made in `beforeAll`; time comes from an injected `nowMs`.
 - Checks before any PR is called ready, from `web/`: `npm run lint && npm run typecheck &&
-  npm test` (README.md:31). PR 2 also touches `tests/test_smoke_scripts.py`, so it runs
+  npm test` (README.md:31). PR B also touches `tests/test_smoke_scripts.py`, so it runs
   `ruff check . && ruff format --check . && pyright . && pytest tests/test_smoke_scripts.py -q`
-  from the root; the other PRs leave Python alone.
+  from the root; PR F is Python only and runs `ruff check . && ruff format --check . && pyright
+  . && pytest tests/deploy -q`; the other PRs leave Python alone.
 - Every task: write the listed tests, run them and see them fail, implement, run them and see
   them pass, run the checks, commit. Commit message: files with line numbers, then one or two
   bullets.
@@ -55,19 +60,23 @@ Written 2026-11-15. No code, run or commit was made while writing it.
 
 ## Open issues for the owner
 
-The spec's section 11 holds the seven decisions. This plan needs 1, 4 and 6 answered before
-PR 2 starts (the smoke tests depend on 4; the production check on 6); PR 1 can start on 1a
-alone. If 1 is b, see the last section.
+None. The spec's section 11 records the owner's answers of 2026-12-09 (1a, 2y, 3a, 4y, 6b),
+question 5 (a, 2026-11-28) and question 7 (deferred to the switch). The only item that comes
+back to the owner is the seat warning of the runbook: at 40 of 50 seats used, the Worker-built
+login of spec 5 is revisited at the owner's word, with "passcodes" to define then.
 
 ## Review focus
 
-- PR 1: the refusal set of spec 6.1 case 3 is complete; the off path is unchanged; no log
+- PR A: the refusal set of spec 6.1 case 3 is complete; the off path is unchanged; no log
   line can carry a claim; the certs cache cannot serve a rotated-out key past 5 minutes.
-- PR 2: the service-token headers are route-scoped like the gate header (never
+- PR B: the service-token headers are route-scoped like the gate header (never
   `extraHTTPHeaders`), and the reporter redacts both values.
-- PR 4: `PS_LOGIN` is the only line changed; the rollback command is in the runbook before
+- PR F: the script writes nothing without `--apply`; no domain, address or secret reaches
+  stdout, stderr or an exception message (the mocked API's error echoing an address is the
+  test); the one-hostname refusals run before any write; running it twice changes nothing.
+- PR D: `PS_LOGIN` is the only line changed; the rollback command is in the runbook before
   the deploy.
-- PR 5: removing `?k=` leaves `x-ps-gate` intact for the API origin and the WAF exemption.
+- PR E: removing `?k=` leaves `x-ps-gate` intact for the API origin and the WAF exemption.
 
 ## Files
 
@@ -79,13 +88,14 @@ alone. If 1 is b, see the last section.
 | `web/wrangler.jsonc` | 1, 4 | `PS_LOGIN: "off"` (PR 1); `"access"` (PR 4) |
 | `web/tests/worker-access.test.ts` | 1 | new |
 | `web/tests/worker-admin.test.ts` | 1 | one case for `login` |
-| `web/src/api/http.ts`, `web/src/state/store.ts` | 1 | `ChallengeError` on redirect or 401 `login_required`; `Tier.login` |
+| `web/src/api/http.ts`, `web/src/state/store.ts` | 1 | `redirect: "manual"`; `ChallengeError` on `opaqueredirect` or 401 `login_required`; `Tier.login` |
 | `web/src/sections/Settings.tsx`, `web/src/copy.ts`, `web/src/controls/ShareDialog.tsx`, `web/src/App.tsx` | 1 | "Sign out"; share hint |
 | `web/tests/http-login.test.ts`, `web/tests/copy.test.ts` | 1 | new; the copy needle |
 | `web/tests/bundle-hygiene.test.ts` | 1 | three forbidden strings |
 | `web/e2e/helpers.ts`, `web/e2e/smoke-lib.ts`, `web/e2e/preview.spec.ts` | 2 | token headers; redaction; production cases |
 | `scripts/smoke.sh`, `scripts/smoke_preview.sh` | 2 | token names required when `PS_LOGIN` is on |
 | `web/tests/smoke-lib.test.ts`, `tests/test_smoke_scripts.py` | 2 | redaction of the two new names; the scripts' token check |
+| `scripts/cloudflare_access.py`, `tests/deploy/test_cloudflare_access.py` | F | new: the Access app and policies script (spec 4.12) and its tests |
 | `docs/plans/2026-10-13-ks001-cloudflare-runbook.md` | 3, 4 | "Tester login" heading |
 | `ROADMAP.md`, `docs/specs/2026-10-13-portfoliosight-demo-design.md` | 5 | shipped item; dated notes |
 | `web/worker/preview.ts`, `web/tests/worker-preview.test.ts` | 5 | `?k=` and `ps_preview` removed |
@@ -96,15 +106,21 @@ alone. If 1 is b, see the last section.
 |---|---|---|---|---|
 | 1 | A: the Worker verifies Access, behind `PS_LOGIN=off` | 1.1 to 1.6 | 4.5, 4.6, 4.8, 4.10, 6.1, 6.2, 6.4, 8 | opus, high |
 | 2 | B: smoke tests with the service token | 2.1 to 2.3 | 4.7, 6.3 | sonnet, xhigh |
-| 3 | C: the runbook's "Tester login" steps (docs only, straight to `main`) | 3.1 | 7, 4.11 | fable, high |
-| 4 | D: the switch | 4.1 | 7 step 6 | this session, at the owner's word |
-| 5 | E: cleanup after the owner declares the rollout done | 5.1, 5.2 | 7 step 9, 11 q7 | sonnet, xhigh |
+| 3 | F: the Access app and policies script (Python, test-first) | 6.1, 6.2 | 4.12, 4.1, 4.10, 11 q6 | sonnet, xhigh |
+| 4 | C: the runbook's "Tester login" steps (docs only; delivered as draft PR #217) | 3.1 | 7, 4.11 | fable, high |
+| 5 | D: the switch | 4.1 | 7 step 6 | this session, at the owner's word |
+| 6 | E: cleanup after the owner declares the rollout done | 5.1, 5.2 | 7 step 9, 11 q7 | sonnet, xhigh |
 
-Branches: `login/worker-access`, `login/smoke-token`, `login/switch`, `login/cleanup`. PR C is
-documentation only and goes straight to `main` (owner's git rule).
+Branches: `login/worker-access`, `login/smoke-token`, `login/access-script`, `docs/access-runbook`
+(PR #217), `login/switch`, `login/cleanup`. PR C is documentation only; it went through a draft
+PR because it changes the spec and the plan as well as the runbook (more than the one-file docs
+commit the plan first foresaw). PR F must be merged before the runbook's step 4 can be run; it
+does not depend on PR A or PR B and may be built in parallel with them.
 
 Care needed: PR A is auth code (fail closed, constant-time where a secret is compared, nothing
-logged); PR D touches the live gate. Those are the opus and owner-attended steps.
+logged); PR D touches the live gate. Those are the opus and owner-attended steps. PR F writes
+the account's Access configuration with a write-capable token: its tests prove it writes only the
+three named resources and nothing without `--apply`.
 
 ---
 
@@ -245,12 +261,14 @@ subject: "email" | "common_name" } | { ok: false; reason: "missing" | "invalid" 
   - `web/tests/worker-admin.test.ts`: `GET /api/tier` body is `{ tier, menu_max, login:
     "off" }` with `PS_LOGIN` unset and `login: "access"` with it on (and a valid token); no
     other field.
-  - `web/tests/http-login.test.ts` (jsdom not needed; stub `fetch`): `fetchPresets` throws
-    `ChallengeError` when the response has `redirected: true`; when `response.url` is
-    `https://unit.cloudflareaccess.com/...`; when the status is 401 with body
-    `{"error":{"code":"login_required"}}`; and does not throw `ChallengeError` for 401 with
-    another code or for 503 (today's errors). `fetchTier` parses `login` and defaults to
-    `"off"` when absent (so an older Worker answer still works).
+  - `web/tests/http-login.test.ts` (jsdom not needed; stub `fetch`): every request the module
+    sends carries `redirect: "manual"` (assert on the stub's `init`); `fetchPresets` throws
+    `ChallengeError` when the response has `type: "opaqueredirect"` (status 0, as the stub
+    builds it); when the status is 401 with body `{"error":{"code":"login_required"}}`; and
+    does not throw `ChallengeError` for 401 with another code, for 503 (today's errors), or
+    when the stub rejects with a `TypeError` (a network failure stays a network failure: no
+    reload). `fetchTier` parses `login` and defaults to `"off"` when absent (so an older
+    Worker answer still works).
   - `web/tests/settings-signout.test.tsx` (`@vitest-environment jsdom`, after
     `web/tests/settings-exclusions.test.tsx`): `Settings` with `login: "access"` renders a link
     with text "Sign out" and `href="/cdn-cgi/access/logout"`; with `login: "off"` it renders
@@ -258,8 +276,9 @@ subject: "email" | "common_name" } | { ok: false; reason: "missing" | "invalid" 
   - `web/tests/copy.test.ts`: the needle set gains `signOut` and the new `sharePreview` text
     of spec 8.
 - [ ] Implement: `web/worker/admin.ts:224-231` (`serveTier` takes `env.PS_LOGIN`); `web/src/api/http.ts`
-  (`tierSchema` adds `login: z.enum(["off", "access"]).default("off")`; the three
-  `ChallengeError` conditions in the shared response check next to `:69`);
+  (`tierSchema` adds `login: z.enum(["off", "access"]).default("off")`; `redirect: "manual"` on
+  the shared request builder; the two `ChallengeError` conditions in the shared response check
+  next to `:69`);
   `web/src/state/store.ts` keeps `login` in the tier state; `web/src/sections/Settings.tsx`
   gets a `login` prop and the link; `web/src/App.tsx` passes it; `web/src/copy.ts` adds
   `signOut` and changes `sharePreview`.
@@ -286,8 +305,7 @@ subject: "email" | "common_name" } | { ok: false; reason: "missing" | "invalid" 
 
 ## PR B: smoke tests with the service token
 
-Starts after PR A merges and the owner has answered questions 4 and 6 (both recommended y/a
-here).
+Starts after PR A merges. Questions 4 (y) and 6 (b) were answered on 2026-12-09.
 
 ### Task 2.1: the headers, route-scoped, and redaction
 
@@ -325,13 +343,24 @@ here).
     `preview.spec.ts:44-68` generalised to a `deployedVar(name)` helper and applied to both
     `PS_PRIVATE_PREVIEW` and `PS_LOGIN`.
   - `the Access app is on the apex only, with the two policies and a month's session`:
-    `GET /accounts/<id>/access/apps?per_page=1000` with `CLOUDFLARE_API_TOKEN` (read scope,
-    question 6a) through a small `run` of `curl` as `helpers.run` does for other commands, or
-    Playwright's `request`; exactly one app whose `domain` is `portfoliosight.ai`; none whose
-    domain starts with `www.` or ends with `workers.dev` or `portfoliosight.ai/`;
-    `session_duration` `720h`; its policies' names are exactly `Smoke tests` (decision
-    `service_auth`) and `Testers` (decision `allow`); no policy `include` has a key other than
-    `email_domain`, `email`, `service_token`. Addresses in the response are never printed
+    `GET /accounts/<id>/access/apps?per_page=1000` with `CLOUDFLARE_API_TOKEN` (its
+    `Access: Apps and Policies Write` covers the read, question 6b; the test only reads)
+    through a small `run` of `curl` as `helpers.run` does for other commands, or
+    Playwright's `request`; the result must be one page (`result_info.total_pages` 1, else
+    fail). Each app's hostnames are read as the runbook's readback check 1 reads them (the
+    `uri` of every `destinations` entry of type `public`, then `self_hosted_domains`, then
+    `domain`). Exactly one app has `portfoliosight.ai` among them, and its hostnames are
+    exactly `["portfoliosight.ai"]`; no app of the account has a hostname that is `*`, a
+    wildcard whose suffix `portfoliosight.ai` ends with, `www.portfoliosight.ai`,
+    `api.portfoliosight.ai`, or `portfoliosight.ai/` plus a path; the app's `type` is
+    `self_hosted` and `session_duration` `720h`. Its policies, in order: `Smoke tests`
+    (decision `non_identity`, the API's name for Service Auth) whose `include` keys are all
+    `service_token` and whose count is 1 plus 1 if `PS_ACCESS_CLIENT_ID_NEXT` is set; then
+    `Testers` (decision `allow`) whose `include` keys are all `email_domain` or `email`, with
+    as many `email_domain` rules as entries in `PS_ACCESS_DOMAINS` and as many `email` rules as
+    in `PS_ACCESS_EMAILS`; `require` and `exclude` empty on both; no third policy. This is the
+    desired state of spec 4.12, so a loosened policy (one rule more, a foreign key, a third
+    policy) or a second hostname fails the test. Addresses in the response are never printed
     (the assertion messages name counts only, and go through `redact`).
 - [ ] `Site.get/post` gain `{ token?: boolean }` beside `{ gate?: boolean }`.
 - [ ] Commit.
@@ -354,24 +383,132 @@ here).
 
 ---
 
-## PR C: the runbook (documentation only, straight to `main`)
+## PR F: the Access app and policies script (question 6b)
+
+Branch `login/access-script`. Python only, after `scripts/cloudflare_rules.py` and its tests in
+`tests/deploy/test_cloudflare_rules.py` (the `env`, `mock` and `capsys` fixtures, the plan
+dataclass, the `_matches` comparison, the redaction and exit-code conventions of
+`scripts/cloudflare_api.py`). Independent of PR A and PR B.
+
+### Task 6.1: builders and the plan
+
+**Spec:** 4.12 ("Settings", "Desired state", "Refusals before any write"), 4.1, 4.10.
+
+- [ ] Tests, failing first, in `tests/deploy/test_cloudflare_access.py`, pure functions, no
+  mock API:
+  - `test_tester_policy_is_exactly_the_spec_rules`: two domains and one address →
+    `Testers`, decision `allow`, include `[{"email_domain": {"domain": d1}}, {"email_domain":
+    {"domain": d2}}, {"email": {"email": a1}}]`, `require` and `exclude` empty, no
+    `session_duration`.
+  - `test_smoke_policy_admits_exactly_the_given_client_ids`: a token list with one token whose
+    `client_id` is `PS_ACCESS_CLIENT_ID`, one named `portfoliosight-smoke-2027` with another
+    `client_id`, and `other` → `Smoke tests`, decision `non_identity`, one `service_token` rule
+    with the first token's `id` (the same-named token is not admitted); with
+    `PS_ACCESS_CLIENT_ID_NEXT` set to the second token's `client_id` → two rules. `parametrize`
+    the refusals: no token with the Client ID, the matching token disabled, two tokens with one
+    Client ID → `ValueError` that does not contain the Client ID.
+  - `test_app_body_is_exactly_the_spec_app`: name `PortfolioSight`, `type` `self_hosted`,
+    `domain` `portfoliosight.ai`, one public destination, `session_duration` `720h`,
+    `allowed_idps` `[otp_id]`, `auto_redirect_to_identity` true, `app_launcher_visible` false,
+    `policies` `[{smoke, 1}, {testers, 2}]`, and no other key.
+  - `test_bad_list_values_are_refused` (`parametrize`): a domain with `@`, a domain with a
+    space, an address without `@`, an address with two, both lists empty → `ValueError` whose
+    message carries no list value (assert the value is absent from `str(error)`).
+  - `test_otp_provider_must_be_exactly_one`: zero or two `onetimepin` providers → `ValueError`.
+  - `test_plan_creates_updates_and_leaves_alone`: for policies and for the app, by recorded
+    id: no id recorded and nothing of the name present → `create`; id recorded, resource equal
+    under `_matches` → `unchanged`; id recorded, different → `update` to that id; other
+    resources never appear in the steps.
+  - `test_nothing_is_adopted_by_name` (`parametrize`, spec 4.12 "Ownership"): no id recorded
+    and an existing `Testers` that is byte-for-byte what the script would build; an existing
+    `Testers` with decision `deny`; an existing `Smoke tests`; an existing app `PortfolioSight`
+    on the apex with exactly our settings → `ValueError` naming the resource and "no recorded
+    id", before any plan step and with no write.
+  - `test_a_recorded_id_must_still_be_ours` (`parametrize`): `PS_ACCESS_TESTERS_POLICY_ID`
+    points at a policy named `Facility staff`; `PS_ACCESS_APP_ID` points at an app named
+    `PortfolioSight` on `staging.portfoliosight.ai`, or with two destinations, or of type
+    `saas` → `ValueError` naming the id and the mismatch.
+  - `test_a_recorded_id_that_is_gone_means_create`: `GET` on the recorded app id answers 404 and
+    no app of the name exists → `create`, and the output line carries the new id.
+  - `test_one_hostname_refusals` (`parametrize`): an existing app with destination
+    `*.portfoliosight.ai`, `portfoliosight.ai/app`, `www.portfoliosight.ai`,
+    `api.portfoliosight.ai`, or `*`; one existing app named anything but `PortfolioSight` on
+    `portfoliosight.ai`; two existing apps on `portfoliosight.ai` → `ValueError` naming the
+    count and the offending app's name, before any plan step.
+- [ ] Implement `scripts/cloudflare_access.py`: `parse_lists(domains, emails)`,
+  `build_testers_policy`, `build_smoke_policy(tokens)`, `build_app(otp_id, smoke_id,
+  testers_id)`, `plan(existing, desired, recorded_ids)`, `refuse_covering_apps(apps)`,
+  `refuse_unrecorded_names(policies, apps, recorded_ids)`, `smoke_token_ids(tokens,
+  client_ids)`; `SESSION = "720h"`, `HOSTNAME = "portfoliosight.ai"`, `ID_SETTINGS =
+  {"PortfolioSight": "PS_ACCESS_APP_ID", "Smoke tests": "PS_ACCESS_SMOKE_POLICY_ID", "Testers":
+  "PS_ACCESS_TESTERS_POLICY_ID"}`.
+- [ ] Tests pass; `ruff check . && ruff format --check . && pyright .`; commit.
+
+### Task 6.2: `main`, dry run, apply, redaction
+
+**Spec:** 4.12 ("Reads first", "Output and errors", "Rollback", "Tests"), 4.10.
+
+- [ ] Tests, failing first, with the mocked API of `test_cloudflare_rules.py:226-360` as the
+  pattern (the mock records every call as `(method, path, body)`):
+  - `test_dry_run_reads_only_and_prints_counts`: `GET` identity providers, service tokens,
+    policies (`per_page=1000`), apps (`per_page=1000`); no other method; stdout has one JSON
+    line per resource with `op`, `applied: false`, the name, rule counts per kind, the app's
+    `session_duration`, OTP id and the first four characters of `aud`; no domain, no address,
+    no token id's secret, not the full `aud`.
+  - `test_no_flag_means_dry_run`.
+  - `test_a_truncated_list_stops_everything`: `result_info.total_pages` 2 on apps or policies
+    → exit `EXIT_API`, nothing written.
+  - `test_apply_writes_policies_then_the_app_in_order`: with no ids recorded, creates both
+    policies (`POST /access/policies`), then the app (`POST /access/apps`) with the new policy
+    ids; stdout carries the three new ids; a second run with those ids in the environment makes
+    no write (`unchanged` three times); a second run without them is refused (nothing adopted).
+  - `test_apply_updates_in_place_by_id`: ids recorded, the `Testers` policy at its id has one
+    rule fewer → one update to that id; the app untouched.
+  - `test_a_missing_setting_is_named_and_nothing_is_called` treats the three id settings and
+    `PS_ACCESS_CLIENT_ID_NEXT` as optional (empty allowed) and the six others
+    (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_BASE`,
+    `PS_ACCESS_DOMAINS`, `PS_ACCESS_EMAILS`, `PS_ACCESS_CLIENT_ID`) as required; stdout and
+    stderr never carry a Client ID (it is in the redaction set, like the API token).
+  - `test_an_api_error_echoing_an_address_is_redacted`: the mock answers 400 with a message
+    containing an address and a domain from the lists → stderr shows `[redacted]` for both and
+    the exit is `EXIT_API`.
+  - `test_a_403_on_a_read_names_the_permission`: a 403 on identity providers or service tokens
+    → stderr names the Cloudflare permission the docs list for that read (`Access:
+    Organizations, Identity Providers, and Groups Read`; `Access: Service Tokens Read`),
+    nothing written.
+  - `test_a_missing_setting_is_named_and_nothing_is_called` (`parametrize` over the five
+    settings).
+  - `test_the_scripts_spell_no_url` extended to the new file.
+- [ ] Implement `main(argv)` after `cloudflare_rules.main`: settings via `api.setting`,
+  `client_from_settings(args.api_base, secrets=(*domains, *addresses))`, the reads, the
+  refusals, the plan, the writes under `--apply`, the output lines through `client.redact`.
+- [ ] `ruff check . && ruff format --check . && pyright . && pytest tests/deploy -q`. PR body:
+  spec 4.12, 4.1, 4.10, this plan "PR F"; the statement that the dry run is the default and
+  what the first real dry run must show (the four reads answering 200 or a named 403). Review
+  loop, bot threads, then ready. Nothing is run against Cloudflare by this PR; the owner runs
+  the script at runbook step 4.
+
+---
+
+## PR C: the runbook (documentation only; draft PR #217)
 
 ### Task 3.1: "Tester login" in the runbook
 
-**Spec:** 7, 4.11, 4.9.
+**Spec:** 7, 4.11, 4.12, 4.9.
 
-- [ ] Append to `docs/plans/2026-10-13-ks001-cloudflare-runbook.md` a heading `## Tester login
+- [x] Append to `docs/plans/2026-10-13-ks001-cloudflare-runbook.md` a heading `## Tester login
   (spec 2026-11-15)` with the nine steps of spec 7 as the owner's checklist, each with the
   exact dashboard path or command, the rollback for that step, and a line to record the date
-  and the result. Include: the dashboard path for the One-time PIN provider check; the app
-  creation form fields (hostname `portfoliosight.ai`, no path, session `720h`, name
-  "PortfolioSight", policies `Smoke tests` then `Testers`); the service-token creation and
-  its expiry date line; the two `wrangler secret put` commands in the `runbook:297-299` form;
-  the switch commit; the verification list of spec 7 step 7 including the global-session
-  check of spec 4.3; the invite-email line naming `noreply@notify.cloudflare.com`; what a
-  tester sees in each row of spec 4.9. Addresses and the team name are written as
-  `<placeholders>`.
-- [ ] Commit to `main` (docs only, one file) and push.
+  and the result. Include: the dashboard path for the One-time PIN provider check; the
+  service-token creation and its expiry date line; the script run of spec 4.12 with the env
+  lines it reads (hostname `portfoliosight.ai`, no path, session `720h`, name "PortfolioSight",
+  policies `Smoke tests` then `Testers`) and the dashboard path to the audience tag; the two
+  `wrangler secret put` commands in the `runbook:297-299` form; the switch commit; the
+  verification list of spec 7 step 7 including the global-session check of spec 4.3; the
+  seat check with its warning threshold; the invite-email line naming
+  `noreply@notify.cloudflare.com`; what a tester sees in each row of spec 4.9. Addresses and
+  the team name are written as `<placeholders>`.
+- [ ] Review loop on PR #217, then the owner merges.
 
 ---
 
@@ -425,10 +562,16 @@ here).
 
 ---
 
-## If the owner picks 1b (the Worker-native code)
+## The future path: the Worker-native code (1b), not chosen
+
+The owner chose 1a on 2026-12-09 and named this as the path for when the Zero Trust seats near
+the cap: "until we get close to the cap and then we must write our own, and probably include
+passcodes." Kept as written so that revisit has a starting point; it adds "passcodes", which the
+owner defines then. None of it is work until the owner says so (the runbook's seat check is the
+trigger). As written on 2026-11-15:
 
 PR A is replaced by two PRs and PR B shrinks; PRs C, D, E keep their shape with
-`PS_LOGIN="worker"` (and the transition value `"both"`, spec 5 "Gate").
+`PS_LOGIN="worker"` (and the transition value `"both"`, spec 5 "Gate"); PR F is not needed.
 
 - **PR A1, `login/worker-codes` (opus, high):** `web/worker/login.ts` and the `LoginCodes`
   Durable Object (spec 5 "Endpoints", "Code", "Rate limits", "Storage"), tests in

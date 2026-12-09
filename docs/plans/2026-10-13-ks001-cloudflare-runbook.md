@@ -749,3 +749,676 @@ with the default-menu change that is still on its own branch. From `web/`:
 - Then, with no nightly running, the names pass for tiers 2 and 3 (step 4).
 - A-PS-57 turns green on a day when the generation is the day's, the run has ended without an
   error and `/api/health` answers: on Starter, from about noon Pacific.
+
+## Tester login (spec 2026-11-15)
+
+**Written 2026-11-28, brought to the owner's answers 2026-12-09. Nothing below has been done
+yet.** Spec: `docs/specs/2026-11-15-portfoliosight-otp-login-design.md` (sections 4, 7, 11);
+plan: `docs/plans/2026-11-15-portfoliosight-otp-login-plan.md` (PR C, task 3.1; PR F, the
+script). The owner's answers of 2026-12-09 (spec section 11): Cloudflare Access with One-time
+PIN (1a), domains and individual addresses (2y), a one-month session (3a), a service token for
+the smoke tests (4y), the secret `?admin=` link kept (5a), and a script that creates and updates
+the Access app and its policies (6b, `scripts/cloudflare_access.py`, spec 4.12). Two steps stay
+in the dashboard and say why: the One-time PIN check (step 1) and the service token (step 3).
+
+The owner's trigger for the other design: "until we get close to the cap and then we must write
+our own, and probably include passcodes." The cap is the Zero Trust Free plan's 50 users, shared
+with SecuritySight. "Seat count check" below is how it is watched.
+
+The dashboard paths and labels below were read from Cloudflare's docs on 2026-11-28:
+`developers.cloudflare.com/cloudflare-one/identity/one-time-pin/`,
+`.../applications/configure-apps/self-hosted-public-app/`, `.../policies/access/`,
+`.../policies/access/policy-management/`, `.../identity/users/session-management/`,
+`.../identity/service-tokens/`, `.../identity/authorization-cookie/validating-json/`,
+`.../identity/authorization-cookie/application-token/`, `.../applications/app-launcher/`,
+`.../team-and-resources/users/seat-management/`, `.../insights/logs/audit-logs/`, and
+`developers.cloudflare.com/fundamentals/api/reference/permissions/`. Cloudflare renames menus;
+if a label is not where this says, search the Zero Trust sidebar for the word, and correct this
+file. "Not confirmed from the docs" at the end lists what could not be checked.
+
+Conventions, as in the rest of this file: `<team>` is the Zero Trust team name, `<domain>` an
+allowed email domain, `<address>` an invited address, `<aud>` the app's audience tag. None of
+the real values is written here, in a commit, in a PR or in the e2e output (spec 4.10, demo plan
+run rule 4). Settings and secrets come from `set -a; . ~/.secrets/portfoliosight.env; set +a`.
+
+### The one-hostname rule (the 2026-08-05 lockout)
+
+Recorded at `~/programming/securitysight/deploy/onboard.sh:370-376` and `:104-118`. An Access
+application created on `barkerstorage.pages.dev` became the governing app for
+`barkerstorage.securitysight.ai`, because both were hostnames of the same Pages project. The
+enforced policy was the wrong app's internal-only rule. Every user was locked out of a live
+security system for 33 hours. The failure was silent: Access sends no one-time PIN to an address
+the governing policy does not permit, the login page still says "A code has been emailed to
+you", and nothing is written to the Access log because the attempt never becomes a decision.
+Deleting the extra app restored the right one at once. Four wrong hypotheses were tried before
+the `kid` query parameter of the login redirect (readback check 5 below) named the app that was
+actually enforcing.
+
+For PortfolioSight that means:
+
+- Exactly one Access application, on the hostname `portfoliosight.ai`, no path, no wildcard.
+- Never one on `www.portfoliosight.ai` (a Worker 301 to the apex, no content), never on
+  `api.portfoliosight.ai` (the tunnel hostname the Worker fetches with `x-ps-gate`; an app there
+  would answer the Worker's own upstream requests with a login redirect and the page would get
+  no data), never on a `workers.dev` host (`workers_dev: false` anyway), never a second
+  hostname added to the same app.
+- Do not turn on "Protect with Access" on the `api.portfoliosight.ai` public hostname of the
+  `contabo-backend` tunnel (step 5 above) for the same reason.
+- When an address that is on the list gets no code, the first check is readback 5, not the
+  policy: which app is enforcing.
+
+### Step 1. Readiness (owner, dashboard, no change to the site)
+
+Spec 7 step 1. Nothing on the site changes.
+
+1. Seats. Zero Trust home ("Cloudflare One overview") shows the seats consumed and the seats
+   remaining. One seat per person who has ever authenticated, across SecuritySight's facility
+   apps and this one; a service token takes no seat. The Free plan allows 50 and blocks the 51st
+   at login (`docs/reviews/2026-12-05-portfoliosight-tester-login-decisions.md`, gap 1). Confirm
+   the remaining seats cover the testers you mean to invite (spec 4.1: a few dozen), and apply
+   the "Seat count check" below. Removing a user who has stopped testing frees the seat: Zero
+   Trust > Team & Resources > Users, tick the user, Action > Remove users.
+2. One-time PIN. Zero Trust > Integrations > Identity providers. Under "Your identity
+   providers", One-time PIN must be listed (it is, for SecuritySight). If not: Add new identity
+   provider > One-time PIN; its only setting is an optional redirect URL, left empty. This stays
+   a dashboard step, not the script's: it is done once per team and is already done; the API
+   path (`POST .../access/identity_providers`, type `onetimepin`) needs an identity-provider
+   write permission (`Access: Identity Providers Write`, `Zero Trust Write` or `Access:
+   Organizations, Identity Providers, and Groups Write`, Cloudflare's One-time PIN page read
+   2026-12-09) that nothing else needs.
+3. Team name. Zero Trust > Settings shows the team name. The team domain, which step 5 needs,
+   is `https://<team>.cloudflareaccess.com` (no trailing slash; the Worker compares `iss`
+   exactly, spec 4.5). Write it into the laptop env file now as
+   `PS_ACCESS_TEAM_DOMAIN=https://<team>.cloudflareaccess.com`; it is not a secret in the strong
+   sense, but it stays out of the repo (spec 4.11).
+4. API token (question 6b). No change: the project's token (`CLOUDFLARE_API_TOKEN`) already
+   has `Access: Apps and Policies Write` and `Zero Trust Write` (checked 2026-12-09). Cloudflare's
+   API reference lists either as sufficient for creating and updating reusable Access policies,
+   and the permissions reference says the group covers applications and policies; the production
+   test of spec 6.3 and readback checks 1 to 3 below read with the same token. Not confirmed:
+   whether those two also cover the script's two reads, the identity-provider list (the docs list
+   `Access: Organizations, Identity Providers, and Groups Read`) and the service-token list
+   (`Access: Service Tokens Read`). The script's dry run at step 4 tells: a 403 on either read
+   names the permission; add it at Cloudflare dashboard > My Profile > API Tokens > the token >
+   Edit, and record the date here. (Reading the team domain through the API,
+   `GET /accounts/<id>/access/organizations` as `onboard.sh:96-104` does, is not attempted; the
+   dashboard path in 3 is used.)
+
+Record: date, seats used and remaining (numbers), OTP present (yes), token permission check (date,
+and any permission added).
+
+### Step 2. Code (PR A merged and deployed with `PS_LOGIN=off`)
+
+Spec 7 step 2, plan PR A. `make deploy-frontend` from the main checkout at the merged SHA;
+`web/wrangler.jsonc` has `"PS_LOGIN": "off"`. Visitors see no change (plan task 1.4 proves the
+off path). `scripts/smoke.sh` and `scripts/smoke_preview.sh` pass exactly as today. PR B (the
+service-token headers) must also be merged before step 3 is of any use, and PR F (the script,
+plan tasks 6.1 and 6.2) before step 4 can be run.
+
+Record: PR numbers, deployed SHA, Worker version id (`npx wrangler deployments list` from
+`web/`), both smoke results.
+
+### Step 3. Service token (owner, dashboard)
+
+Spec 7 step 3, 4.7, question 4 y. Nothing on the site changes: a token that no policy admits
+opens nothing. This stays a dashboard step, not the script's: the Client Secret is shown once
+and goes straight from the dashboard into the env file by hand, so no code ever holds it; and
+creating a token through the API needs `Access: Service Tokens Write`, which the project's token
+is not confirmed to have (step 1, item 4). The script only reads the token list to learn the
+token's id for the `Smoke tests` policy.
+
+1. Zero Trust > Access controls > Service credentials > Service Tokens > Create Service Token.
+2. Service token name: `portfoliosight-smoke`.
+3. Service Token Duration: one year (`8760h`). The dropdown's labels were not confirmed from the
+   docs; pick the one-year entry. A non-expiring token is not wanted (spec 4.7: yearly
+   rotation).
+4. Tags: none.
+5. Generate token. The page shows the Client ID and the Client Secret once, each beside its
+   header name (`CF-Access-Client-Id`, `CF-Access-Client-Secret`). **The Client Secret is shown
+   only now.** Append both to the laptop env file, in the dashboard tab, without echoing them in
+   a terminal:
+
+   ```
+   PS_ACCESS_CLIENT_ID=<client id>
+   PS_ACCESS_CLIENT_SECRET=<client secret>
+   ```
+
+   The smoke helpers send them as those two headers, route-scoped to the site's hosts like the
+   gate header (plan task 2.1); the reporter redacts both values.
+6. Note the expiry date the token list shows. Put it in the record line below and in the owner's
+   calendar: when it expires the smoke tests fail with a 302 to the login page (spec 4.9).
+
+Yearly rotation, before the expiry date, as spec 4.7 says (a new token, both values replaced,
+the old token revoked), in this order so the smoke tests never lose their way in:
+
+1. Create a second token as in 1 to 5 above, named `portfoliosight-smoke-<year>`. Put its
+   Client ID in the env file as `PS_ACCESS_CLIENT_ID_NEXT` (keep the current two lines as they
+   are for now; the new Client Secret goes nowhere yet, or into a line of its own that nothing
+   reads).
+2. `python scripts/cloudflare_access.py --dry-run`, then `--apply`: the `Smoke tests` policy
+   admits exactly the tokens whose Client IDs are in `PS_ACCESS_CLIENT_ID` and
+   `PS_ACCESS_CLIENT_ID_NEXT` (spec 4.12; the names play no part), so the plan shows `update`
+   with two `service_token` rules.
+3. Replace `PS_ACCESS_CLIENT_ID` and `PS_ACCESS_CLIENT_SECRET` with the new values and remove
+   the `_NEXT` line; run `scripts/smoke_preview.sh`.
+4. Service Tokens > the old token > Delete; run the script again (`update`, one rule).
+5. Record the new expiry date (and the calendar entry).
+
+The dashboard also offers, in the token's row, **Refresh** (moves the expiry to now plus the
+duration; both values stay the same) and **Rotate** (a new Client Secret for the same Client ID,
+with a grace period of one hour to 30 days for the old one, or Revoke immediately). Neither is
+the rotation the spec asks for: Refresh keeps the same secret in use, Rotate keeps the Client ID.
+Rotate is the right tool when only the secret may have leaked and there is no time for the five
+steps above; replace the `PS_ACCESS_CLIENT_SECRET` line, run the smoke test, then let the grace
+period end.
+
+Delete revokes a token for good; with no token admitted the `Smoke tests` policy opens nothing
+and only browsers get in. Disable does the same until it is enabled again (the script refuses to
+run while the token behind `PS_ACCESS_CLIENT_ID` is disabled or gone: fix the token or the env
+line first).
+
+Rollback: delete the token. Nothing else depends on it.
+
+Record: date created, expiry date, the two names added to the env file (names only).
+
+### Step 4. The Access application and its policies (laptop, the script; question 6b)
+
+Spec 7 step 4, 4.1, 4.3, 4.12; plan PR F. **From 4c on, Cloudflare's login page is in front of
+the site.** Until step 6 is deployed the Worker still asks for the preview key behind that login,
+so between 4c and 6 only a browser that already holds the `ps_preview` cookie (the owner's) sees
+the site; a tester who logs in sees the private-preview page. Do 4c, 5 and 6 in one sitting, and
+do 4c only when the first tester is ready (spec 7 step 4).
+
+#### 4a. The tester list (env file, no change to the site)
+
+Five lines in the laptop env file, read by the script and by nothing else (spec 4.11, 4.12):
+
+```
+PS_ACCESS_DOMAINS=<domain>,<domain>        # allowed email domains, without "@"
+PS_ACCESS_EMAILS=<address>,<address>       # individually invited addresses; may be empty
+PS_ACCESS_APP_ID=                          # empty until 4c; then the ids the script printed
+PS_ACCESS_SMOKE_POLICY_ID=
+PS_ACCESS_TESTERS_POLICY_ID=
+```
+
+The three id lines are the script's only notion of ownership: it updates exactly the resources
+whose ids are recorded, and never adopts anything by name, however it is named or shaped (spec
+4.12 "Ownership"). With the lines empty it creates, and only if nothing in the account already
+carries one of its names.
+
+Include rules are OR: a person passes `Testers` by matching any one domain or address. Nothing
+else is allowed; Access denies by default. The list lives here, in the Access policy the script
+writes, and in the owner's private notes; never in the repo, a commit, a PR or a chat.
+
+#### 4b. The dry run (reads only, no change to the site)
+
+```
+set -a; . ~/.secrets/portfoliosight.env; set +a
+python scripts/cloudflare_access.py --dry-run
+```
+
+The script reads the team's identity providers, service tokens, reusable policies and
+applications, and prints one JSON line per resource it would write: `Smoke tests` (decision
+`non_identity`, one `service_token` rule for the token whose Client ID is `PS_ACCESS_CLIENT_ID`,
+a second during a rotation; a token is never picked by its name),
+`Testers` (decision `allow`, the counts of `email_domain` and `email` rules) and the application
+`PortfolioSight` (type `self_hosted`, destination `portfoliosight.ai` only, session `720h`, the
+One-time PIN provider's id as the only provider, instant authentication on, App Launcher tile
+off, the two policies in that order). It prints counts and ids, never a domain or an address.
+On the first run every `op` is `create`.
+
+What the script does not do: it never touches a resource with another name, and it stops before
+any write when it finds any application other than `PortfolioSight` on `portfoliosight.ai`, an
+application whose destination is a wildcard, a parent, `www.`, `api.` or a path form of the
+hostname (the one-hostname rule), any policy or application carrying one of its names whose id
+is not the recorded one (so a `Testers` of SecuritySight's is never adopted, whatever its rules
+look like), or a recorded id whose resource no longer carries its name or hostname. The refusal
+names the resource and the reason; look at it in the dashboard, delete or rename it there, and
+run the dry run again. A 403 on one of its reads names the Cloudflare permission to add (step 1,
+item 4); nothing is written.
+
+What the script sets, for the record (the dashboard shows the same under Applications >
+PortfolioSight > Edit):
+
+| Setting | Value |
+|---|---|
+| Application name | `PortfolioSight` (spec 4.8; the name on Cloudflare's login page) |
+| Public hostname | `portfoliosight.ai`, no path. **One hostname, no `www`, no wildcard, no second hostname** (the one-hostname rule above) |
+| Access policies | `Smoke tests` (precedence 1), then `Testers` (precedence 2). No other policy, in particular none of SecuritySight's |
+| Identity providers | One-time PIN only (`allowed_idps` = its id) |
+| Instant authentication | on (one provider: the login page goes straight to the email field) |
+| Session Duration | `720h`, the maximum Cloudflare offers (question 3 a) |
+| Show application in App Launcher | off (builder's call: testers open the site by its URL; a tile on `<team>.cloudflareaccess.com` would also show them SecuritySight's app names) |
+| Custom logo | none (spec 4.12: a field is added to the script if the owner provides an image URL) |
+| Policy session durations | unset, so the application's |
+| Everything else | Cloudflare's defaults |
+
+Cloudflare evaluates Service Auth policies before Allow policies whatever their order, so a
+token never reaches the email rules and a browser never matches the token rule. A value changed
+by hand in the dashboard is put back by the next `--apply`; change the script (and its tests),
+not the dashboard.
+
+Record: date, the `op` of each of the three lines, the rule counts (counts, not values).
+
+#### 4c. Apply
+
+```
+python scripts/cloudflare_access.py --apply        # three "create" lines, each with its id
+```
+
+Put the three ids the output shows into the env file's `PS_ACCESS_APP_ID`,
+`PS_ACCESS_SMOKE_POLICY_ID` and `PS_ACCESS_TESTERS_POLICY_ID` lines (they are UUIDs, not
+secrets, but they stay in the env file like the rest). Then:
+
+```
+set -a; . ~/.secrets/portfoliosight.env; set +a
+python scripts/cloudflare_access.py --dry-run      # three times "unchanged"
+```
+
+Without the ids recorded, the next run refuses ("no recorded id" for each of the three names):
+that is the ownership rule working, not a fault; record the ids.
+
+If `--apply` stops part way (a write refused, the connection lost, the terminal closed): each
+line is printed as soon as its write has answered, so the resources already created have shown
+their ids. Put those in the env file and run `--dry-run`: the recorded ones show `unchanged` and
+the missing one `create`; `--apply` finishes the set. If the output was lost as well, `--dry-run`
+refuses each unrecorded resource by name and prints its id and creation time; confirm in the
+dashboard (Policies, Applications: the entry created at that time, nothing else of that name)
+and record the id. Never record an id you have not matched that way.
+
+Then, in the dashboard: Applications > PortfolioSight > Edit > Additional settings > copy the
+**Application Audience (AUD) Tag** (64 hex characters). Append it to the laptop env file as
+`PS_ACCESS_AUD=<aud>`. Do not paste it into a terminal, a commit or a chat. The script prints
+only its first four characters (spec 4.12), which the readback compares against.
+
+What has changed on the site: a browser without a `CF_Authorization` cookie for
+`portfoliosight.ai` is sent to `https://<team>.cloudflareaccess.com/cdn-cgi/access/login/...`
+before the Worker runs. The `?k=` link no longer reaches the Worker without a login (spec 4.6).
+`scripts/smoke_preview.sh` now needs the token of step 3 (it sends it when the two names are in
+the env file).
+
+To add a tester later: the address or domain into 4a's lines, `--dry-run` (the `Testers` line
+shows `update` and one rule more), `--apply`; the change applies to the app at once. To remove
+one: take it out of the line and run the script the same way; if they should be out now as well,
+Applications > PortfolioSight > Edit > Revoke existing tokens (that signs every tester out, once)
+or Team & Resources > Users > the user > Action > Revoke (that user only; up to a minute to take
+effect). Removing the user under Team & Resources > Users also frees the seat.
+
+Rollback: Applications > PortfolioSight > the row's menu > Delete (the script has no delete
+mode; one click is enough). The site is back on the preview key within a minute (readback check 4
+confirms it). The policies and the token may stay; they do nothing without the app. To come back:
+`--dry-run` (the recorded app id answers 404, so the application line shows `create`; the
+policies `unchanged`), `--apply`, the new app id into `PS_ACCESS_APP_ID`, and the new AUD into
+the env file; a recreated app has a new audience tag, so step 5 is run again before step 6.
+
+Record: date and time, the AUD's first four characters (enough to match the readback, not enough
+to use), session duration as printed.
+
+### Step 5. Secrets (laptop)
+
+Spec 7 step 5, 4.11. Both values are in the env file after steps 1 and 4c. Same form as step 7
+above (`printf '%s' | wrangler secret put`, value on stdin only):
+
+```
+set -a; . ~/.secrets/portfoliosight.env; set +a
+cd web
+for name in PS_ACCESS_TEAM_DOMAIN PS_ACCESS_AUD; do
+  printf '%s' "${!name}" | npx wrangler secret put "$name"    # the value goes on stdin only
+done
+npx wrangler secret list                                     # the two names appear; no values
+```
+
+Nothing changes for visitors while `PS_LOGIN` is `off`: the Worker does not read either secret
+(spec 4.5, plan task 1.4). Check before step 6 that `PS_ACCESS_TEAM_DOMAIN` has no trailing
+slash and starts with `https://`, and that `PS_ACCESS_AUD` matches the tag you copied: a
+mismatch in either refuses every request after the switch (fail closed, spec 4.5).
+
+Rollback: not needed; `npx wrangler secret delete <name>` removes one if wanted.
+
+Record: date, `wrangler secret list` names.
+
+### Step 6. The switch (laptop, PR D)
+
+Spec 7 step 6, plan task 4.1. Branch `login/switch`; the one line in `web/wrangler.jsonc`:
+
+```
+"PS_LOGIN": "access"
+```
+
+After the owner merges, from the main checkout at the merged SHA:
+
+```
+make deploy-frontend
+```
+
+From this deploy the Worker verifies the `Cf-Access-Jwt-Assertion` header on every request and
+the preview key, the `ps_preview` cookie and the `x-ps-gate` header alone open nothing (spec
+4.5, 4.6). A tester who logged in at step 4c now sees the chart.
+
+Rollback (either; both leave the Access app in place, so the login page stays in front and only
+the Worker's check is withdrawn; to restore the `?k=` link fully, delete the app as in step 4):
+
+```
+(cd web && npx wrangler rollback)                 # the previous Worker version
+# or: "PS_LOGIN": "off" in web/wrangler.jsonc, commit, make deploy-frontend
+```
+
+Record: date and time, merged SHA, Worker version id, which rollback command was written here
+before the deploy (plan "Review focus", PR 4).
+
+### Step 7. Verify (laptop and owner)
+
+Spec 7 step 7, 6.3, 4.3. If either script is red: roll back first (step 6), diagnose second.
+
+Laptop:
+
+```
+scripts/smoke_preview.sh     # the three login cases of spec 6.3 and the Access readback
+scripts/smoke.sh             # DoD-01 to DoD-31, with the token
+```
+
+Then the readback checks 1 to 7 below, and record their results.
+
+Owner, in a browser profile that has never seen the site and that keeps its cookies between
+sessions (a fresh profile of a normal browser, or a second browser; **not a private window**,
+which drops its cookies when it closes and would make check 3 below ask for a login for that
+reason alone), with an address that `Testers` allows:
+
+1. Open `https://portfoliosight.ai`. Expect the Managed Challenge (if any), then Cloudflare's
+   page titled with the team name and "PortfolioSight", with an email field and "Send login
+   code". The app's hostname in the address bar during the login is
+   `<team>.cloudflareaccess.com`.
+2. Enter the address, "Send login code". Expect "A code has been emailed to you" and, within a
+   minute or two, a mail from `noreply@notify.cloudflare.com` with a code. Enter it, "Sign in".
+   Expect the chart.
+3. Close the browser, open the site again in the same profile the next day, and again after a
+   week: expect the chart without a login. If a login is asked before 30 days, diagnose before
+   changing anything: (a) the browser kept the `CF_Authorization` cookie for `portfoliosight.ai`
+   (its devtools, Storage > Cookies; a profile that clears cookies on exit explains everything);
+   (b) Applications > PortfolioSight > Edit shows Session Duration one month, and Policies >
+   `Testers` shows "Same as application session timeout" (a shorter policy session wins over the
+   app's); (c) nobody pressed "Revoke existing tokens" or revoked the user. Only if all three
+   hold is the global session the cause, and the remedy of spec 4.3 (Zero Trust > Access
+   controls > Access settings > "Set your global session duration" > Edit > one month) is the
+   owner's decision, not the builder's, because it applies to every application of the team,
+   SecuritySight's facilities included. Record the value before and after. The docs read on
+   2026-11-28 say the app token lasts its own session duration and the global one only decides
+   whether a new app token is issued without a new login when the app token ends, so the
+   24-hour default should not be noticed; this check is what proves it.
+4. Settings > "Sign out" (`/cdn-cgi/access/logout`). Expect the login page again on the next
+   request. Note: this URL revokes the person's session across all Access applications of the
+   team (spec 4.4, corrected 2026-12-09); a tester who also uses a SecuritySight facility app
+   is signed out there too. Harmless for testers.
+5. `?admin=<PS_ADMIN_SECRET>` on the logged-in browser: Settings shows "Admin" as under "Admin
+   mode" above (spec S6).
+6. From a second private window, an address that no rule allows: "A code has been emailed to
+   you", and no mail arrives within ten minutes. Zero Trust > Insights > Logs > Access
+   authentication logs shows no row for it (no decision is made). Then the logged-in address:
+   one row, Allow true, App "PortfolioSight", App domain `portfoliosight.ai`.
+
+Record: date of each check, pass or fail, the global session value before and after.
+
+### Step 8. Invite
+
+Spec 7 step 8, 4.2, 4.9. The owner's mail to each tester says:
+
+- The link: `https://portfoliosight.ai`.
+- Type your email address, then the code that arrives from `noreply@notify.cloudflare.com`
+  (allow-list that address and the `notify.cloudflare.com` domain if your mail is filtered).
+- The code is valid for 10 minutes and once; asking for a new one voids the old one; if the
+  page says the code was already used, your mail scanner opened it first, ask for a new one.
+- The page says "A code has been emailed to you" whether or not your address is on the list. If
+  no code arrives in two minutes, reply to this mail.
+- You stay signed in for a month on that browser. "Sign out" is in Settings.
+
+Addresses go in the policy (step 4a and 4c, the script) before the mail goes out, and the "Seat
+count check" below is read before each batch. Record: date, number of invites (a count), seats
+used after.
+
+### Step 9. Cleanup (PR E, after the owner says the rollout is done)
+
+Spec 7 step 9, plan tasks 5.1 and 5.2: the `?k=` path and the `ps_preview` cookie leave
+`preview.ts`; `x-ps-gate` stays for the API origin and the WAF exemption; `ROADMAP.md` and the
+demo spec's dated notes (question 7, deferred until the switch date is known).
+
+**Before the deploy of PR E, record the active Worker version id** (`cd web && npx wrangler
+deployments list`): it is the last version that still has the `?k=` path. A Worker version
+carries its vars, so that version has `PS_LOGIN=access` baked in: rolling back to it keeps the
+login on and the site working while a proper revert is prepared, but it does not by itself bring
+the key back. After PR E is deployed:
+
+- Deleting the Access app (step 4's rollback) opens nothing: the Worker then refuses every
+  request for want of an assertion (second row of the rollback table). This holds for the
+  pre-cleanup version too, because its `PS_LOGIN` is `access`.
+- `"PS_LOGIN": "off"` with the current code (step 6's second rollback) leaves a preview gate
+  that only the `x-ps-gate` header passes: the smoke tests get in, no browser does.
+- To restore the preview key, in this order: a branch that reverts PR E's Worker changes
+  (`preview.ts` and its tests) **and** sets `"PS_LOGIN": "off"` in the same commit; merge;
+  `make deploy-frontend`; readback check 6 shows `off`; only then delete the app (step 4's
+  rollback); readback check 4 shows no 302 to `cloudflareaccess.com` and `?k=` opens the site.
+  Deleting the app before that deploy puts every visitor on the 401 page. The login code stays
+  in the Worker; only `?k=` and the cookie return.
+- There is no post-cleanup state in which the login stays and only the Worker's check is
+  withdrawn: the pre-cleanup version keeps `PS_LOGIN=access`, and `off` on the cleanup code is
+  the header-only gate above. The Worker's check can only go together with the revert of the
+  previous bullet, and then the app is deleted too.
+
+Record: PR number, merge date, the pre-cleanup Worker version id.
+
+### What a tester sees when something fails (spec 4.9)
+
+| What happens | What the tester sees | What to do |
+|---|---|---|
+| Address not on the list | "A code has been emailed to you", no mail | Nothing on our side; they reply to the invite; add the address in step 4a and run the script (4c) if they should be in |
+| Address on the list, no mail, within ten minutes | the same | Readback check 5 first (which app is enforcing), then Insights > Logs, then the tester's spam folder for `notify.cloudflare.com` |
+| Wrong code | Cloudflare's error, "That account does not have access" or a retry | Nothing |
+| Expired code (10 minutes) | Cloudflare's error | "Request new code" on the page |
+| Code consumed by a mail scanner | "This One-Time PIN has already been used" | "Request new code" |
+| Session expired while the page is open | A reload, then the login page | Nothing (spec 4.8) |
+| Access app deleted, moved, or overridden by another app | The Worker's 401 "Sign in to PortfolioSight" page on every request, or the wrong login page | `scripts/cloudflare_access.py --dry-run` shows what differs; `--apply` restores it (then step 5 again if the AUD changed), or rollback; readback checks 1 and 5 |
+| Policy loosened by mistake | Nothing: the wrong people can log in and the Worker serves them (spec 4.5: a valid assertion with our `aud`) | Only the readback catches it: the script's `--dry-run` (anything but `unchanged`) and check 1 (rule keys and counts) after every policy change; `--apply` puts it back; then Applications > PortfolioSight > Edit > Revoke existing tokens |
+| Access certs endpoint unreachable | 503 `login_unavailable` for the minutes it lasts | Wait; nothing is cached longer than 5 minutes |
+| `PS_LOGIN=access` deployed before the app exists | Nobody gets in | Step order above forbids it; `scripts/smoke_preview.sh` catches it; rollback of step 6 |
+| Service token expired | smoke tests fail with a 302 to the login page | Step 3's yearly rotation (a new token, the script, the two env lines, delete the old token, the script again); the expiry date is in the step 3 record. Refresh only extends the same secret: a stopgap for a run that cannot wait, followed by the rotation the same day |
+| Seats exhausted (50 on the Free plan) | A new tester is blocked at login | "Seat count check" below: remove inactive users; past the warning line, the owner's trigger for the Worker-built login applies |
+
+### Readback checks
+
+All read-only. Run after step 4c, after step 6, after any run of the script and after a
+rollback. Every command below hides addresses: the Python prints counts and rule keys, never rule
+values. (The script's own `--dry-run` is the first readback: three times `unchanged` means the
+account holds exactly what spec 4.12 says. The checks below look at what the script does not
+write: other apps, SecuritySight's policies, the edge, the Worker, the log.)
+
+```
+set -a; . ~/.secrets/portfoliosight.env; set +a
+cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID$1"; }
+```
+
+1. **Exactly one app, on the apex only** (the token's `Access: Apps and Policies Write` covers
+   the read; the same request `onboard.sh:78-92` makes, with the same `per_page=1000` and the
+   same refusal to trust a truncated list):
+
+   ```
+   cf "/access/apps?per_page=1000" | python3 -I -c '
+   import json, sys
+   d = json.load(sys.stdin)
+   assert d.get("success"), d.get("errors")
+   assert (d.get("result_info") or {}).get("total_pages", 1) == 1, "TRUNCATED: do not trust this list"
+   apps = d["result"]
+   def uris(a):  # every hostname or URI an app protects: destinations supersede the older fields
+       out = [x.get("uri") for x in a.get("destinations") or [] if x.get("type", "public") == "public"]
+       out += a.get("self_hosted_domains") or []
+       out += [a.get("domain")]
+       return sorted({u for u in out if u})
+   def covers(u):  # a wildcard host that would match portfoliosight.ai or a path on it
+       host = u.split("/")[0]
+       return host == "*" or (host.startswith("*") and "portfoliosight.ai".endswith(host[1:]))
+   ours = [a for a in apps if "portfoliosight.ai" in uris(a)]
+   bad = sorted({u for a in apps for u in uris(a) if ("portfoliosight" in u and u != "portfoliosight.ai") or covers(u)})
+   other = sorted({(a["name"], x.get("type")) for a in apps for x in a.get("destinations") or [] if x.get("type", "public") != "public"})
+   print("apps on portfoliosight.ai:", len(ours), " other URIs that cover ours (paths, wildcards, www, api):", bad)
+   print("apps with non-public destinations (private, Worker), to eye-check in the dashboard:", other)
+   for a in ours:
+       print("name:", a["name"], " type:", a["type"], " session:", a.get("session_duration"),
+             " uris:", uris(a), " aud starts:", (a.get("aud") or "")[:4], " idps:", a.get("allowed_idps"))
+       for p in a.get("policies") or []:
+           keys = sorted({k for r in p.get("include") or [] for k in r})
+           print("  policy:", p["name"], " decision:", p["decision"], " include keys:", keys,
+                 " rules:", len(p.get("include") or []), " require:", len(p.get("require") or []), " exclude:", len(p.get("exclude") or []))
+   '
+   ```
+
+   Expect: `apps on portfoliosight.ai: 1`, `other URIs that cover ours ...: []`, the
+   non-public list unchanged from before step 4c (eye-check any new entry in the dashboard: an
+   app on a Worker or a private network cannot govern this hostname, but a new one is a
+   question), `uris:
+   ['portfoliosight.ai']` (one entry, no path, no wildcard), type `self_hosted`, session `720h`
+   (question 3 a), the `aud` start matching the step 4c record, and the policies: `Smoke tests`
+   `non_identity` (the API's name for the dashboard's Service Auth) with include keys
+   `['service_token']` and `Testers` `allow` with include keys a subset of
+   `['email', 'email_domain']` (both keys when `PS_ACCESS_EMAILS` is not empty), require and
+   exclude 0, nothing else. This is the check `web/e2e/preview.spec.ts` automates (plan task
+   2.2; it should read `destinations` the same way). Any other app whose URIs include a parent
+   of `portfoliosight.ai` or a wildcard covering it is a 2026-08-05 pattern: delete that app,
+   not ours.
+2. **Only One-time PIN.** `allowed_idps` in the output above lists exactly one provider id, the
+   one the script's `--dry-run` prints as the One-time PIN provider (it reads the provider list
+   and takes the one of type `onetimepin`, spec 4.12). The app's Authentication tab in the
+   dashboard shows One-time PIN as the only ticked provider.
+3. **The policies are the account's two, not SecuritySight's.** The reusable policies, names,
+   decisions, rule keys and counts only (the raw response holds every facility's addresses; never
+   print it, and never pipe it to a file):
+
+   ```
+   cf "/access/policies" | python3 -I -c '
+   import json, sys
+   d = json.load(sys.stdin)
+   assert d.get("success"), [e.get("code") for e in d.get("errors") or []]
+   for p in d["result"]:
+       keys = sorted({k for r in p.get("include") or [] for k in r})
+       print(p["name"], " decision:", p["decision"], " include keys:", keys, " rules:", len(p.get("include") or []))
+   '
+   ```
+
+   `Smoke tests` (`non_identity`, `['service_token']`, one rule per Client ID in the env file:
+   one outside a rotation) and `Testers` (`allow`) appear once each; the other names and their
+   counts are the same as before step 4c. The script never reads a rule value of another policy
+   back to the terminal either (spec 4.12).
+4. **The edge redirects to the login, and the token passes** (after 4c; the gate header exempts
+   the request from the WAF challenge, spec 2):
+
+   ```
+   h="x-ps-gate: $PS_GATE_SECRET"
+   # prints the status, the redirect's host and path, and the first four characters of kid; never the full tag
+   where() { sed -nE 's#^HTTP/[0-9.]+ ([0-9]+).*#status \1#p; s#^[Ll]ocation: (https://[^/]+/[^?]*)\?.*kid=([0-9a-fA-F]{4})[0-9a-fA-F]*.*#redirect \1 kid \2...#p; s#^(x-ps-source:.*)#\1#p'; }
+   curl -sS -o /dev/null -D - -H "$h" https://portfoliosight.ai/ | where
+   # status 302; redirect https://<team>.cloudflareaccess.com/cdn-cgi/access/login/portfoliosight.ai kid <first four of the aud>...
+   curl -sS -o /dev/null -D - -H "$h" https://portfoliosight.ai/api/presets | where
+   # the same 302 and host, no x-ps-source line
+   curl -sS -o /dev/null -D - -H "$h" -H "CF-Access-Client-Id: $PS_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $PS_ACCESS_CLIENT_SECRET" https://portfoliosight.ai/api/presets | grep -iE '^(HTTP|x-ps-source|x-ps-preview)'
+   # 200 (or 503 unavailable with x-ps-preview: 1 while the bucket has no generation), x-ps-source present; after step 6 only
+   ```
+
+   After a rollback of step 4 (app deleted): the first request answers the Worker directly
+   (200 with the header, as in step 7 above; 403 private-preview page without a key and
+   without the header once the challenge is passed), never a 302 to `cloudflareaccess.com`.
+5. **Which app is enforcing** (`onboard.sh:104-118`; observed behaviour, not documented API):
+   the `kid` query parameter in the `location` of check 4 (check 4's `where` prints its first
+   four characters) is the `aud` of the Access app that is actually in front of the hostname. It
+   must start with the four characters recorded at step 4c. Any other value means another app governs `portfoliosight.ai`: find it in check 1
+   (an app whose `domain` is a parent or wildcard of ours) or in the dashboard list, and delete
+   that one, not ours. Never type the full value anywhere; compare the first four characters by
+   eye.
+6. **The deployed Worker matches the commit.** `web/e2e/preview.spec.ts` already compares the
+   deployed `PS_PRIVATE_PREVIEW` with the committed one; after plan task 2.2 it does the same
+   for `PS_LOGIN`. By hand: `cd web && npx wrangler deployments list` shows the active version;
+   the var is visible in the dashboard under Workers & Pages > portfoliosight > Settings >
+   Variables.
+7. **Who logged in.** Zero Trust > Insights > Logs > Access authentication logs, filter App
+   "PortfolioSight": the owner's step 7 login is there with Allow true; a refused address is not
+   (no decision). This is the only record of who logged in (spec 4.10); the Worker keeps none.
+
+### Rollback, in full
+
+The login is removed in two layers; either alone is a half state, described so it is recognised:
+
+| State | Edge | Worker | What a visitor gets |
+|---|---|---|---|
+| Both on (steps 4c and 6 done) | Access login | verifies the assertion | the login, then the site |
+| App deleted, `PS_LOGIN` still `access` | nothing | refuses every request (no assertion) | the 401 "Sign in to PortfolioSight" page, no way in |
+| App in place, `PS_LOGIN` back to `off` | Access login | preview gate | the login, then the private-preview page unless they hold the key |
+| Both off | nothing | preview gate | today's site: `?k=` and the cookie work (until step 9; after it, only the `x-ps-gate` header passes, see step 9) |
+
+To go back to today's site (before step 9; after it, follow the order in step 9 instead: revert
+PR E with `"PS_LOGIN": "off"`, deploy, then delete the app):
+
+1. Worker first, so that nobody sees the 401 page: `(cd web && npx wrangler rollback)` to the
+   version recorded at step 6, or `"PS_LOGIN": "off"` and `make deploy-frontend`. Check 6.
+2. Then the app: Zero Trust > Access controls > Applications > PortfolioSight > Delete. Within a
+   minute `?k=<PS_GATE_SECRET>` opens the site again and check 4 shows no 302 to
+   `cloudflareaccess.com`.
+3. Optional: delete the two policies and the service token (Policies > each > Delete; Service
+   Tokens > `portfoliosight-smoke` > Delete) and remove the nine `PS_ACCESS_*` lines from the
+   env file. Harmless if left; `scripts/smoke_preview.sh` sends the token headers only while
+   the two names are in the file. Coming back later is step 3 and step 4 again
+   (`--dry-run`, `--apply`, the new ids and the new AUD into the env file), then step 5.
+4. Record the date, the reason, and which of 1 to 3 were done.
+
+Testers' `CF_Authorization` cookies become meaningless once the app is gone; no one has to do
+anything. The order matters only in the other direction: never delete the app while
+`PS_LOGIN` is `access` and leave it so, which is the second row above.
+
+### Seat count check (before every invite batch, and monthly while testers are active)
+
+Spec 4.1 and the owner's trigger of 2026-12-09. Zero Trust home ("Cloudflare One overview")
+shows seats used of 50. A seat is one person who has authenticated to any application of the
+team in the current period: SecuritySight's facility users and PortfolioSight's testers share
+the 50, and a service token takes none. Confirmed from Cloudflare's seat-management page
+(`docs/reviews/2026-12-05-portfoliosight-tester-login-decisions.md`, gap 1): once the 50 are
+consumed, the next person to log in is blocked; removing a user frees the seat; revoking a
+session does not; seat expiration can remove users automatically after one month to one year of
+inactivity. Not confirmed: whether the dashboard warns before the limit, which is why this check
+exists.
+
+- **Warning line: 40 used.** A builder's number (ten seats of headroom for a batch of invites and
+  for SecuritySight's own growth), not the owner's; the owner may move it. It is not read by any
+  code.
+- Invite only when seats used plus the size of the batch stays under 40; otherwise split the
+  batch or treat it as "at or over 40" below. SecuritySight's users grow without asking this
+  file, so the headroom is theirs as much as ours. Record the number with the invite (step 8).
+- At or over 40, or when a batch would reach it: do not invite more. First, Zero Trust > Team & Resources > Users, sort by last
+  seen, remove users who have stopped testing (frees seats at once), and consider turning on seat
+  expiration (Zero Trust > Settings, "Seat expiration", the inactivity period is the owner's
+  choice; it applies to SecuritySight's users too). Then tell the owner the number. This is the
+  trigger the owner stated when choosing Access: "until we get close to the cap and then we must
+  write our own, and probably include passcodes." At that point spec section 5 (the Worker-built
+  login) is revisited at the owner's word, with "passcodes" to define then; nothing of it is
+  built before.
+- At 50: a new tester sees Cloudflare's block page at login (spec 4.9 table). Removing a user
+  frees a seat; the owner decides between that, paid seats, and the revisit.
+
+Record each check: date, seats used, action taken.
+
+### Not confirmed from the docs (2026-11-28, updated 2026-12-09)
+
+- The exact labels in the Service Token Duration dropdown (the API examples use `8760h`). The
+  Session Duration dropdown no longer matters: the script sets `720h` through the API.
+- Whether the WAF rule `ps-challenge-site` (step 6 above) can interfere with Cloudflare's own
+  `/cdn-cgi/access/callback` request on `portfoliosight.ai` after the PIN is entered. A browser
+  that passed the challenge carries `cf_clearance`, so it should not; step 7 check 2 shows it
+  (`docs/reviews/2026-12-05-portfoliosight-tester-login-decisions.md`, gap 4, has the fix if it
+  ever does).
+- Whether the token's `Access: Apps and Policies Write` and `Zero Trust Write` also cover the
+  script's two reads (identity providers, service tokens): Cloudflare's reference pages for those
+  list `Access: Organizations, Identity Providers, and Groups Read` and `Access: Service Tokens
+  Read`; the application-create page's own permission list could not be read on 2026-12-09
+  (the policy-create page lists `Access: Apps and Policies Write` and `Zero Trust Write`). The
+  script's first dry run settles it (step 1, item 4).
+- Whether the dashboard warns before the 50-seat limit (seat count check above).
+- That the `kid` parameter of the login redirect still equals the app's `aud` (observed by
+  SecuritySight on 2026-08-05 and on three hostnames since; not documented by Cloudflare).
+
+Settled since 2026-11-28: the Free plan's seat count (50, decisions doc gap 1); the logout URL's
+scope (spec 4.4 corrected 2026-12-09); the One-time PIN provider's id (the script reads it from
+the API, readback check 2).
