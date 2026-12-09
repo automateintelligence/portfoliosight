@@ -92,7 +92,11 @@ def test_systemd_units_are_templated_and_scheduled_at_two():
 def test_dockerfile_follows_the_spec():
     text = (DEPLOY / "Dockerfile").read_text(encoding="utf-8")
     assert re.findall(r"(?m)^FROM (\S+)", text) == ["python:3.12-slim", "python:3.12-slim"]
-    assert 'pip install --no-cache-dir --prefix=/install ".[api]"' in text
+    # The dependencies come from uv.lock at its versions and hashes: an out-of-date lock fails the
+    # build (`--locked`), and pip rejects any file whose hash the lock does not list.
+    assert "COPY pyproject.toml uv.lock README.md ./" in text
+    assert "uv export --locked --no-dev --extra api --no-emit-project" in text
+    assert "pip install --no-cache-dir --require-hashes --no-deps --prefix=/install" in text
     # `qse` (the pulled QSE files, spec 3 item 3) is built into /install with the package's
     # dependencies, and the runtime stage proves it imports with `arch` before the user switch.
     assert re.findall(r"(?m)^COPY qse \./qse$", text) == ["COPY qse ./qse"]
