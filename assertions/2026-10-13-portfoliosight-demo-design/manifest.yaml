@@ -19,7 +19,7 @@ assertions:
     level: spec
     kind: property
   - id: A-PS-03
-    claim: "Splicing a provider tail fetched from adjusted_through - 7 days onto a seed-style record at adjusted_through yields a tr_index within 1e-5 of the all-provider index from the first spliced day on, updates adjusted_through to the last fetched date, and the refresh logic skips a symbol only when both its prices and its adjustments reach D_G."
+    claim: "When the lake vouches a fund that has a record from an older source, the sync replaces it with the lake's whole history (tr_index = adj_close / adj_close[0] on every row), so the index has no seam from the old record's cut on (every day within 1e-5 of the lake's adjusted ratio and of the section 4.1 formula, rebased to the cut; the seam-day return is the true return), the entry is source lake with adjusted_through the vouched date, and a later run that re-bases the history rewrites the whole record."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_03_splice_without_seam.py"
     setup: ""
     teardown: ""

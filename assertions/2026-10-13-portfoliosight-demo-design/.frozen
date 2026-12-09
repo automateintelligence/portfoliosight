@@ -13,9 +13,9 @@
       }
     },
     "A-PS-03": {
-      "entry": "c27bd1f057cb0e32f598543ec9c5e436291b7ade7dd215e2d7320d7f96adf777",
+      "entry": "aa63cdf28436062e79d7a54e020bfbb6a9b5439f984923a4c2de9896f117ac9c",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_03_splice_without_seam.py": "294f7bedf674d4a74ce8e83cecd3532e58f60abf996542f7130f09f578d6eed1"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_03_splice_without_seam.py": "4d2fe505620a5b320a0620146f014c4544d08182b5b711bd9307dbec7659fa74"
       }
     },
     "A-PS-04": {

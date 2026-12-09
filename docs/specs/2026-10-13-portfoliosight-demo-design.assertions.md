@@ -79,8 +79,9 @@ why it is load-bearing.
 - **A-PS-02 — the total-return index is rebuilt from close, dividends and splits, not copied from
   adjClose.** (F10, M7, §4.1) "A stock split shown as a crash" and "missing dividends making a bond
   fund look flat" are the two silent data lies the owner named.
-- **A-PS-03 — a provider tail splices onto a seeded record without a seam.** (F10, §4.1, §5.1) A seam
-  at `adjusted_through` is an invented one-day return in every window that spans it.
+- **A-PS-03 — the lake's record replaces the old one whole, without a seam.** (F10, §4.1, §5.4;
+  changed 2026-12-09) A seam where the old record ended is an invented one-day return in every
+  window that spans it.
 - **A-PS-04 — the seed converts the lake faithfully, refuses post-adjustment drift, and never writes
   to the lake.** (M2, §5.4) The one-time seed is the base of 1,400 histories; QSE's files must stay
   untouched.
@@ -340,26 +341,34 @@ Phase 0 · unit
   `adjClose` is withheld.
 - **Kind.** property (holds across all five fixtures and every day in each).
 
-### A-PS-03 — a provider tail splices onto a seeded record without a seam
+### A-PS-03 — the lake's record replaces the old one whole, without a seam
 Phase 0 · unit
-- **Claim.** Splicing a provider tail fetched from `adjusted_through − 7 days` onto a seed-style
-  record at `adjusted_through` yields a `tr_index` within 1e-5 of the all-provider index from the
-  first spliced day on, updates `adjusted_through` to the last fetched date, and the refresh
-  logic skips a symbol only when both its prices and its adjustments reach `D_G`.
-- **Setup.** The VTI fixture; a seed-style record derived from it and cut at 2025-12-31 (price-only
-  after that date, `adjusted_through = 2025-12-31`); the splice routine of §5.1; a refresh
-  planner given a manifest with four symbols: (a) `last_date ≥ D_G` and `adjusted_through ≥ D_G`;
-  (b) `last_date ≥ D_G`, `adjusted_through < D_G`; (c) `last_date < D_G`, `adjusted_through ≥ D_G`;
-  (d) both behind.
-- **Observation.** (1) For every date from 2026-01-02 on, `|tr_spliced / tr_full − 1| ≤ 1e-5` where
-  both indices are rebased to 2025-12-31; the day 2026-01-02 itself must be checked (the seam).
-  (2) The splice is called with `start = adjusted_through − 7 days` (inspect the request the
-  adapter received, not the function's own argument). (3) After the splice `adjusted_through`
-  equals the tail's last date and rows after it are absent. (4) The planner skips only (a) and
-  refetches (b), (c), (d), each from `adjusted_through − 7 days`. **Must-not-contain:** a
-  spliced index whose seam-day return differs from the all-provider return by more than 1e-5
-  (an invented crash or jump). Fail = any of (1)–(4).
-- **Kind.** property (every post-seam day; all four manifest states).
+- **Claim.** When the lake vouches a fund that has a record from an older source, the sync replaces
+  it with the lake's whole history (`tr_index = adj_close / adj_close[0]` on every row), so the
+  index has no seam from the old record's cut on: every day is within 1e-5 of the lake's adjusted
+  ratio and of the §4.1 formula, both rebased to the cut, and the seam day's return is the true
+  return. The entry is `source: lake` with `adjusted_through` the vouched date. A later run that
+  re-bases the history (a new dividend lowers every earlier adjusted close) rewrites the whole
+  record. (Changed 2026-12-09 from the tail splice, which retires with the Tiingo downloader:
+  owner decision PS-Div-Q2, single price source spec 9,
+  `docs/reviews/2026-12-09_gate-change_a-ps-03-whole-record.md`.)
+- **Setup.** The VTI fixture as the lake's file (full history to 2026-10-12, `adj_close` the
+  fixture's `adjClose`); a store holding an old-source record derived from it (index scaled by
+  1.07 up to 2025-12-31, price-only after, to the end of February) and its stale entry; the sync
+  (`run_sync`, forced) over the lake in QSE's layout.
+- **Observation.** (1) The record holds the lake's dates from the first row to the last, `close`
+  unchanged, `tr_index` 1.0 on the first row and finite everywhere, equal to the lake's own index
+  within 1e-12 on every row (a surviving old row would be 7% off). (2) For every date from
+  2026-01-02 on, `|tr / tr_cut ÷ reference − 1| ≤ 1e-5` against the lake's adjusted ratio and
+  against the §4.1 formula recomputed from `close`, `divCash` and `splitFactor`; the day
+  2026-01-02 itself is checked (the seam). (3) The entry is `source: lake`, `status: ok`,
+  `adjusted_through = last_date =` 2026-10-12. (4) A second run whose lake has a dividend factor
+  0.995 on the 20th row from the end and two more sessions: the record equals the new lake's index
+  on every row within 1e-12 (the rows before the dividend are rewritten, not kept), the step
+  across the dividend equals the lake's within 1e-5, and the entry advances to the new date.
+  **Must-not-contain:** a seam-day return that differs from the lake's by more than 1e-5 (an
+  invented crash or jump). Fail = any of (1)–(4).
+- **Kind.** property (every post-seam day; both runs).
 
 ### A-PS-04 — the seed converts the lake faithfully, refuses post-adjustment drift, and never writes to the lake
 Phase 0 · unit
