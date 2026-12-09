@@ -891,11 +891,16 @@ token's id for the `Smoke tests` policy.
 Yearly rotation, before the expiry date, as spec 4.7 says (a new token, both values replaced,
 the old token revoked), in this order so the smoke tests never lose their way in:
 
-1. Create a second token as in 1 to 5 above, named `portfoliosight-smoke-<year>`.
+1. Create a second token as in 1 to 5 above, named `portfoliosight-smoke-<year>`. Put its
+   Client ID in the env file as `PS_ACCESS_CLIENT_ID_NEXT` (keep the current two lines as they
+   are for now; the new Client Secret goes nowhere yet, or into a line of its own that nothing
+   reads).
 2. `python scripts/cloudflare_access.py --dry-run`, then `--apply`: the `Smoke tests` policy
-   admits every enabled token whose name starts with `portfoliosight-smoke` (spec 4.12), so the
-   plan shows `update` with two `service_token` rules.
-3. Replace both lines in the env file with the new values; run `scripts/smoke_preview.sh`.
+   admits exactly the tokens whose Client IDs are in `PS_ACCESS_CLIENT_ID` and
+   `PS_ACCESS_CLIENT_ID_NEXT` (spec 4.12; the names play no part), so the plan shows `update`
+   with two `service_token` rules.
+3. Replace `PS_ACCESS_CLIENT_ID` and `PS_ACCESS_CLIENT_SECRET` with the new values and remove
+   the `_NEXT` line; run `scripts/smoke_preview.sh`.
 4. Service Tokens > the old token > Delete; run the script again (`update`, one rule).
 5. Record the new expiry date (and the calendar entry).
 
@@ -908,9 +913,9 @@ steps above; replace the `PS_ACCESS_CLIENT_SECRET` line, run the smoke test, the
 period end.
 
 Delete revokes a token for good; with no token admitted the `Smoke tests` policy opens nothing
-and only browsers get in. Disable does the same until it is enabled again (the script leaves a
-disabled token out of the policy on its next run, and refuses to run when no enabled token
-matches).
+and only browsers get in. Disable does the same until it is enabled again (the script refuses to
+run while the token behind `PS_ACCESS_CLIENT_ID` is disabled or gone: fix the token or the env
+line first).
 
 Rollback: delete the token. Nothing else depends on it.
 
@@ -954,7 +959,8 @@ python scripts/cloudflare_access.py --dry-run
 
 The script reads the team's identity providers, service tokens, reusable policies and
 applications, and prints one JSON line per resource it would write: `Smoke tests` (decision
-`non_identity`, one `service_token` rule per enabled token named `portfoliosight-smoke...`),
+`non_identity`, one `service_token` rule for the token whose Client ID is `PS_ACCESS_CLIENT_ID`,
+a second during a rotation; a token is never picked by its name),
 `Testers` (decision `allow`, the counts of `email_domain` and `email` rules) and the application
 `PortfolioSight` (type `self_hosted`, destination `portfoliosight.ai` only, session `720h`, the
 One-time PIN provider's id as the only provider, instant authentication on, App Launcher tile
@@ -1011,6 +1017,14 @@ python scripts/cloudflare_access.py --dry-run      # three times "unchanged"
 
 Without the ids recorded, the next run refuses ("no recorded id" for each of the three names):
 that is the ownership rule working, not a fault; record the ids.
+
+If `--apply` stops part way (a write refused, the connection lost, the terminal closed): each
+line is printed as soon as its write has answered, so the resources already created have shown
+their ids. Put those in the env file and run `--dry-run`: the recorded ones show `unchanged` and
+the missing one `create`; `--apply` finishes the set. If the output was lost as well, `--dry-run`
+refuses each unrecorded resource by name and prints its id and creation time; confirm in the
+dashboard (Policies, Applications: the entry created at that time, nothing else of that name)
+and record the id. Never record an id you have not matched that way.
 
 Then, in the dashboard: Applications > PortfolioSight > Edit > Additional settings > copy the
 **Application Audience (AUD) Tag** (64 hex characters). Append it to the laptop env file as
@@ -1287,8 +1301,8 @@ cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cl
    '
    ```
 
-   `Smoke tests` (`non_identity`, `['service_token']`, one rule per enabled smoke token: one
-   outside a rotation) and `Testers` (`allow`) appear once each; the other names and their
+   `Smoke tests` (`non_identity`, `['service_token']`, one rule per Client ID in the env file:
+   one outside a rotation) and `Testers` (`allow`) appear once each; the other names and their
    counts are the same as before step 4c. The script never reads a rule value of another policy
    back to the terminal either (spec 4.12).
 4. **The edge redirects to the login, and the token passes** (after 4c; the gate header exempts
@@ -1370,8 +1384,10 @@ exists.
 - **Warning line: 40 used.** A builder's number (ten seats of headroom for a batch of invites and
   for SecuritySight's own growth), not the owner's; the owner may move it. It is not read by any
   code.
-- Under 40: invite. Record the number with the invite (step 8).
-- At or over 40: do not invite more. First, Zero Trust > Team & Resources > Users, sort by last
+- Invite only when seats used plus the size of the batch stays under 40; otherwise split the
+  batch or treat it as "at or over 40" below. SecuritySight's users grow without asking this
+  file, so the headroom is theirs as much as ours. Record the number with the invite (step 8).
+- At or over 40, or when a batch would reach it: do not invite more. First, Zero Trust > Team & Resources > Users, sort by last
   seen, remove users who have stopped testing (frees seats at once), and consider turning on seat
   expiration (Zero Trust > Settings, "Seat expiration", the inactivity period is the owner's
   choice; it applies to SecuritySight's users too). Then tell the owner the number. This is the

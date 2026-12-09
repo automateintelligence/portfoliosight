@@ -246,20 +246,26 @@ request with an assertion whose subject is the token's `common_name`, so the Wor
 4.5 passes it too. Both names join `web/e2e/smoke-lib.ts:9-17` so the reporter redacts them,
 and `scripts/smoke.sh:26` requires them when `PS_LOGIN` is on. The token is not needed by
 KS-001 and never goes there (`scripts/ks001_secrets.sh` unchanged). Rotation: a new token in
-the dashboard named `portfoliosight-smoke-<year>`, the script of 4.12 run (the `Smoke tests`
-policy admits every enabled service token whose name starts with `portfoliosight-smoke`, so both
-are admitted during the swap), the two values replaced in the env file, the old token deleted,
-the script run again.
+the dashboard named `portfoliosight-smoke-<year>`, its Client ID into the env file as
+`PS_ACCESS_CLIENT_ID_NEXT`, the script of 4.12 run (the `Smoke tests` policy admits exactly the
+tokens whose Client IDs are `PS_ACCESS_CLIENT_ID` and, while set, `PS_ACCESS_CLIENT_ID_NEXT`;
+names play no part, so both are admitted during the swap and nothing else ever is), the two
+values replaced in the env file and the `_NEXT` line removed, the old token deleted, the script
+run again.
 
 ### 4.8 The page
 
 - `GET /api/tier` (`web/worker/admin.ts:224-231`) gains one field, `login: "off" | "access"`,
   so the page knows whether to show "Sign out". No email is returned.
 - Session end mid-use: when the `CF_Authorization` cookie expires, a same-origin fetch gets
-  Cloudflare's 302 to the login page; `fetch` follows it to another origin and fails. In
-  `web/src/api/http.ts`, a response whose `redirected` is true, whose `url` is not
-  same-origin, or whose status is 401 with `login_required` is treated like a challenge:
-  `ChallengeError`, and the page reloads at the top level so Cloudflare can show its login.
+  Cloudflare's 302 to the login page. Followed by default, that redirect goes cross-origin and
+  `fetch` rejects with a `TypeError`, which is indistinguishable from a network failure, so the
+  page's API calls are sent with `redirect: "manual"`: the 302 then comes back as a response of
+  `type` `opaqueredirect` (status 0), and no API answer of today redirects, so nothing else
+  changes. In `web/src/api/http.ts`, an `opaqueredirect` response, or a 401 with
+  `login_required`, is treated like a challenge: `ChallengeError`, and the page reloads at the
+  top level so Cloudflare can show its login. A rejected fetch stays today's network error, so a
+  dropped connection cannot start a reload loop.
 - Copy: "Sign out" and the share hint of section 8. The login page itself is Cloudflare's;
   the owner can set the app's display name "PortfolioSight" and a logo in the app's settings
   (builder's call: name yes, logo if the owner provides one).
@@ -309,6 +315,7 @@ the script run again.
 | `~/.secrets/portfoliosight.env` | `PS_ACCESS_TEAM_DOMAIN`, `PS_ACCESS_AUD` | laptop only | the same two values, for `wrangler secret put` and the production test |
 | `~/.secrets/portfoliosight.env` | `PS_ACCESS_DOMAINS`, `PS_ACCESS_EMAILS` | laptop only | the tester list for the script of 4.12: comma-separated allowed domains (without `@`) and individually invited addresses (may be empty) |
 | `~/.secrets/portfoliosight.env` | `PS_ACCESS_APP_ID`, `PS_ACCESS_SMOKE_POLICY_ID`, `PS_ACCESS_TESTERS_POLICY_ID` | laptop only | the ids of what the script created, its only notion of ownership (4.12); empty before the first `--apply` |
+| `~/.secrets/portfoliosight.env` | `PS_ACCESS_CLIENT_ID_NEXT` | laptop only, during a rotation | the incoming token's Client ID, admitted beside the current one until the swap is done (4.7) |
 | `~/.secrets/portfoliosight.env` | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_BASE` | already there | what `scripts/cloudflare_rules.py` uses today; the script of 4.12 uses the same |
 | Cloudflare dashboard | the OTP provider check, the service token | owner's hands | section 7 steps 1 and 3 |
 | `scripts/cloudflare_access.py` | the Access app and its two policies | laptop, question 6b | section 7 step 4, 4.12 |
@@ -330,12 +337,18 @@ changes nothing the second time.
 
 - **Settings** (environment, from the laptop env file): `CLOUDFLARE_API_TOKEN`,
   `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_BASE`, `PS_ACCESS_DOMAINS`, `PS_ACCESS_EMAILS`, and
-  the three id lines of "Ownership" below (may be empty). A
+  the three id lines of "Ownership" below (may be empty), `PS_ACCESS_CLIENT_ID` (the smoke
+  token of 4.7) and, during a rotation only, `PS_ACCESS_CLIENT_ID_NEXT`. A
   domain containing `@` or whitespace, an address without exactly one `@`, or an empty
   `PS_ACCESS_DOMAINS` with an empty `PS_ACCESS_EMAILS` is refused before any call.
 - **Reads first.** The identity providers (`GET /accounts/<id>/access/identity_providers`): exactly
-  one of type `onetimepin`, else stop. The service tokens (`GET /accounts/<id>/access/service_tokens`):
-  every enabled token whose name starts with `portfoliosight-smoke`; none, stop. The reusable
+  one of type `onetimepin`, else stop. The service tokens (`GET /accounts/<id>/access/service_tokens`,
+  which returns each token's `id` and `client_id`, never the secret): exactly one enabled token
+  whose `client_id` equals `PS_ACCESS_CLIENT_ID`, and exactly one more for
+  `PS_ACCESS_CLIENT_ID_NEXT` when that is set; a Client ID that matches no token, a disabled
+  token, or two matches stops everything. Names play no part: a token someone else named
+  `portfoliosight-smoke-anything` is never admitted. The Client IDs go through the redactor like
+  the API token (the smoke reporter redacts them too, 4.7). The reusable
   policies and the applications (`per_page=1000`; a truncated list stops everything, as the
   runbook's readback does).
 - **Ownership by recorded id, never by name.** The script never adopts an existing resource.
@@ -354,8 +367,8 @@ changes nothing the second time.
   when nothing is recorded and nothing of the name exists, never any other resource of the
   account:
   - Reusable policy `Smoke tests`: decision `non_identity` (the API's name for Service Auth),
-    include one `{"service_token": {"token_id": <id>}}` per matched token, no require, no
-    exclude, `session_duration` unset (the application's).
+    include one `{"service_token": {"token_id": <id>}}` per Client ID given (one, or two during
+    a rotation), no require, no exclude, `session_duration` unset (the application's).
   - Reusable policy `Testers`: decision `allow`, include one
     `{"email_domain": {"domain": <domain>}}` per domain and one `{"email": {"email":
     <address>}}` per address, nothing else.
@@ -378,10 +391,14 @@ changes nothing the second time.
 - **Output and errors.** Per resource: `op` (`create`, `update`, `unchanged`), `applied`, the
   name, its id (after a create, the id to record in the env file), the decision, rule counts per
   kind, and for the app its `session_duration`, the OTP provider id and the first four characters
-  of its `aud`. Never a domain, an address, a token id's secret counterpart or the full `aud`. Every line and every relayed API error passes
-  through the client's redaction, which is fed the API token, every domain and every address.
-  The full `aud` goes into the env file from the dashboard (section 7 step 4), not from the
-  script.
+  of its `aud`. Never a domain, an address, a Client ID, a token's secret or the full `aud`.
+  Each line is printed as soon as its write has answered, so an `--apply` that stops after the
+  first create has already shown that resource's id; a "no recorded id" refusal names the
+  resource's id and `created_at`, so an id whose output was lost can be matched against the
+  dashboard and recorded (the runbook's recovery). Every line and every relayed API error passes
+  through the client's redaction, which is fed the API token, the Client IDs, every domain and
+  every address. The full `aud` goes into the env file from the dashboard (section 7 step 4),
+  not from the script.
 - **Rollback.** Deleting the application is one click in the dashboard (section 7 step 4), and
   `--apply` recreates it with the same policies; the script has no delete mode.
 - **Tests** (`tests/deploy/test_cloudflare_access.py`, after
@@ -389,7 +406,9 @@ changes nothing the second time.
   above for a given list; plan is create/update/unchanged and idempotent; each refusal above,
   including a same-named, same-shaped policy with no recorded id (never adopted), a recorded id
   whose resource has another name or hostname, and one differently named app on the apex; a
-  recorded id answering 404 → create and the new id printed; dry run makes only `GET` calls; apply writes policies before the app, in order; stdout and
+  recorded id answering 404 → create and the new id printed; a token matched only by Client ID
+  (a same-named token with another `client_id` is not admitted; no match, a disabled match or
+  two matches stop everything); dry run makes only `GET` calls; apply writes policies before the app, in order; stdout and
   stderr never contain a domain, an address or the token, including when the mocked API's error
   message echoes an address; a missing setting is named and nothing is called; the script
   spells no URL (the existing `test_the_scripts_spell_no_url` pattern).
@@ -488,9 +507,9 @@ fetch, no `DATA` read, no origin `fetch`, no log line containing the address):
 
 ### 6.2 Page (`web/tests/http-login.test.ts`)
 
-A redirected response, a cross-origin `url`, and a 401 `login_required` each throw
-`ChallengeError`; a 401 of another code does not. "Sign out" renders only when `login` is
-`access`.
+An `opaqueredirect` response and a 401 `login_required` each throw `ChallengeError`; a 401 of
+another code, a 503 and a rejected fetch do not; every API request is sent with `redirect:
+"manual"`. "Sign out" renders only when `login` is `access`.
 
 ### 6.3 Production (`web/e2e/preview.spec.ts`, extended; `scripts/smoke_preview.sh`)
 
@@ -501,7 +520,11 @@ and `x-ps-source`. The deployed Worker's active version has `PS_LOGIN` equal to 
 value (the existing version-view pattern at `preview.spec.ts:44-68`). The Access app for the
 hostname is listed once by the API with the policy names of 4.1 and `session_duration`
 `720h`, read with the account token (its `Access: Apps and Policies Write` covers the read,
-question 6b). No test enters a code or opens a keyed link.
+question 6b), and matches the desired state of 4.12 exactly: public destinations
+`["portfoliosight.ai"]` and no other app covering it, `Smoke tests` with only `service_token`
+rules, as many as Client IDs in the env file, `Testers` with only `email_domain` and `email`
+rules, as many as the env file's domains and addresses, require and exclude empty on both. No
+test enters a code or opens a keyed link.
 
 ### 6.4 Static
 
@@ -687,5 +710,5 @@ they were asked.
 Settled as builder's call: the 401 page's look (the preview page's style), the app display
 name "PortfolioSight", the 5-minute certs cache, the `login` field on `/api/tier`, the sign-out
 link's place (Settings), the global session check in step 7, which runbook heading records
-the steps, the seat warning threshold (40 of 50), and the script's matching of service tokens
-by the name prefix `portfoliosight-smoke` (4.12).
+the steps, the seat warning threshold (40 of 50), the script's ownership by recorded id, and its
+matching of the smoke token by Client ID rather than name (4.12).

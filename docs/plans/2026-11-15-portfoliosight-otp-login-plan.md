@@ -88,7 +88,7 @@ login of spec 5 is revisited at the owner's word, with "passcodes" to define the
 | `web/wrangler.jsonc` | 1, 4 | `PS_LOGIN: "off"` (PR 1); `"access"` (PR 4) |
 | `web/tests/worker-access.test.ts` | 1 | new |
 | `web/tests/worker-admin.test.ts` | 1 | one case for `login` |
-| `web/src/api/http.ts`, `web/src/state/store.ts` | 1 | `ChallengeError` on redirect or 401 `login_required`; `Tier.login` |
+| `web/src/api/http.ts`, `web/src/state/store.ts` | 1 | `redirect: "manual"`; `ChallengeError` on `opaqueredirect` or 401 `login_required`; `Tier.login` |
 | `web/src/sections/Settings.tsx`, `web/src/copy.ts`, `web/src/controls/ShareDialog.tsx`, `web/src/App.tsx` | 1 | "Sign out"; share hint |
 | `web/tests/http-login.test.ts`, `web/tests/copy.test.ts` | 1 | new; the copy needle |
 | `web/tests/bundle-hygiene.test.ts` | 1 | three forbidden strings |
@@ -261,12 +261,14 @@ subject: "email" | "common_name" } | { ok: false; reason: "missing" | "invalid" 
   - `web/tests/worker-admin.test.ts`: `GET /api/tier` body is `{ tier, menu_max, login:
     "off" }` with `PS_LOGIN` unset and `login: "access"` with it on (and a valid token); no
     other field.
-  - `web/tests/http-login.test.ts` (jsdom not needed; stub `fetch`): `fetchPresets` throws
-    `ChallengeError` when the response has `redirected: true`; when `response.url` is
-    `https://unit.cloudflareaccess.com/...`; when the status is 401 with body
-    `{"error":{"code":"login_required"}}`; and does not throw `ChallengeError` for 401 with
-    another code or for 503 (today's errors). `fetchTier` parses `login` and defaults to
-    `"off"` when absent (so an older Worker answer still works).
+  - `web/tests/http-login.test.ts` (jsdom not needed; stub `fetch`): every request the module
+    sends carries `redirect: "manual"` (assert on the stub's `init`); `fetchPresets` throws
+    `ChallengeError` when the response has `type: "opaqueredirect"` (status 0, as the stub
+    builds it); when the status is 401 with body `{"error":{"code":"login_required"}}`; and
+    does not throw `ChallengeError` for 401 with another code, for 503 (today's errors), or
+    when the stub rejects with a `TypeError` (a network failure stays a network failure: no
+    reload). `fetchTier` parses `login` and defaults to `"off"` when absent (so an older
+    Worker answer still works).
   - `web/tests/settings-signout.test.tsx` (`@vitest-environment jsdom`, after
     `web/tests/settings-exclusions.test.tsx`): `Settings` with `login: "access"` renders a link
     with text "Sign out" and `href="/cdn-cgi/access/logout"`; with `login: "off"` it renders
@@ -274,8 +276,9 @@ subject: "email" | "common_name" } | { ok: false; reason: "missing" | "invalid" 
   - `web/tests/copy.test.ts`: the needle set gains `signOut` and the new `sharePreview` text
     of spec 8.
 - [ ] Implement: `web/worker/admin.ts:224-231` (`serveTier` takes `env.PS_LOGIN`); `web/src/api/http.ts`
-  (`tierSchema` adds `login: z.enum(["off", "access"]).default("off")`; the three
-  `ChallengeError` conditions in the shared response check next to `:69`);
+  (`tierSchema` adds `login: z.enum(["off", "access"]).default("off")`; `redirect: "manual"` on
+  the shared request builder; the two `ChallengeError` conditions in the shared response check
+  next to `:69`);
   `web/src/state/store.ts` keeps `login` in the tier state; `web/src/sections/Settings.tsx`
   gets a `login` prop and the link; `web/src/App.tsx` passes it; `web/src/copy.ts` adds
   `signOut` and changes `sharePreview`.
@@ -343,11 +346,21 @@ Starts after PR A merges. Questions 4 (y) and 6 (b) were answered on 2026-12-09.
     `GET /accounts/<id>/access/apps?per_page=1000` with `CLOUDFLARE_API_TOKEN` (its
     `Access: Apps and Policies Write` covers the read, question 6b; the test only reads)
     through a small `run` of `curl` as `helpers.run` does for other commands, or
-    Playwright's `request`; exactly one app whose `domain` is `portfoliosight.ai`; none whose
-    domain starts with `www.` or ends with `workers.dev` or `portfoliosight.ai/`;
-    `session_duration` `720h`; its policies' names are exactly `Smoke tests` (decision
-    `non_identity`, the API's name for Service Auth) and `Testers` (decision `allow`); no policy `include` has a key other than
-    `email_domain`, `email`, `service_token`. Addresses in the response are never printed
+    Playwright's `request`; the result must be one page (`result_info.total_pages` 1, else
+    fail). Each app's hostnames are read as the runbook's readback check 1 reads them (the
+    `uri` of every `destinations` entry of type `public`, then `self_hosted_domains`, then
+    `domain`). Exactly one app has `portfoliosight.ai` among them, and its hostnames are
+    exactly `["portfoliosight.ai"]`; no app of the account has a hostname that is `*`, a
+    wildcard whose suffix `portfoliosight.ai` ends with, `www.portfoliosight.ai`,
+    `api.portfoliosight.ai`, or `portfoliosight.ai/` plus a path; the app's `type` is
+    `self_hosted` and `session_duration` `720h`. Its policies, in order: `Smoke tests`
+    (decision `non_identity`, the API's name for Service Auth) whose `include` keys are all
+    `service_token` and whose count is 1 plus 1 if `PS_ACCESS_CLIENT_ID_NEXT` is set; then
+    `Testers` (decision `allow`) whose `include` keys are all `email_domain` or `email`, with
+    as many `email_domain` rules as entries in `PS_ACCESS_DOMAINS` and as many `email` rules as
+    in `PS_ACCESS_EMAILS`; `require` and `exclude` empty on both; no third policy. This is the
+    desired state of spec 4.12, so a loosened policy (one rule more, a foreign key, a third
+    policy) or a second hostname fails the test. Addresses in the response are never printed
     (the assertion messages name counts only, and go through `redact`).
 - [ ] `Site.get/post` gain `{ token?: boolean }` beside `{ gate?: boolean }`.
 - [ ] Commit.
@@ -387,10 +400,13 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
     `Testers`, decision `allow`, include `[{"email_domain": {"domain": d1}}, {"email_domain":
     {"domain": d2}}, {"email": {"email": a1}}]`, `require` and `exclude` empty, no
     `session_duration`.
-  - `test_smoke_policy_admits_every_matching_token`: tokens named `portfoliosight-smoke`,
-    `portfoliosight-smoke-2027` (enabled) and `other` → `Smoke tests`, decision `non_identity`,
-    two `service_token` rules by `token_id`; a disabled matching token is left out; no match →
-    `ValueError` naming the prefix.
+  - `test_smoke_policy_admits_exactly_the_given_client_ids`: a token list with one token whose
+    `client_id` is `PS_ACCESS_CLIENT_ID`, one named `portfoliosight-smoke-2027` with another
+    `client_id`, and `other` → `Smoke tests`, decision `non_identity`, one `service_token` rule
+    with the first token's `id` (the same-named token is not admitted); with
+    `PS_ACCESS_CLIENT_ID_NEXT` set to the second token's `client_id` → two rules. `parametrize`
+    the refusals: no token with the Client ID, the matching token disabled, two tokens with one
+    Client ID → `ValueError` that does not contain the Client ID.
   - `test_app_body_is_exactly_the_spec_app`: name `PortfolioSight`, `type` `self_hosted`,
     `domain` `portfoliosight.ai`, one public destination, `session_duration` `720h`,
     `allowed_idps` `[otp_id]`, `auto_redirect_to_identity` true, `app_launcher_visible` false,
@@ -422,8 +438,8 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
 - [ ] Implement `scripts/cloudflare_access.py`: `parse_lists(domains, emails)`,
   `build_testers_policy`, `build_smoke_policy(tokens)`, `build_app(otp_id, smoke_id,
   testers_id)`, `plan(existing, desired, recorded_ids)`, `refuse_covering_apps(apps)`,
-  `refuse_unrecorded_names(policies, apps, recorded_ids)`; `SMOKE_TOKEN_PREFIX =
-  "portfoliosight-smoke"`, `SESSION = "720h"`, `HOSTNAME = "portfoliosight.ai"`, `ID_SETTINGS =
+  `refuse_unrecorded_names(policies, apps, recorded_ids)`, `smoke_token_ids(tokens,
+  client_ids)`; `SESSION = "720h"`, `HOSTNAME = "portfoliosight.ai"`, `ID_SETTINGS =
   {"PortfolioSight": "PS_ACCESS_APP_ID", "Smoke tests": "PS_ACCESS_SMOKE_POLICY_ID", "Testers":
   "PS_ACCESS_TESTERS_POLICY_ID"}`.
 - [ ] Tests pass; `ruff check . && ruff format --check . && pyright .`; commit.
@@ -448,8 +464,11 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
     no write (`unchanged` three times); a second run without them is refused (nothing adopted).
   - `test_apply_updates_in_place_by_id`: ids recorded, the `Testers` policy at its id has one
     rule fewer → one update to that id; the app untouched.
-  - `test_a_missing_setting_is_named_and_nothing_is_called` treats the three id settings as
-    optional (empty allowed) and the five others as required.
+  - `test_a_missing_setting_is_named_and_nothing_is_called` treats the three id settings and
+    `PS_ACCESS_CLIENT_ID_NEXT` as optional (empty allowed) and the six others
+    (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_BASE`,
+    `PS_ACCESS_DOMAINS`, `PS_ACCESS_EMAILS`, `PS_ACCESS_CLIENT_ID`) as required; stdout and
+    stderr never carry a Client ID (it is in the redaction set, like the API token).
   - `test_an_api_error_echoing_an_address_is_redacted`: the mock answers 400 with a message
     containing an address and a domain from the lists → stderr shows `[redacted]` for both and
     the exit is `EXIT_API`.
