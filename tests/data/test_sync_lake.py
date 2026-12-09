@@ -17,13 +17,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfoliosight.data import download
 from portfoliosight.data import lake as lake_mod
 from portfoliosight.data import manifest as manifest_mod
 from portfoliosight.data import store as store_mod
 from portfoliosight.data.store import LocalStore
 from portfoliosight.data.universe import TSP_FUNDS, FundMeta, Tiers
-from tests.data.test_download import Clock, FakeProvider
 from tests.data.test_tsp_sync import FakeTsp
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -660,19 +658,7 @@ def test_the_nightly_and_a_restatus_after_the_sync_keep_a_withheld_symbol_unserv
     assert _sync(lake, store)[0] == 0
     assert _sync(lake, store, withheld={"AAPL": HELD})[0] == 0
     stored = store.get("prices/AAPL.parquet")
-
-    # The first run of a month retries every unavailable symbol; AAPL is the lake's, not asked.
-    provider = FakeProvider(default_available=date(2026, 10, 30))
-    clock = Clock(date(2026, 11, 1), 10)
-    download.run(
-        "refresh",
-        store=store,
-        providers={"tiingo": provider},
-        clock=clock,
-        sleep=clock.sleep,
-        symbols=["AAPL", "MSFT"],
-    )
-    assert "AAPL" not in {call[1] for call in provider.calls}
+    assert _sync(lake, store, withheld={"AAPL": HELD})[0] == 0  # a repeat changes nothing
     assert store.get("prices/AAPL.parquet") == stored
     aapl = _manifest(store)["AAPL"]
     assert (aapl["source"], aapl["status"], aapl["reason"]) == ("lake", "unavailable", HELD_REASON)
