@@ -44,7 +44,7 @@ def image(tmp_path_factory: pytest.TempPathFactory):
         yield None
         return
     context = tmp_path_factory.mktemp("image-context") / "tree"
-    for name in ("pyproject.toml", "README.md", ".dockerignore"):
+    for name in ("pyproject.toml", "uv.lock", "README.md", ".dockerignore"):
         context.mkdir(exist_ok=True)
         shutil.copy2(ROOT / name, context / name)
     for folder in ("portfoliosight", "qse", "data", "deploy"):

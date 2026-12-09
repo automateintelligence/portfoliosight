@@ -2,6 +2,7 @@
 # Research runs, personal holdings, virtualenvs, the front end and its build stay out.
 *
 !pyproject.toml
+!uv.lock
 !README.md
 !portfoliosight
 !data
