@@ -121,3 +121,13 @@ Needs Jeff: merge #190 and #194; approve the order above; a second split-history
 - QSE plan PR Q3 (evening price run, retries, verdict, alerts) started off QSE main on `feat/evening-price-run-alerts` (worktree `.claude/worktrees/evening-price-run`), opus high. The QSE Step 2 session had no objection: not stacked on its #188/#192/#195/#196/#197; rebase on whichever merges first. Design notes from it are in the build brief (run_at passed from main, breaker count in one place for #192, a raised step counts as not finished for #196).
 - QSE #199 (plan Q3) built: 9 task commits, Codex rounds 1-2 fixed (6 findings), `make ci-local` 2661 passed at 744d0e60, 0 bot threads. Round 3 left one P1 open (state folder unwritable after a same-day ok: the retry skips; the failure alert still goes out); loop stopped at 3 rounds. Needs Jeff: that P1 (accept as a stated limit, or a fail-closed fix), and one existing test not in the plan's list (`test_a_schwab_failure_never_brings_a_yfinance_price`: 503 now retried, request list 1 -> 3). Then mergeable; rebases on whichever QSE Step 2 PR merges first.
 - QSE #199 ready (Marshal's call on both questions): round 3 P1 fixed fail-safe in ebadbc4d; test change 1 -> 3 Schwab calls approved and named in the PR body. `make ci-local` 2662 passed. Needs Jeff's merge.
+
+## Update 2026-12-09 (overnight; Jeff's answers through Marshal 3)
+
+- Merged on MSL-1: PS #219 (52c48da), PS #220 (6d912b8), QSE #194 (0ea1eb54). PS #218 merged by another session.
+- PS-Div-Q2 (D3) a and Q3 b: building. PS #222 (A-PS-10 adds fred.stlouisfed.org, exact match) ready; merge approved (Q11). #221 gets P2.9 plus gate changes A-PS-07, A-PS-59 (seven unlisted pins of the 3-session rule change with them, under D3). QSE #201 (lake records `started_at`, start of the last daily price run) ready; merge approved (Q12). Next: P4 (A-PS-30) on #221, then P5 (A-PS-02, 03, 04, 06, 10, 14).
+- PS-Div-Q7 (`p` key, A-PS-36/51) and Q8 (A-PS-25 engine tests only, A-PS-65 1800 s): agents building own PRs.
+- PS-Div-Q9 done: 23 files saved on `wip/v3-review-fixes-uncommitted-2026-12-09` (c552198); #209 branch and worktree deleted.
+- PS-Div-Q10: QSE #202 retires `scripts/pull_from_ks001.sh` (laptop check clean; root crontab unreadable); merge approved.
+- PS-Div-Q13 a: refreeze `.frozen` for the 14 drifted checks after #222. Hygiene exclusion of `freeze_fixed_risk_inputs.py` removed after #222.
+- Full suites on the devbox now run one at a time under `flock ~/.cache/devbox-fullsuite.lock` (Marshal's rule). No deploy until Jeff (PS-Div-Q6).
