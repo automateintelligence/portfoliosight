@@ -43,6 +43,7 @@ def ignored(path: str) -> bool:
 def test_only_the_package_and_committed_data_enter_the_context():
     for kept in (
         "pyproject.toml",
+        "uv.lock",
         "README.md",
         "portfoliosight/api/app.py",
         "portfoliosight/engine/tensor.schema.json",

@@ -108,3 +108,16 @@ PRs (quant-scenario-engine unless noted): #190 ready; #194 ready; #191 draft, pa
 Merge order: #190, then the real load on the laptop **without `--load-only`** (that mode writes the run date's possibly unfinished bar, lake_start.py:1399; P2 recorded on #190), then #188. #193 rebases on #190. #194 any time.
 
 Needs Jeff: merge #190 and #194; approve the order above; a second split-history source (would let MUFG, TM, SIEGY, AZN, UNCRY load; breaks the Schwab plus yfinance rule); the Tiingo to lake switch (locked checks); deploy main; `p` key; suite time limits; #209 and v3-review-fixes cleanup; whether `scripts/pull_from_ks001.sh` (QSE, KS-001 era, would overwrite the laptop lake) is retired.
+
+## Update 2026-12-05 (Marshal 3, 75% push)
+
+- portfoliosight #219 ready (plan P1b: QSE list copy, 633 symbols at QSE 9ff1c34; order test). #220 ready (plan P3: "prices as of" note).
+- portfoliosight #221 (plan P2.1-P2.8 plus the rest of P2.2 and the one-time archive, Marshal's y on both): full suite 2416 passed; second Codex loop stopped at round 3 with one open P1, a race with the KS-001 nightly. Merge only with or just before P4, so it waits on D3. More test expectations changed than the plan listed (each listed in the PR body).
+- Locked check A-PS-10 fails on main: FRED URL in `scripts/freeze_fixed_risk_inputs.py:93` (since #190, 2026-11-11). Needs Jeff: read it from the environment, or approve the host.
+- GOLD is still on QSE's fetch list after #214 (the export never removes); harmless, a QSE list edit later.
+
+### Later 2026-12-05 (session "Finish diversification 3")
+
+- QSE plan PR Q3 (evening price run, retries, verdict, alerts) started off QSE main on `feat/evening-price-run-alerts` (worktree `.claude/worktrees/evening-price-run`), opus high. The QSE Step 2 session had no objection: not stacked on its #188/#192/#195/#196/#197; rebase on whichever merges first. Design notes from it are in the build brief (run_at passed from main, breaker count in one place for #192, a raised step counts as not finished for #196).
+- QSE #199 (plan Q3) built: 9 task commits, Codex rounds 1-2 fixed (6 findings), `make ci-local` 2661 passed at 744d0e60, 0 bot threads. Round 3 left one P1 open (state folder unwritable after a same-day ok: the retry skips; the failure alert still goes out); loop stopped at 3 rounds. Needs Jeff: that P1 (accept as a stated limit, or a fail-closed fix), and one existing test not in the plan's list (`test_a_schwab_failure_never_brings_a_yfinance_price`: 503 now retried, request list 1 -> 3). Then mergeable; rebases on whichever QSE Step 2 PR merges first.
+- QSE #199 ready (Marshal's call on both questions): round 3 P1 fixed fail-safe in ebadbc4d; test change 1 -> 3 Schwab calls approved and named in the PR body. `make ci-local` 2662 passed. Needs Jeff's merge.
