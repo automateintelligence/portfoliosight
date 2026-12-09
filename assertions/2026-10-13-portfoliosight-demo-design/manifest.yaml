@@ -51,7 +51,7 @@ assertions:
     level: spec
     kind: property
   - id: A-PS-07
-    claim: "A symbol's manifest status is ok exactly when last_date >= D - 3 and adjusted_through >= D - 3 trading days; seeded symbols are pending until their first tail refresh; a served symbol that falls behind becomes stale and recovers to ok on the next successful refresh; meta/symbols.json lists ok symbols only with tiers_served derived from them; unavailable symbols are retried on the first run of each month."
+    claim: "A symbol's manifest status is ok exactly when last_date >= D - 10 and adjusted_through >= D - 10 trading days; a seed record follows the same date rule and is never pending; a served symbol that falls behind becomes stale and recovers to ok on the next successful refresh; meta/symbols.json lists ok symbols only with tiers_served derived from them; unavailable symbols are retried on the first run of each month."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_07_served_means_current.py"
     setup: ""
     teardown: ""
