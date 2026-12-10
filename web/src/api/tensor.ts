@@ -120,7 +120,8 @@ const schema = z.strictObject({
           fetched_at: text,
           last_close: optional,
           // The day of last_close: a served fund may lag the tensor's asof by up to ten sessions
-          // (spec 2026-11-16 7.1). Tensors stored before the field existed lack it; their closes are on asof.
+          // (single price source spec 7.1). Tensors stored before the field existed lack it; their
+          // closes are on asof.
           last_close_date: date.nullable().optional(),
         }),
       )

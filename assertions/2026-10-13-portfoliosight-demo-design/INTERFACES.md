@@ -148,7 +148,7 @@ the docstring is authoritative for that test.
   assertions file.
 - A-PS-10 has no exception for deployment or smoke scripts. Every `http(s)://` literal in a
   `*.py`, `*.sh` or shebang file under `portfoliosight/data|engine|api|jobs` and `scripts/` must
-  be on one of the four allowed hosts, comments included. Deployment scripts take API base URLs
+  be on one of the five allowed hosts, comments included. Deployment scripts take API base URLs
   from environment variables or arguments, never from literals.
 - Share caps (A-PS-38, A-PS-64): a request carrying a valid `x-ps-gate` header is exempt from the
   per-IP share caps (1 per minute, 3 per day); the global daily cap still applies to it. Per-IP

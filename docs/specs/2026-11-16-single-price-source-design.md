@@ -19,6 +19,8 @@ Paths are in the PortfolioSight repo unless they start with `QSE:` (the quant-sc
 11. **The requested tickers are added:** 29 from the site's request log (section 4.1).
 12. **The lake's R2 backup is parked.** QSE pull request #181 is a draft. "get everything formatted and updating daily how we want/need it, and then can move the backup to R2 and possibly devbox or another server at some point. Not now, but develop with that in mind." This spec's pull requests do no backup work; new code follows section 11.
 
+13. **Prices are used internally, not shown publicly (owner ruling, 2026-12-09, decision board PS-Div-Q21).** "We are NOT showing their prices publicly! We are using prices internally." Schwab and yfinance prices feed the lake and the engine's computed results; the site does not publish those providers' price data. Data licensing for these prices is settled by this ruling: do not raise it again. The footer's wording about price sources is a separate open question (PS-Div-Q20).
+
 Standing facts: EODHD fundamentals is paused until 2027-01-16 (the API returns 403); EODHD options keeps working. Neither touches prices: EODHD's price, dividend and split requests were refused long before the pause (2.4, fact 2).
 
 ## 2. What was checked

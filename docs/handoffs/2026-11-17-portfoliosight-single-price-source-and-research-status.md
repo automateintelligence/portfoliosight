@@ -121,3 +121,66 @@ Needs Jeff: merge #190 and #194; approve the order above; a second split-history
 - QSE plan PR Q3 (evening price run, retries, verdict, alerts) started off QSE main on `feat/evening-price-run-alerts` (worktree `.claude/worktrees/evening-price-run`), opus high. The QSE Step 2 session had no objection: not stacked on its #188/#192/#195/#196/#197; rebase on whichever merges first. Design notes from it are in the build brief (run_at passed from main, breaker count in one place for #192, a raised step counts as not finished for #196).
 - QSE #199 (plan Q3) built: 9 task commits, Codex rounds 1-2 fixed (6 findings), `make ci-local` 2661 passed at 744d0e60, 0 bot threads. Round 3 left one P1 open (state folder unwritable after a same-day ok: the retry skips; the failure alert still goes out); loop stopped at 3 rounds. Needs Jeff: that P1 (accept as a stated limit, or a fail-closed fix), and one existing test not in the plan's list (`test_a_schwab_failure_never_brings_a_yfinance_price`: 503 now retried, request list 1 -> 3). Then mergeable; rebases on whichever QSE Step 2 PR merges first.
 - QSE #199 ready (Marshal's call on both questions): round 3 P1 fixed fail-safe in ebadbc4d; test change 1 -> 3 Schwab calls approved and named in the PR body. `make ci-local` 2662 passed. Needs Jeff's merge.
+
+## Update 2026-12-09 (overnight; Jeff's answers through Marshal 3)
+
+- Merged on MSL-1: PS #219 (52c48da), PS #220 (6d912b8), QSE #194 (0ea1eb54). PS #218 merged by another session.
+- PS-Div-Q2 (D3) a and Q3 b: building. PS #222 (A-PS-10 adds fred.stlouisfed.org, exact match) ready; merge approved (Q11). #221 gets P2.9 plus gate changes A-PS-07, A-PS-59 (seven unlisted pins of the 3-session rule change with them, under D3). QSE #201 (lake records `started_at`, start of the last daily price run) ready; merge approved (Q12). Next: P4 (A-PS-30) on #221, then P5 (A-PS-02, 03, 04, 06, 10, 14).
+- PS-Div-Q7 (`p` key, A-PS-36/51) and Q8 (A-PS-25 engine tests only, A-PS-65 1800 s): agents building own PRs.
+- PS-Div-Q9 done: 23 files saved on `wip/v3-review-fixes-uncommitted-2026-12-09` (c552198); #209 branch and worktree deleted.
+- PS-Div-Q10: QSE #202 retires `scripts/pull_from_ks001.sh` (laptop check clean; root crontab unreadable); merge approved.
+- PS-Div-Q13 a: refreeze `.frozen` for the 14 drifted checks after #222. Hygiene exclusion of `freeze_fixed_risk_inputs.py` removed after #222.
+- Full suites on the devbox now run one at a time under `flock ~/.cache/devbox-fullsuite.lock` (Marshal's rule). No deploy until Jeff (PS-Div-Q6).
+
+### Later 2026-12-09 (overnight)
+
+- Merged: QSE #201 (`d8c32a45`, lake records `started_at`), QSE #202 (`54c3684b`, `pull_from_ks001.sh` retired), PS #222 (`1c69f27`, A-PS-10 allows fred.stlouisfed.org), PS #227 (`7c52be6`, A-PS-36/38/41/46/51 refrozen), PS #226 (`f4c7a30`, hygiene scans the FRED freezer). QSE #191 closed (PS-Div-Q5).
+- Open, waiting on the board: PS #223 (`p` key, Q17), PS #224 draft (P4, A-PS-30; Q14 A-PS-31 setup, Q16 overlap limit), PS #225 (A-PS-25 fixed; A-PS-65 needs Q15), refreeze of the other nine (Q18). PS #221 merges with #224. QSE #190, #199 wait on PS-QSE-Q17 after QSE Step 2's update pass.
+- Next: P5 (retire Tiingo; A-PS-02, 03, 04, 06, 10, 14) stacked on #224.
+- P5 built: PS #228 draft, stacked on #224 (gate changes A-PS-02, 03, 04, 10; A-PS-06 and A-PS-14 retired; A-PS-07 second change; Tiingo code removed, label kept in stored data). Full suite held until P4 settles. Freezer keeps cache-only path (PS-Div-Q19 a, Marshal's call). Footer wording is PS-Div-Q20 (A-PS-48).
+- Stack merge order: #221, #224, #228. Waiting on the board: PS-Div-Q14, Q15, Q16, Q17, Q18, Q20; PS-QSE-Q17. Full suites on the devbox: one per session, via ~/.local/bin/suite-slot; targeted runs capped at 2 workers.
+
+## Wind-down 2026-12-09 10:59 PST (budget stop, 91% weekly; Marshal 3)
+
+All branches pushed; no runs of this session in flight. Nothing new starts until Jeff lifts the stop.
+
+**Merged 2026-12-09:** PS #219, #220, #222, #226, #227; QSE #194, #201, #202. QSE #191 closed.
+
+**Open PRs**
+
+| PR | What | State | Waits on |
+|---|---|---|---|
+| PS #221 | P2 + P2.9; A-PS-07, A-PS-59 | ready; full suite 2420 | merges with #224 |
+| PS #224 (draft) | P4: nightly fetches nothing, publish gate; A-PS-30 | built, 3 Codex rounds; full suite not run | PS-Div-Q14 (A-PS-31 setup), PS-Div-Q16 (overlap limit) |
+| PS #228 (draft) | P5: Tiingo removed; A-PS-02, 03, 04, 07, 10; A-PS-06, 14 retired | built, Codex 1 round clean; full suite not run | #224; PS-Div-Q20 (footer, A-PS-48) |
+| PS #223 | `p` key in A-PS-36, A-PS-51 | ready; full suite 2290 | PS-Div-Q17 (merge) |
+| PS #225 | A-PS-25 engine tests only (green); A-PS-65 1800 s (still red) | full suite not run | PS-Div-Q15 (A-PS-65 limit; README 64 of 60 lines) |
+| QSE #190 | loader repairs bad Schwab days at load | ready (needs update after Step 2's merges) | PS-QSE-Q17 (order), then the laptop load |
+| QSE #199 | Q3 evening run, retries, verdict, alerts | ready (needs update after Step 2's merges; conflicts with #192/#195 resolved by rebase) | PS-QSE-Q17 |
+
+**Merge order:** PS: #223 and #225 any time after their answers; #221 then #224 then #228 together. QSE: Step 2's #193, #196, #197, then #190 and the real laptop load, then #188 and #199.
+
+**Also with Jeff:** PS-Div-Q18 (approve four past locked-check edits so nine checks refreeze), PS-Div-Q21 (Schwab and Yahoo data licences: settle before any of their prices reach a public page; no deploy and no price-design change until then), PS-Div-Q6 (deploy).
+
+**On resume:** run the held full suites one at a time via `~/.local/bin/suite-slot` (#224, then #228, then #225); targeted runs capped at 2 workers.
+
+## Owner ruling 2026-12-09 12:2x PST (via Marshal 3)
+
+- PS-Div-Q21 settled: "We are NOT showing their prices publicly! We are using prices internally." Data licensing for Schwab and yfinance prices does not arise; P4 and P5 proceed as designed. Recorded as decision 13 in docs/specs/2026-11-16-single-price-source-design.md. Do not raise it again. PS-Div-Q20 (footer wording) stays open.
+- Budget stop lifted 12:04 PST. QSE #199 updated over #201/#202/#192/#195 (332387ae; 408 targeted tests pass); its full check runs when a slot is free.
+
+## Daily ceiling stop 2026-12-09 16:08 PST (Jeff: 25% per day this week, via Marshal 3)
+
+Nothing running; every branch pushed. Resume after midnight Pacific.
+
+| PR | head | state | waits on |
+|---|---|---|---|
+| PS #223 | b898575 | full check passed (2290 passed) | PS-Div-Q17 |
+| PS #225 | 684b392 | full check passed (2290 passed) | PS-Div-Q15 |
+| PS #221, #224, #228 | - | stack; #224/#228 full suites held | PS-Div-Q14, Q16 |
+| QSE #199 | 332387ae | ci-local passed (2731 passed) | board question sent: merge now (rec) or after #188 |
+| QSE #190 | 6d227f9e | main merged in; ci-local passed (2731 passed) | board question sent: merge, laptop dry run, then real load (rec) |
+
+- PS-Div-Q6 answered b: deploy and live smoke test after the PS merges. PS-QSE-Q17 answered a: order #200, #192, #195 (merged), #190 and the load, #188, #193, #196, #197; each merge and the load still need Jeff's word.
+- Open board: PS-Div-Q14 to Q18, Q20, plus the two QSE questions above.
+- **On resume:** once the #190 board question is answered, write the laptop dry-run and load commands; then run the held suites one at a time via suite-slot (#224, then #228).
