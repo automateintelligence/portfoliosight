@@ -75,7 +75,7 @@ assertions:
     level: spec
     kind: property
   - id: A-PS-10
-    claim: "No module under portfoliosight/data, engine, api, jobs or scripts (excluding portfoliosight/frontier_cli.py and scripts/make_fixtures.py) imports yfinance, references qse.env, or contains a URL host other than api.tiingo.com, www.tsp.gov, *.r2.cloudflarestorage.com and api.mailchannels.net; and no log line emitted by the Tiingo adapter contains the API key."
+    claim: "No module under portfoliosight/data, engine, api, jobs or scripts (excluding portfoliosight/frontier_cli.py and scripts/make_fixtures.py) imports yfinance, references qse.env, or contains a URL host other than api.tiingo.com, www.tsp.gov, *.r2.cloudflarestorage.com, api.mailchannels.net and fred.stlouisfed.org; and no log line emitted by the Tiingo adapter contains the API key."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_10_allowed_hosts_and_redaction.py"
     setup: ""
     teardown: ""

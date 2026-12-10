@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SymbolEntry } from "../api/http";
 import type { Tensor } from "../api/tensor";
 import type { TickerSource } from "../api/tickerShape";
-import { fundsCount, fundsTotal, fundsUpTo, menuFull, menuNeedsMore, plain, uploadCatalogLoading, uploadSkipped, uploadTooBig, uploadUnreadable } from "../copy";
+import { fundsCount, fundsTotal, fundsUpTo, menuFull, menuNeedsMore, plain, pricesAsOf, uploadCatalogLoading, uploadSkipped, uploadTooBig, uploadUnreadable } from "../copy";
 import { amountText, money, parseAmount, pct } from "../format";
 import { amountsToWeights, fundsWithPrices, percentShown, percentTotal, scaleTo100 } from "../math/amounts";
 import { MIN_FUNDS, withoutPrices, type Row, type Unit, type UploadReport } from "../state/store";
@@ -112,6 +112,12 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
   const excluded = useMemo(() => new Map((tensor?.universe.excluded ?? []).map((e) => [e.id, e.reason])), [tensor]);
   const included = useMemo(() => new Set((tensor?.universe.funds ?? []).map((f) => f.id)), [tensor]);
   const servedIds = useMemo(() => (symbols ? new Set(symbols.map((s) => s.id)) : null), [symbols]);
+  // A fund whose last close is before the plotted results' date: its own day, to show in its row.
+  const behindAsof = useMemo(() => {
+    const day = new Map<string, string>();
+    for (const f of tensor?.universe.funds ?? []) if (tensor && f.last_close_date && f.last_close_date < tensor.asof) day.set(f.id, f.last_close_date);
+    return day;
+  }, [tensor]);
 
   const anyAmount = list.some((r) => r.amount !== null);
   const total = percentTotal(list.map((r) => r.amount));
@@ -373,6 +379,11 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
                 {reason && (
                   <span className="note" data-testid="excluded-note">
                     {reason}: not used
+                  </span>
+                )}
+                {!reason && behindAsof.has(r.id) && (
+                  <span className="note" data-testid="asof-note">
+                    {pricesAsOf(behindAsof.get(r.id)!)}
                   </span>
                 )}
               </span>
