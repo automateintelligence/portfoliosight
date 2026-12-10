@@ -123,9 +123,10 @@ the docstring is authoritative for that test.
   `stats, torsion, optimize, surface, suggest, stress, caps, builder`.
 - API and nightly: `portfoliosight.api.queue.build_job` (the default `build_fn`; it writes the
   tensor key itself and never over an existing key), `portfoliosight.api.hashing.universe_hash`,
-  `portfoliosight.jobs.nightly.run(*, store, now, providers, build_fn=None)`. The gate decision
-  is the return value of `hmac.compare_digest`, called on every `/v1/` request. Switch off the
-  FastAPI docs routes (`/docs/oauth2-redirect` contains `auth`).
+  `portfoliosight.jobs.nightly.run(*, store, now, build_fn=None)` (no price provider, no network;
+  it publishes only behind the lake gate of `meta/lake.json`, A-PS-30, gate change 2026-12-09).
+  The gate decision is the return value of `hmac.compare_digest`, called on every `/v1/`
+  request. Switch off the FastAPI docs routes (`/docs/oauth2-redirect` contains `auth`).
 - Front end: `web/src/math/amounts.ts` (`amountsToWeights`, `percentTotal`, `tradeDeltas`);
   `web/src/state/url.ts` (`encode`, `decode`, the `UrlState` shape); `web/src/state/store.ts`
   (`createStore`); `web/worker/share.ts` (`handleShare`, `shareLimit`); `ShareDialog` props

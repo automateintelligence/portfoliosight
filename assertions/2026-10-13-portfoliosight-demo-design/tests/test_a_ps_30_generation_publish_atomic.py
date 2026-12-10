@@ -3,17 +3,27 @@
 Claim: the nightly writes meta/{G}/generation.json once, builds each missing preset tensor with
 D_G passed in, switches meta/current.json only after all 18 keys exist, resumes an interrupted run
 without rewriting anything under meta/{G}/, skips to the post-publication steps when current.json
-already points at G, deletes generations older than the previous one, and marks TSP stale (not
-failed) when the tsp.gov fetch breaks.
+already points at G, deletes generations older than the previous one, fetches no prices (no
+provider, no network), and publishes only behind the lake gate: the lake run recorded in
+meta/lake.json started after D_G's session closed and vouches D_G or later; with no lake record,
+an earlier start or an older vouched date it publishes nothing and current.json stays as it was.
+(Gate change 2026-12-09, docs/reviews/2026-12-09_gate-change_a-ps-30-no-fetch-gate.md.)
 
 Pinned interface (the product must provide exactly this):
-- `portfoliosight.jobs.nightly.run(*, store, now, providers, build_fn=None)`: one nightly run
-  (spec §5.4 steps 1-7) against `store`. `now` is a timezone-aware datetime standing for the run's
-  start; D_G and G derive from it (here 2026-10-08 02:00 America/Los_Angeles, so D_G = 2026-10-07
-  and G = "2026-10-07-" + `portfoliosight.engine.ENGINE_VERSION`). `providers` is
-  `{"tiingo": <PriceProvider>, "tsp": <PriceProvider>}` (spec §5.1 Protocol; TSP-* symbols go to
-  "tsp", everything else to "tiingo"); the run uses these and never the network. A provider that
-  returns an empty frame / `None` meta means "no data"; one that raises is a failed fetch.
+- `portfoliosight.jobs.nightly.run(*, store, now, build_fn=None)`: one nightly run (spec §5.4
+  steps 1-7, without the price refresh: single price source spec 2026-11-16 §3.1) against
+  `store`. `now` is a timezone-aware datetime standing for the run's start; D_G and G derive
+  from it (here 2026-10-08 02:00 America/Los_Angeles, so D_G = 2026-10-07 and
+  G = "2026-10-07-" + `portfoliosight.engine.ENGINE_VERSION`). The run takes no price provider
+  and never opens an internet socket (`socket.socket` is replaced here by a class that fails on
+  AF_INET / AF_INET6 and lets a process pool's local AF_UNIX pairs through).
+- The lake record `meta/lake.json`: `{"generated_at", "started_at", "vouched_through",
+  "synced_at", "symbols"}`, the first three naming one synced lake run: `started_at` the UTC
+  ISO start of its daily price run, `vouched_through` the latest date (ISO) it vouches among the
+  symbols taken from it; `symbols` mapping an id to a catalog entry (`source: "lake"`,
+  `adjusted_through` its vouched date) plus a `digest`. The gate: `started_at` after the close of
+  D_G's XNYS session (2026-10-07 20:00 UTC) and `vouched_through` on or after D_G. A refusal is
+  recorded in `meta/status.json` under `errors` with `step` "publish".
 - `build_fn` is called once per preset tensor that is missing, and it is what writes
   `tensors/{G}/{hash}/{lookback}.json` to the store; `None` means the default,
   `portfoliosight.api.queue.build_job` (the same callable the API worker uses). The 16-hex
@@ -25,16 +35,14 @@ Pinned interface (the product must provide exactly this):
   for the 23 Step 2 symbols and for TSP-G/F/C/S/I, six lookbacks each; and, for research2003 (its
   19 holdings with the limits of data/presets.json: funds at most 40%, stocks at most 10%), the
   hash of that requested policy.
-- Provider budget: the run honours `meta/provider_limits.json` (spec §5.2) and the
-  `PS_PROVIDER_*` variables, so with the large limits set here it never sleeps. Scratch files go
-  under `PS_CACHE_DIR`. `meta/status.json` carries an `errors` entry (spec §5.3).
+- Scratch files go under `PS_CACHE_DIR`. `meta/status.json` carries an `errors` entry (spec §5.3).
 - Store, manifest, canonical record, `meta/current.json`, `meta/{G}/generation.json`: shared pins.
 - A real preset tensor declares `schema` 3 and validates against the contract of schema 3,
   `portfoliosight/engine/tensor.schema.json`, loaded by
   `portfoliosight.engine.tensor.load_schema(3)`.
 
 Which leg uses which builder:
-- interrupt, resume, skip, prune, first run, TSP failure: a fast fake `build_fn` (placeholder
+- interrupt, resume, skip, prune, first run, lake gate: a fast fake `build_fn` (placeholder
   tensors); these legs are about orchestration only.
 - asof / "no row after D_G" leg: real builds. Store B (every record carries an extra, fully
   adjusted row dated D_G + 1 with a 3x price) runs with `build_fn=None`, all 18 tensors real.
@@ -53,6 +61,7 @@ import itertools
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import types
@@ -305,6 +314,28 @@ def _manifest_symbols(store) -> dict:
     return doc["symbols"] if isinstance(doc.get("symbols"), dict) else doc
 
 
+# The XNYS session of D_G (Wednesday 2026-10-07) closed at 16:00 EDT, 20:00 UTC.
+LAKE_STARTED_AFTER_CLOSE = "2026-10-08T01:05:00+00:00"  # 18:05 PT, the evening run
+LAKE_STARTED_BEFORE_CLOSE = "2026-10-07T19:50:00+00:00"  # ten minutes before the close
+LAKE_SAVED = "2026-10-08T01:40:00+00:00"
+
+
+def _lake_record(store, *, started_at=LAKE_STARTED_AFTER_CLOSE, vouched=None):
+    """Write `meta/lake.json` as the laptop sync does: every non-TSP catalog entry, taken from
+    the lake (`source: lake`) and vouched through its last date, or through `vouched`."""
+    symbols = {}
+    for sym, entry in _manifest_symbols(store).items():
+        if sym.startswith("TSP-"):
+            continue
+        through = vouched.isoformat() if vouched is not None else entry["last_date"]
+        symbols[sym] = entry | {"source": "lake", "adjusted_through": through, "digest": "gate"}
+    record = {"generated_at": LAKE_SAVED, "synced_at": LAKE_SAVED, "symbols": symbols}
+    record["vouched_through"] = max(e["adjusted_through"] for e in symbols.values())
+    if started_at is not None:
+        record["started_at"] = started_at
+    store.put("meta/lake.json", json.dumps(record).encode())
+
+
 # ---- nightly harness --------------------------------------------------------------------------
 
 NOW = datetime(2026, 10, 8, 2, 0, tzinfo=ZoneInfo("America/Los_Angeles"))  # fixes D_G = 2026-10-07
@@ -412,84 +443,47 @@ class _Builder:
         return None
 
 
-class _FakeProvider:
-    """A PriceProvider (spec §5.1) that replays the seeded records, or fails on demand."""
-
-    def __init__(self, name, frames, *, fail=False):
-        self.name, self._frames, self._fail = name, frames, fail
-        self.calls: list[str] = []
-
-    def fetch_daily(self, symbol, start, end=None):
-        pd = _need("pandas")
-        self.calls.append(symbol)
-        if self._fail:
-            raise RuntimeError(f"gate fault: {self.name} fetch failed (HTTP 503)")
-        cols = ["close", "adj_close", "div_cash", "split_factor"]
-        if symbol not in self._frames:
-            return pd.DataFrame(columns=cols, index=pd.DatetimeIndex([], name="date"), dtype=float)
-        df = self._frames[symbol]
-        out = pd.DataFrame({"close": df["close"].to_numpy()}, index=pd.DatetimeIndex(df["date"]))
-        out["adj_close"] = out["close"]
-        out["div_cash"] = 0.0
-        out["split_factor"] = 1.0
-        out.index.name = "date"
-        out = out[out.index >= pd.Timestamp(start)]
-        return out if end is None else out[out.index <= pd.Timestamp(end)]
-
-    def fetch_meta(self, symbol):
-        self.calls.append(symbol)
-        if self._fail:
-            raise RuntimeError(f"gate fault: {self.name} fetch failed (HTTP 503)")
-        if symbol not in self._frames:
-            return None
-        df = self._frames[symbol]
-        fields = {"name": f"{symbol} gate fund", "kind": "tsp" if self.name == "tsp" else "etf"}
-        fields |= {"first_date": df["date"].iloc[0].date(), "last_date": df["date"].iloc[-1].date()}
-        try:
-            meta_cls = importlib.import_module("portfoliosight.data.providers.base").SymbolMeta
-            return meta_cls(**fields)
-        except Exception:
-            return types.SimpleNamespace(**fields)
+_SOCKETS: list = []
+_REAL_SOCKET = socket.socket
+_NETWORK_FAMILIES = (-1, socket.AF_INET, socket.AF_INET6)  # -1: the default, AF_INET
 
 
-def _providers(frames, *, tsp_fails=False) -> dict:
-    tiingo = {s: f for s, f in frames.items() if not s.startswith("TSP-")}
-    tsp = {s: f for s, f in frames.items() if s.startswith("TSP-")}
-    return {
-        "tiingo": _FakeProvider("tiingo", tiingo),
-        "tsp": _FakeProvider("tsp", tsp, fail=tsp_fails),
-    }
+class _NoNetworkSocket(_REAL_SOCKET):
+    """Stands in for `socket.socket`: the nightly fetches no prices, so it opens no internet
+    socket. Local socket pairs (a process pool's fork server, AF_UNIX) and sockets wrapped
+    around an existing descriptor are let through."""
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        if fileno is None and family in _NETWORK_FAMILIES:
+            _SOCKETS.append((family, type))
+            raise AssertionError("A-PS-30 red: the nightly opened a network socket")
+        super().__init__(family, type, proto, fileno)
 
 
 def _nightly_env(store, monkeypatch, tmp_path):
-    """Scratch cache, a dummy provider key, and a provider budget that never makes the job sleep."""
+    """Scratch cache, no price provider setting, and no network for the rest of the test."""
     monkeypatch.setenv("PS_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setenv("PS_CACHE_MAX_MB", "300")
-    monkeypatch.setenv("TIINGO_API_KEY", "gate-not-a-real-key")
-    monkeypatch.setenv("PS_PROVIDER_REQ_PER_HOUR", "9000")
-    monkeypatch.setenv("PS_PROVIDER_REQ_PER_DAY", "90000")
-    monkeypatch.setenv("PS_PROVIDER_SYMBOLS_PER_MONTH", "100000")
-    limits = {"provider": "tiingo", "tier": "power", "req_per_hour": 9000, "req_per_day": 90000}
-    limits |= {
-        "unique_symbols_per_month": 100000,
-        "measured_on": "2026-10-07",
-        "method": "documented",
-    }
-    store.put("meta/provider_limits.json", json.dumps(limits).encode())
+    for name in ("TIINGO_API_KEY", "PS_NIGHTLY_PROVIDERS", "PS_FIXTURE_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    _SOCKETS.clear()
+    monkeypatch.setattr(socket, "socket", _NoNetworkSocket)
 
 
-def _run_nightly(store, providers, build_fn, *, interrupted=False):
+def _run_nightly(store, build_fn, *, interrupted=False):
     """Call the pinned nightly entry point; an `_Interrupt` is the only tolerated exception."""
     run = getattr(_need("portfoliosight.jobs.nightly"), "run", None)
     if run is None:
         pytest.fail("A-PS-30 red: portfoliosight.jobs.nightly.run is missing")
     try:
-        run(store=store, now=NOW, providers=providers, build_fn=build_fn)
+        run(store=store, now=NOW, build_fn=build_fn)
     except _Interrupt:
         if not interrupted:
             raise
     except Exception as exc:
         pytest.fail(f"A-PS-30 red: the nightly raised {type(exc).__name__}: {exc}")
+    finally:
+        assert not _SOCKETS, f"A-PS-30 red: the nightly opened {len(_SOCKETS)} network socket(s)"
 
 
 def _generation_id() -> str:
@@ -551,7 +545,8 @@ else:
         store = _new_store(tmp_path)
         _nightly_env(store, monkeypatch, tmp_path)
         dates = _sessions(D_G, N_ROWS)
-        frames = _seed_catalog(store, _guide_ids() + TSP_CORE, dates)
+        _seed_catalog(store, _guide_ids() + TSP_CORE, dates)
+        _lake_record(store)
         d_old, d_prev = dates[-3].date(), dates[-2].date()
         g_old, g_prev = f"{d_old.isoformat()}-{version}", f"{d_prev.isoformat()}-{version}"
         _old_generation(store, g_old, d_old, version, current=False)
@@ -568,7 +563,7 @@ else:
 
         # (1) interrupted after the 5th preset tensor
         first = _Builder(store, g, D_G, abort_after=5)
-        _run_nightly(store, _providers(frames), first, interrupted=True)
+        _run_nightly(store, first, interrupted=True)
         assert not first.unreadable, (
             f"build_fn arguments carry no hash/lookback: {first.unreadable[:2]}"
         )
@@ -594,7 +589,7 @@ else:
 
         # (2) rerun: 13 more, presets.json once, pointer switched last
         second = _Builder(store, g, D_G)
-        _run_nightly(store, _providers(frames), second)
+        _run_nightly(store, second)
         assert len(second.calls) == 13, (
             f"the rerun built {len(second.calls)} tensors, expected the 13 missing"
         )
@@ -638,7 +633,7 @@ else:
         # (4) third run: already published, zero builds, nothing under G touched
         mark = len(store.calls)
         third = _Builder(store, g, D_G)
-        _run_nightly(store, _providers(frames), third)
+        _run_nightly(store, third)
         assert third.calls == [] and not third.unreadable, (
             f"a published generation was rebuilt: {third.calls}"
         )
@@ -657,9 +652,10 @@ else:
         g = _generation_id()
         store = _new_store(tmp_path)
         _nightly_env(store, monkeypatch, tmp_path)
-        frames = _seed_catalog(store, _guide_ids() + TSP_CORE, _sessions(D_G, N_ROWS))
+        _seed_catalog(store, _guide_ids() + TSP_CORE, _sessions(D_G, N_ROWS))
+        _lake_record(store)
         first = _Builder(store, g, D_G, abort_after=5)
-        _run_nightly(store, _providers(frames), first, interrupted=True)
+        _run_nightly(store, first, interrupted=True)
         assert first.aborted and len(first.calls) == 5 and not first.unreadable
         assert not store.exists("meta/current.json"), (
             "current.json exists after a half-built first run"
@@ -668,38 +664,54 @@ else:
         assert store.exists(f"meta/{g}/generation.json")
         assert len(store.list(f"tensors/{g}/")) == 5
         assert not _put_index(store, "meta/current.json")
-        _run_nightly(store, _providers(frames), _Builder(store, g, D_G))
+        _run_nightly(store, _Builder(store, g, D_G))
         assert json.loads(store.get("meta/current.json"))["generation"] == g
         assert set(store.list(f"tensors/{g}/")) == _expected_keys(g)
         assert len(_put_index(store, f"meta/{g}/generation.json")) == 1
 
-    def test_tsp_fetch_failure_marks_stale_and_still_publishes(tmp_path, monkeypatch):
+    def test_the_lake_gate_decides_publication_and_nothing_is_fetched(tmp_path, monkeypatch):
+        version = _engine_version()
         g = _generation_id()
         store = _new_store(tmp_path)
         _nightly_env(store, monkeypatch, tmp_path)
-        guide = _guide_ids()
-        # TSP records stop one session before D_G, so the refresh has to call tsp.gov.
-        frames = _seed_catalog(store, guide + TSP_CORE, _sessions(D_G, N_ROWS), short=TSP_CORE)
-        providers = _providers(frames, tsp_fails=True)
+        dates = _sessions(D_G, N_ROWS)
+        _seed_catalog(store, _guide_ids() + TSP_CORE, dates)
+        d_prev = dates[-2].date()
+        g_prev = f"{d_prev.isoformat()}-{version}"
+        _old_generation(store, g_prev, d_prev, version, current=True)
+        pointer = store.get("meta/current.json")
+
+        def refused(why: str) -> None:
+            builder = _Builder(store, g, D_G)
+            _run_nightly(store, builder)
+            assert builder.calls == [], f"{why}: the nightly built {len(builder.calls)} tensors"
+            assert store.get("meta/current.json") == pointer, f"{why}: current.json changed"
+            assert store.list(f"tensors/{g}/") == [], f"{why}: tensors exist under G"
+            assert store.list(f"meta/{g}/") == [], f"{why}: keys written under meta/G/"
+            status = json.loads(store.get("meta/status.json"))
+            steps = [e.get("step") for e in status.get("errors") or [] if isinstance(e, dict)]
+            assert "publish" in steps, f"{why}: meta/status.json records no publish refusal"
+
+        # (a) no lake record at all
+        assert not store.exists("meta/lake.json")
+        refused("no lake record")
+        # (b) a lake run that started before D_G's close and was saved after it
+        _lake_record(store, started_at=LAKE_STARTED_BEFORE_CLOSE)
+        refused("a lake run started before the close")
+        # (c) a record without started_at
+        _lake_record(store, started_at=None)
+        refused("a lake record without started_at")
+        # (d) started after the close, but the latest vouched date is the session before D_G
+        _lake_record(store, vouched=d_prev)
+        refused("an older vouched date")
+        # (e) both hold: the same store publishes G whole
+        _lake_record(store)
         builder = _Builder(store, g, D_G)
-        _run_nightly(store, providers, builder)  # must finish: a TSP failure is not a failed run
-        assert providers["tsp"].calls, "the nightly never asked the TSP provider for anything"
-        symbols = _manifest_symbols(store)
-        for sym in TSP_CORE:
-            assert symbols[sym]["status"] == "stale", (
-                f"{sym} is {symbols[sym]['status']!r}, expected stale"
-            )
-            assert symbols[sym]["status"] not in ("failed", "unavailable", "ok")
-        assert [symbols[s]["status"] for s in guide] == ["ok"] * 23, (
-            "a TSP failure changed other symbols"
-        )
-        status = json.loads(store.get("meta/status.json"))
-        assert status.get("errors"), "meta/status.json records no error after the TSP fetch failed"
-        assert "tsp" in json.dumps(status["errors"]).lower(), "the recorded error does not name TSP"
-        assert not builder.unreadable
+        _run_nightly(store, builder)
+        assert not builder.unreadable and len(builder.calls) == 18
         assert set(store.list(f"tensors/{g}/")) == _expected_keys(g)
         assert json.loads(store.get("meta/current.json"))["generation"] == g, (
-            "current.json was not switched although all 18 keys exist"
+            "current.json was not switched although the gate allows and all 18 keys exist"
         )
 
     def test_every_tensor_is_pinned_to_d_g_and_ignores_later_rows(tmp_path, monkeypatch):
@@ -714,6 +726,7 @@ else:
         store_b = _new_store(tmp_path, "store_b")
         _nightly_env(store_b, monkeypatch, tmp_path)
         frames_b = _seed_catalog(store_b, ids, dates, extra_row=(next_day, 3.0))
+        _lake_record(store_b)
         # The extra row is big enough to move the 1y sample mean if it leaked in.
         probe = frames_b["VTI"]["tr_index"].pct_change().to_numpy()
         assert abs(252 * np.mean(probe[-252:]) - 252 * np.mean(probe[-253:-1])) > 1.0
@@ -721,7 +734,7 @@ else:
             frames_b["VTI"]["date"].iloc[-1] == next_day
             and frames_b["VTI"]["date"].iloc[-2] == dates[-1]
         )
-        _run_nightly(store_b, _providers(frames_b), None)  # default builder: 18 real tensors
+        _run_nightly(store_b, None)  # default builder: 18 real tensors
         assert set(store_b.list(f"tensors/{g}/")) == _expected_keys(g)
         assert json.loads(store_b.get("meta/current.json"))["generation"] == g
         assert json.loads(store_b.get(f"meta/{g}/generation.json"))["asof"] == D_G.isoformat()
@@ -758,12 +771,13 @@ else:
         store_a = _new_store(tmp_path, "store_a")
         _nightly_env(store_a, monkeypatch, tmp_path)
         frames_a = _seed_catalog(store_a, ids, dates)
+        _lake_record(store_a)
         assert frames_a["VTI"]["date"].iloc[-1] == dates[-1]
         real = getattr(_need("portfoliosight.api.queue"), "build_job", None)
         assert real is not None, "A-PS-30 red: portfoliosight.api.queue.build_job is missing"
         real_keys = {(hashes["guide2017"], "1y"), (hashes["tsp"], "ew")}
         builder = _Builder(store_a, g, D_G, real=real, real_keys=real_keys)
-        _run_nightly(store_a, _providers(frames_a), builder)
+        _run_nightly(store_a, builder)
         assert not builder.unreadable and real_keys <= set(builder.calls)
         for h, lb in sorted(real_keys):
             t_a = json.loads(store_a.get(f"tensors/{g}/{h}/{lb}.json"))
