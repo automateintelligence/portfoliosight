@@ -184,3 +184,22 @@ Nothing running; every branch pushed. Resume after midnight Pacific.
 - PS-Div-Q6 answered b: deploy and live smoke test after the PS merges. PS-QSE-Q17 answered a: order #200, #192, #195 (merged), #190 and the load, #188, #193, #196, #197; each merge and the load still need Jeff's word.
 - Open board: PS-Div-Q14 to Q18, Q20, plus the two QSE questions above.
 - **On resume:** once the #190 board question is answered, write the laptop dry-run and load commands; then run the held suites one at a time via suite-slot (#224, then #228).
+
+## Wind-down 2026-12-10 02:03 PST (Thursday ceiling, via Marshal 3)
+
+Nothing running; every branch pushed. Resume after midnight Pacific.
+
+| PR | head | state | waits on |
+|---|---|---|---|
+| PS #223 | b898575 | ready; full check passed | PS-Div-Q17 |
+| PS #225 | 684b392 | ready; full check passed | PS-Div-Q15 |
+| PS #221 | d533e71 | main merged in; full check passed (2420) | board (A-PS-59 refreeze, PS-Div-Q18) |
+| PS #224 (draft) | aedf0e7 | over #221; full check passed (2453) | PS-Div-Q14, Q16 |
+| PS #228 (draft) | 6622f04 | over #224; full check passed (2362); e2e for smoke.spec.ts not run | #224 |
+| QSE #199 | 332387ae | ready; ci-local passed | its board question (merge now, rec) |
+| QSE #190 | 6d227f9e | ready; ci-local passed | its board question (merge, laptop dry run, then load, rec) |
+
+- Merge order: PS #221, then #224, then #228 (stack); #223 and #225 independent. QSE: #190 and the load, #188, #193, #196, #197 (PS-QSE-Q17 a); #199 per its own question.
+- Needs Jeff: PS-Div-Q14 to Q18, Q20, and the two QSE questions. Deploy waits until after the PS merges (PS-Div-Q6 b).
+- 2026-12-10 00:4x: the first stack suite run was killed for low devbox memory; rerun on Marshal's go passed.
+- **On resume:** e2e for #228 (build first; ask Marshal, full-suite slot); laptop commands for #190 once answered.
