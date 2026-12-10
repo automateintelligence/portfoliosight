@@ -168,3 +168,19 @@ All branches pushed; no runs of this session in flight. Nothing new starts until
 
 - PS-Div-Q21 settled: "We are NOT showing their prices publicly! We are using prices internally." Data licensing for Schwab and yfinance prices does not arise; P4 and P5 proceed as designed. Recorded as decision 13 in docs/specs/2026-11-16-single-price-source-design.md. Do not raise it again. PS-Div-Q20 (footer wording) stays open.
 - Budget stop lifted 12:04 PST. QSE #199 updated over #201/#202/#192/#195 (332387ae; 408 targeted tests pass); its full check runs when a slot is free.
+
+## Daily ceiling stop 2026-12-09 16:08 PST (Jeff: 25% per day this week, via Marshal 3)
+
+Nothing running; every branch pushed. Resume after midnight Pacific.
+
+| PR | head | state | waits on |
+|---|---|---|---|
+| PS #223 | b898575 | full check passed (2290 passed) | PS-Div-Q17 |
+| PS #225 | 684b392 | full check passed (2290 passed) | PS-Div-Q15 |
+| PS #221, #224, #228 | - | stack; #224/#228 full suites held | PS-Div-Q14, Q16 |
+| QSE #199 | 332387ae | ci-local passed (2731 passed) | board question sent: merge now (rec) or after #188 |
+| QSE #190 | 6d227f9e | main merged in; ci-local passed (2731 passed) | board question sent: merge, laptop dry run, then real load (rec) |
+
+- PS-Div-Q6 answered b: deploy and live smoke test after the PS merges. PS-QSE-Q17 answered a: order #200, #192, #195 (merged), #190 and the load, #188, #193, #196, #197; each merge and the load still need Jeff's word.
+- Open board: PS-Div-Q14 to Q18, Q20, plus the two QSE questions above.
+- **On resume:** once the #190 board question is answered, write the laptop dry-run and load commands; then run the held suites one at a time via suite-slot (#224, then #228).
