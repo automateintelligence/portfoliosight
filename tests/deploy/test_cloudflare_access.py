@@ -6,10 +6,13 @@ No network: the HTTP layer is mocked with ``responses``. Every value below is ma
 from __future__ import annotations
 
 import importlib.util
+import json
+import re
 import sys
 from pathlib import Path
 
 import pytest
+import responses
 
 ROOT = Path(__file__).resolve().parents[2]
 HOSTNAME = "portfoliosight.ai"
@@ -18,6 +21,7 @@ NEXT_CLIENT_ID = "cid-next-0002.access"
 OTP_ID = "0b0b0b0b-0000-4000-8000-000000000001"
 CREATED = "2026-12-01T10:00:00.123Z"
 INSTRUCTION_WORDS = ("delete", "detach", "rename", "edit")
+CREATED_AT_SHOWN = re.compile(r"created_at \S+")
 
 
 def _load(name: str):
@@ -173,6 +177,11 @@ def test_a_bad_entry_does_not_leak_its_good_neighbours():
         access_mod.parse_lists("example.org,bad@domain", "friend@example.com")
     for value in ("example.org", "bad@domain", "friend@example.com"):
         assert value not in str(caught.value)
+
+
+def test_a_matching_token_without_an_id_is_refused():
+    with pytest.raises(ValueError, match="without an id"):
+        access_mod.smoke_token_ids([{"client_id": CLIENT_ID, "enabled": True}], [CLIENT_ID])
 
 
 def test_otp_provider_must_be_exactly_one():
@@ -463,3 +472,820 @@ def test_apps_that_do_not_touch_the_hostname_raise_no_refusal():
 
 def test_a_sibling_domain_is_not_mistaken_for_ours():
     access_mod.refuse_covering_apps([app(uid(1), "Lookalike", ["notportfoliosight.ai"])])
+
+
+# ---------------------------------------------------------------- task 6.2: main, against a stub
+
+BASE = "http://cloudflare.invalid/client/v4"
+ACCOUNT_ID = "a" * 32
+API = f"{BASE}/accounts/{ACCOUNT_ID}/access"
+TOKEN = "stub-token-that-must-never-be-printed"
+DOMAINS = "example.org,example.net"
+EMAILS = "friend@example.com"
+AUD = "abcd" + "ef01" * 15  # 64 characters; only the first four may be printed
+OTP_PROVIDER = {"id": OTP_ID, "type": "onetimepin", "name": "One-time PIN"}
+SMOKE, TESTERS, APP = "Smoke tests", "Testers", "PortfolioSight"
+SECRETS = (TOKEN, CLIENT_ID, NEXT_CLIENT_ID, "example.org", "example.net", "friend@example.com")
+NATURAL = object()  # the stub counts the applications that list the policy
+MISSING = object()  # the stub answers without an app_count
+ID_ENV = ("PS_ACCESS_APP_ID", "PS_ACCESS_SMOKE_POLICY_ID", "PS_ACCESS_TESTERS_POLICY_ID")
+UNRELATED_POLICY = policy(
+    uid(60),
+    "Facility staff",
+    decision="allow",
+    include=[{"email_domain": {"domain": "facility.example"}}],
+    require=[],
+    exclude=[],
+)
+UNRELATED_APP = app(
+    uid(70), "Facility app", ["facility.example"], policies=[{"id": uid(60), "precedence": 1}]
+)
+
+
+class Stub:
+    """The Access API of one account, held in memory: lists, reads by id, creates and updates."""
+
+    def __init__(
+        self,
+        mock: responses.RequestsMock,
+        *,
+        policies: list[dict] | None = None,
+        apps: list[dict] | None = None,
+        tokens: list[dict] | None = None,
+    ):
+        self.mock = mock
+        self.providers = [dict(OTP_PROVIDER)]
+        self.tokens = [dict(t) for t in (TOKENS if tokens is None else tokens)]
+        self.policies = {p["id"]: dict(p) for p in (policies or [])}
+        self.apps = {a["id"]: dict(a) for a in (apps or [])}
+        self.paging: dict[str, str] = {}  # list name -> "truncated" | "none"
+        self.failures: dict[tuple[str, str], tuple[int, str]] = {}
+        self.app_count: dict[str, object] = {}
+        self.quirks: set[str] = set()  # "null-read": a read by id answers null; "no-id": a create
+        self._next = 100
+        lists = {
+            "identity_providers": lambda: self.providers,
+            "service_tokens": lambda: self.tokens,
+            "policies": lambda: [self._view("policies", p) for p in self.policies.values()],
+            "apps": lambda: list(self.apps.values()),
+        }
+        for key, items in lists.items():
+            mock.add_callback(responses.GET, f"{API}/{key}", callback=self._list(key, items))
+        for key in ("policies", "apps"):
+            by_id = re.compile(re.escape(f"{API}/{key}") + r"/[\w-]+$")
+            mock.add_callback(responses.POST, f"{API}/{key}", callback=self._create(key))
+            mock.add_callback(responses.GET, by_id, callback=self._get(key))
+            mock.add_callback(responses.PUT, by_id, callback=self._update(key))
+
+    def _collection(self, key: str) -> dict[str, dict]:
+        return self.policies if key == "policies" else self.apps
+
+    def _answer(self, result, **extra) -> tuple[int, dict, str]:
+        return 200, {}, json.dumps({"success": True, "errors": [], "result": result, **extra})
+
+    def _error(self, status: int, message: str) -> tuple[int, dict, str]:
+        body = {"success": False, "errors": [{"code": 1000, "message": message}]}
+        return status, {}, json.dumps(body)
+
+    def _view(self, key: str, item: dict) -> dict:
+        view = dict(item)
+        if key == "policies":
+            override = self.app_count.get(item["id"], NATURAL)
+            if override is NATURAL:
+                view["app_count"] = sum(
+                    1
+                    for stored in self.apps.values()
+                    if item["id"] in {link["id"] for link in stored.get("policies") or []}
+                )
+            elif override is not MISSING:
+                view["app_count"] = override
+        return view
+
+    def _list(self, key: str, items):
+        def callback(request):
+            assert request.params.get("per_page") == "1000"
+            if ("GET", key) in self.failures:
+                return self._error(*self.failures[("GET", key)])
+            info = {"page": 1, "per_page": 1000, "count": len(items()), "total_pages": 1}
+            extra: dict = {"result_info": info}
+            if self.paging.get(key) == "truncated":
+                info["total_pages"] = 2
+            if self.paging.get(key) == "none":
+                extra = {}
+            return self._answer(items(), **extra)
+
+        return callback
+
+    def _get(self, key: str):
+        def callback(request):
+            item_id = request.url.rsplit("/", 1)[1]
+            if ("GET", f"{key}/{item_id}") in self.failures:
+                return self._error(*self.failures[("GET", f"{key}/{item_id}")])
+            item = self._collection(key).get(item_id)
+            if item is None:
+                return self._error(404, "not found")
+            if "null-read" in self.quirks:
+                return self._answer(None)
+            return self._answer(self._view(key, item))
+
+        return callback
+
+    def _store(self, key: str, body: dict, item_id: str, previous: dict | None):
+        stored = {**body, "id": item_id, "created_at": (previous or {}).get("created_at", CREATED)}
+        if key == "policies":
+            stored["reusable"] = True
+            return stored
+        links = []
+        for link in body["policies"]:
+            if link["id"] not in self.policies:
+                return None
+            linked = self.policies[link["id"]]
+            links.append({**link, "name": linked["name"], "decision": linked["decision"]})
+        stored.update(
+            policies=links,
+            aud=(previous or {}).get("aud", AUD),
+            self_hosted_domains=[body["domain"]],
+        )
+        return stored
+
+    def _create(self, key: str):
+        def callback(request):
+            if ("POST", key) in self.failures:
+                return self._error(*self.failures[("POST", key)])
+            self._next += 1
+            stored = self._store(key, json.loads(request.body), uid(self._next), None)
+            if stored is None:
+                return self._error(400, "a policy of the application does not exist")
+            self._collection(key)[stored["id"]] = stored
+            if "no-id" in self.quirks:
+                return self._answer({"name": stored["name"]})
+            return self._answer(self._view(key, stored))
+
+        return callback
+
+    def _update(self, key: str):
+        def callback(request):
+            item_id = request.url.rsplit("/", 1)[1]
+            previous = self._collection(key).get(item_id)
+            if previous is None:
+                return self._error(404, "not found")
+            stored = self._store(key, json.loads(request.body), item_id, previous)
+            if stored is None:
+                return self._error(400, "a policy of the application does not exist")
+            self._collection(key)[item_id] = stored
+            return self._answer(self._view(key, stored))
+
+        return callback
+
+    def calls(self, since: int = 0):
+        return [
+            (str(call.request.method), str(call.request.url).split("?")[0].removeprefix(API), call)
+            for call in self.mock.calls[since:]
+        ]
+
+    def writes(self, since: int = 0) -> list[tuple[str, str]]:
+        return [(method, path) for method, path, _ in self.calls(since) if method != "GET"]
+
+    def reads(self, since: int = 0) -> list[str]:
+        return [path for method, path, _ in self.calls(since) if method == "GET"]
+
+    def sent(self, since: int = 0) -> list[tuple[str, str, dict]]:
+        sent = []
+        for method, path, call in self.calls(since):
+            body = call.request.body
+            if method != "GET":
+                assert isinstance(body, str | bytes)
+                sent.append((method, path, json.loads(body)))
+        return sent
+
+
+@pytest.fixture
+def env(monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_API_BASE", BASE)
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", TOKEN)
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", ACCOUNT_ID)
+    monkeypatch.setenv("PS_ACCESS_DOMAINS", DOMAINS)
+    monkeypatch.setenv("PS_ACCESS_EMAILS", EMAILS)
+    monkeypatch.setenv("PS_ACCESS_CLIENT_ID", CLIENT_ID)
+    for name in (*ID_ENV, "PS_ACCESS_CLIENT_ID_NEXT"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def mock():
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as requests_mock:
+        yield requests_mock
+
+
+def account(mock) -> Stub:
+    return Stub(mock, policies=[UNRELATED_POLICY], apps=[UNRELATED_APP])
+
+
+def lines_of(text: str) -> list[dict]:
+    return [json.loads(line) for line in text.splitlines()]
+
+
+def record_ids(monkeypatch, out: str) -> dict[str, str]:
+    ids = {line["name"]: line["id"] for line in lines_of(out)}
+    for name, setting in access_mod.ID_SETTINGS.items():
+        monkeypatch.setenv(setting, ids[name])
+    return ids
+
+
+def applied_account(mock, monkeypatch, capsys) -> tuple[Stub, dict[str, str]]:
+    """An account after a first --apply, with the three ids recorded in the environment."""
+    stub = account(mock)
+    assert access_mod.main(["--apply"]) == 0
+    return stub, record_ids(monkeypatch, capsys.readouterr().out)
+
+
+def assert_no_secret(text: str) -> None:
+    for secret in (*SECRETS, AUD, "tok-1", "tok-2"):
+        assert secret not in text, secret
+
+
+def test_dry_run_reads_only_and_prints_counts(env, mock, capsys):
+    stub = account(mock)
+    assert access_mod.main(["--dry-run"]) == 0
+    out = capsys.readouterr()
+    assert stub.writes() == []
+    assert sorted(stub.reads()) == ["/apps", "/identity_providers", "/policies", "/service_tokens"]
+    lines = lines_of(out.out)
+    assert [
+        (line["resource"], line["name"], line["op"], line["applied"], line["id"]) for line in lines
+    ] == [
+        ("policy", SMOKE, "create", False, None),
+        ("policy", TESTERS, "create", False, None),
+        ("application", APP, "create", False, None),
+    ]
+    assert (lines[0]["decision"], lines[0]["rules"]) == ("non_identity", {"service_token": 1})
+    assert (lines[1]["decision"], lines[1]["rules"]) == (
+        "allow",
+        {"email_domain": 2, "email": 1},
+    )
+    assert (lines[2]["session_duration"], lines[2]["otp_id"], lines[2]["aud_start"]) == (
+        "720h",
+        OTP_ID,
+        None,
+    )
+    assert_no_secret(out.out + out.err)
+
+
+def test_dry_run_with_recorded_ids_reads_each_by_id_and_changes_nothing(
+    env, mock, monkeypatch, capsys
+):
+    stub, ids = applied_account(mock, monkeypatch, capsys)
+    before = len(mock.calls)
+    assert access_mod.main(["--dry-run"]) == 0
+    out = capsys.readouterr()
+    assert stub.writes(before) == []
+    assert sorted(stub.reads(before)) == sorted(
+        ["/apps", "/identity_providers", "/policies", "/service_tokens"]
+        + [f"/policies/{ids[SMOKE]}", f"/policies/{ids[TESTERS]}", f"/apps/{ids[APP]}"]
+    )
+    lines = lines_of(out.out)
+    assert [(line["name"], line["op"], line["applied"], line["id"]) for line in lines] == [
+        (SMOKE, "unchanged", False, ids[SMOKE]),
+        (TESTERS, "unchanged", False, ids[TESTERS]),
+        (APP, "unchanged", False, ids[APP]),
+    ]
+    assert lines[2]["aud_start"] == "abcd"  # the first four characters, never the whole tag
+    assert_no_secret(out.out + out.err)
+
+
+def test_no_flag_means_dry_run(env, mock):
+    stub = account(mock)
+    assert access_mod.main([]) == 0
+    assert stub.writes() == []
+
+
+@pytest.mark.parametrize("mode", ["truncated", "none"])
+@pytest.mark.parametrize("name", ["identity_providers", "service_tokens", "policies", "apps"])
+def test_a_truncated_list_stops_everything(env, mock, capsys, name, mode):
+    stub = account(mock)
+    stub.paging[name] = mode
+    assert access_mod.main(["--apply"]) == 1
+    out = capsys.readouterr()
+    assert stub.writes() == [] and out.out == ""
+    assert f"/{name}" in out.err and "nothing done" in out.err
+
+
+def test_apply_writes_policies_then_the_app_in_order(env, mock, monkeypatch, capsys):
+    stub = account(mock)
+    assert access_mod.main(["--apply"]) == 0
+    out = capsys.readouterr()
+    assert stub.writes() == [("POST", "/policies"), ("POST", "/policies"), ("POST", "/apps")]
+    (_, _, smoke), (_, _, testers), (_, _, app_body) = stub.sent()
+    assert (smoke["name"], testers["name"], app_body["name"]) == (SMOKE, TESTERS, APP)
+    lines = lines_of(out.out)
+    assert [(line["name"], line["op"], line["applied"]) for line in lines] == [
+        (SMOKE, "create", True),
+        (TESTERS, "create", True),
+        (APP, "create", True),
+    ]
+    ids = {line["name"]: line["id"] for line in lines}
+    assert all(ids.values()) and len(set(ids.values())) == 3
+    assert app_body["policies"] == [
+        {"id": ids[SMOKE], "precedence": 1},
+        {"id": ids[TESTERS], "precedence": 2},
+    ]
+    assert lines[2]["aud_start"] == "abcd" and lines[2]["otp_id"] == OTP_ID
+    assert_no_secret(out.out + out.err)
+    # Nothing else of the account was written: the unrelated policy and app are as they were.
+    assert stub.policies[uid(60)] == UNRELATED_POLICY and stub.apps[uid(70)] == UNRELATED_APP
+
+
+def test_a_second_run_with_the_ids_recorded_writes_nothing(env, mock, monkeypatch, capsys):
+    stub, ids = applied_account(mock, monkeypatch, capsys)
+    first = stub.writes()
+    assert access_mod.main(["--apply"]) == 0
+    assert stub.writes() == first
+    lines = lines_of(capsys.readouterr().out)
+    assert [(line["op"], line["applied"]) for line in lines] == [("unchanged", False)] * 3
+    assert [line["id"] for line in lines] == [ids[SMOKE], ids[TESTERS], ids[APP]]
+
+
+def test_a_second_run_without_the_ids_is_refused_and_adopts_nothing(env, mock, monkeypatch, capsys):
+    stub = account(mock)
+    assert access_mod.main(["--apply"]) == 0
+    capsys.readouterr()
+    first = stub.writes()
+    assert access_mod.main(["--apply"]) == 1
+    out = capsys.readouterr()
+    assert stub.writes() == first and out.out == ""
+    assert "no recorded id" in out.err and CREATED_AT_SHOWN.search(out.err)
+    assert not any(word in out.err.lower() for word in INSTRUCTION_WORDS)
+
+
+def test_apply_updates_in_place_by_id(env, mock, monkeypatch, capsys):
+    stub, ids = applied_account(mock, monkeypatch, capsys)
+    before = len(mock.calls)
+    testers = stub.policies[ids[TESTERS]]
+    testers["include"] = testers["include"][:-1]
+    assert access_mod.main(["--apply"]) == 0
+    assert stub.writes(before) == [("PUT", f"/policies/{ids[TESTERS]}")]
+    (_, _, body) = stub.sent(before)[0]
+    assert len(body["include"]) == 3  # put back
+    lines = lines_of(capsys.readouterr().out)
+    assert [(line["name"], line["op"], line["applied"]) for line in lines] == [
+        (SMOKE, "unchanged", False),
+        (TESTERS, "update", True),
+        (APP, "unchanged", False),
+    ]
+    assert access_mod.main(["--apply"]) == 0  # and then it is idempotent
+    assert len(stub.writes(before)) == 1
+
+
+def test_apply_puts_back_an_app_changed_by_hand(env, mock, monkeypatch, capsys):
+    stub, ids = applied_account(mock, monkeypatch, capsys)
+    before = len(mock.calls)
+    stub.apps[ids[APP]]["session_duration"] = "24h"
+    assert access_mod.main(["--apply"]) == 0
+    assert stub.writes(before) == [("PUT", f"/apps/{ids[APP]}")]
+    assert stub.apps[ids[APP]]["session_duration"] == "720h"
+    assert stub.apps[ids[APP]]["aud"] == AUD  # the same application, the same audience tag
+
+
+def test_a_rotation_admits_both_tokens_then_one(env, mock, monkeypatch, capsys):
+    stub, ids = applied_account(mock, monkeypatch, capsys)
+    before = len(mock.calls)
+    monkeypatch.setenv("PS_ACCESS_CLIENT_ID_NEXT", NEXT_CLIENT_ID)
+    assert access_mod.main(["--apply"]) == 0
+    assert stub.writes(before) == [("PUT", f"/policies/{ids[SMOKE]}")]
+    assert [r["service_token"]["token_id"] for r in stub.policies[ids[SMOKE]]["include"]] == [
+        "tok-1",
+        "tok-2",
+    ]
+    capsys.readouterr()
+    monkeypatch.delenv("PS_ACCESS_CLIENT_ID_NEXT")
+    assert access_mod.main(["--apply"]) == 0
+    assert [r["service_token"]["token_id"] for r in stub.policies[ids[SMOKE]]["include"]] == [
+        "tok-1"
+    ]
+    assert_no_secret(capsys.readouterr().out)
+
+
+def test_writes_only_ever_reach_the_recorded_resources(env, mock, monkeypatch, capsys):
+    stub, ids = applied_account(mock, monkeypatch, capsys)
+    stub.policies[ids[TESTERS]]["include"] = []
+    stub.apps[ids[APP]]["session_duration"] = "1h"
+    stub.policies[ids[SMOKE]]["decision"] = "allow"
+    assert access_mod.main(["--apply"]) == 0
+    allowed = {
+        ("POST", "/policies"),
+        ("POST", "/apps"),
+        *(("PUT", f"/policies/{ids[n]}") for n in (SMOKE, TESTERS)),
+        ("PUT", f"/apps/{ids[APP]}"),
+    }
+    assert set(stub.writes()) <= allowed
+    for _, _, body in stub.sent():
+        assert body["name"] in (SMOKE, TESTERS, APP)
+
+
+@pytest.mark.parametrize("name", [SMOKE, TESTERS], ids=["smoke-policy", "testers-policy"])
+@pytest.mark.parametrize("mode", ["--apply", "--dry-run"])
+@pytest.mark.parametrize(
+    "case, count, listed, proceeds, fragments",
+    [
+        pytest.param("a", 0, True, True, [], id="a-no-application-uses-it"),
+        pytest.param("b", NATURAL, True, True, [], id="b-one-user-and-it-is-our-app"),
+        pytest.param(
+            "c", 1, False, False, ["1 application", "does not list"], id="c-one-user-not-ours"
+        ),
+        pytest.param("d", 2, True, False, ["2 applications"], id="d-two-users"),
+        pytest.param("e", MISSING, True, False, ["without an application count"], id="e-no-count"),
+        pytest.param("e2", "1", True, False, ["without an application count"], id="e2-count-text"),
+        pytest.param("f", 1, None, False, ["1 application", "not there"], id="f-app-gone"),
+    ],
+)
+def test_a_recorded_policy_is_updated_only_when_no_other_app_uses_it(
+    env, mock, monkeypatch, capsys, name, mode, case, count, listed, proceeds, fragments
+):
+    stub, ids = applied_account(mock, monkeypatch, capsys)
+    policy_id = ids[name]
+    stub.policies[policy_id]["include"] = stub.policies[policy_id]["include"][:-1]
+    if listed is False:
+        links = stub.apps[ids[APP]]["policies"]
+        stub.apps[ids[APP]]["policies"] = [link for link in links if link["id"] != policy_id]
+    if listed is None:
+        del stub.apps[ids[APP]]
+    if count is not NATURAL:
+        stub.app_count[policy_id] = count
+    before = len(mock.calls)
+    rc = access_mod.main([mode])
+    out = capsys.readouterr()
+    if proceeds:
+        assert rc == 0
+        expected = [("PUT", f"/policies/{policy_id}")] if mode == "--apply" else []
+        assert [w for w in stub.writes(before) if w[0] == "PUT"] == expected
+        assert [line["op"] for line in lines_of(out.out) if line["name"] == name] == ["update"]
+        return
+    assert rc == 1
+    assert stub.writes(before) == [] and out.out == ""  # nothing written, nothing planned
+    assert name in out.err
+    for fragment in fragments:
+        assert fragment in out.err
+    assert not any(word in out.err.lower() for word in INSTRUCTION_WORDS)
+
+
+def test_a_shared_policy_is_refused_even_when_nothing_would_change(env, mock, monkeypatch, capsys):
+    stub, ids = applied_account(mock, monkeypatch, capsys)
+    stub.app_count[ids[TESTERS]] = 2
+    before = len(mock.calls)
+    assert access_mod.main(["--apply"]) == 1
+    assert stub.writes(before) == [] and "2 applications" in capsys.readouterr().err
+
+
+def test_a_recorded_id_that_is_gone_means_create_and_the_new_id_is_printed(
+    env, mock, monkeypatch, capsys
+):
+    stub, ids = applied_account(mock, monkeypatch, capsys)
+    before = len(mock.calls)
+    del stub.apps[ids[APP]]  # the owner deleted the app at a rollback
+    assert access_mod.main(["--dry-run"]) == 0
+    dry = lines_of(capsys.readouterr().out)
+    assert [(line["name"], line["op"]) for line in dry] == [
+        (SMOKE, "unchanged"),
+        (TESTERS, "unchanged"),
+        (APP, "create"),
+    ]
+    assert access_mod.main(["--apply"]) == 0
+    lines = lines_of(capsys.readouterr().out)
+    assert stub.writes(before) == [("POST", "/apps")]
+    ((_, _, body),) = stub.sent(before)
+    assert body["policies"] == [
+        {"id": ids[SMOKE], "precedence": 1},
+        {"id": ids[TESTERS], "precedence": 2},
+    ]
+    new_id = lines[2]["id"]
+    assert new_id and new_id != ids[APP] and stub.apps[new_id]["name"] == APP
+
+
+def test_a_gone_policy_with_nothing_of_its_name_is_created_and_the_app_follows(
+    env, mock, monkeypatch, capsys
+):
+    stub, ids = applied_account(mock, monkeypatch, capsys)
+    before = len(mock.calls)
+    del stub.policies[ids[TESTERS]]
+    assert access_mod.main(["--apply"]) == 0
+    lines = lines_of(capsys.readouterr().out)
+    assert [(line["name"], line["op"]) for line in lines] == [
+        (SMOKE, "unchanged"),
+        (TESTERS, "create"),
+        (APP, "update"),
+    ]
+    assert stub.writes(before) == [("POST", "/policies"), ("PUT", f"/apps/{ids[APP]}")]
+    assert stub.sent(before)[1][2]["policies"][1]["id"] == lines[1]["id"] != ids[TESTERS]
+
+
+def test_an_apply_that_stops_part_way_has_shown_the_ids_and_the_next_run_finishes_the_set(
+    env, mock, monkeypatch, capsys
+):
+    stub = account(mock)
+    stub.failures[("POST", "apps")] = (500, "temporary")
+    assert access_mod.main(["--apply"]) == 1
+    first = capsys.readouterr()
+    printed = lines_of(first.out)
+    assert [(line["name"], line["op"], line["applied"]) for line in printed] == [
+        (SMOKE, "create", True),
+        (TESTERS, "create", True),
+    ]
+    monkeypatch.setenv("PS_ACCESS_SMOKE_POLICY_ID", printed[0]["id"])
+    monkeypatch.setenv("PS_ACCESS_TESTERS_POLICY_ID", printed[1]["id"])
+    del stub.failures[("POST", "apps")]
+    before = len(mock.calls)
+    assert access_mod.main(["--apply"]) == 0  # the unused policies are at app_count 0
+    lines = lines_of(capsys.readouterr().out)
+    assert [(line["name"], line["op"]) for line in lines] == [
+        (SMOKE, "unchanged"),
+        (TESTERS, "unchanged"),
+        (APP, "create"),
+    ]
+    assert stub.writes(before) == [("POST", "/apps")]
+
+
+@pytest.mark.parametrize(
+    "seed, fragments",
+    [
+        pytest.param(
+            {"policies": [policy(uid(81), TESTERS, decision="allow")]},
+            ["Testers", uid(81), "no recorded id", "created_at"],
+            id="a-testers-nobody-recorded",
+        ),
+        pytest.param(
+            {"policies": [policy(uid(82), SMOKE, decision="non_identity")]},
+            ["Smoke tests", uid(82), "no recorded id"],
+            id="a-smoke-policy-nobody-recorded",
+        ),
+        pytest.param(
+            {"apps": [app(uid(83), APP, [HOSTNAME])]},
+            ["PortfolioSight", uid(83), "no recorded id"],
+            id="an-app-of-our-name-nobody-recorded",
+        ),
+        pytest.param(
+            {"apps": [app(uid(84), "Barker storage", [HOSTNAME])]},
+            ["Barker storage", uid(84), "1 application"],
+            id="another-app-on-the-apex",
+        ),
+        pytest.param(
+            {"apps": [app(uid(85), "Everything", ["*.portfoliosight.ai"])]},
+            ["Everything", "*.portfoliosight.ai"],
+            id="wildcard-app",
+        ),
+        pytest.param(
+            {"apps": [app(uid(86), "Api edge", ["api.portfoliosight.ai"])]},
+            ["Api edge", "api.portfoliosight.ai"],
+            id="api-app",
+        ),
+    ],
+)
+@pytest.mark.parametrize("mode", ["--apply", "--dry-run"])
+def test_conflict_refusals_run_before_any_write_and_instruct_nothing(
+    env, mock, capsys, seed, fragments, mode
+):
+    stub = Stub(
+        mock,
+        policies=[UNRELATED_POLICY, *seed.get("policies", [])],
+        apps=[UNRELATED_APP, *seed.get("apps", [])],
+    )
+    assert access_mod.main([mode]) == 1
+    out = capsys.readouterr()
+    assert stub.writes() == [] and out.out == ""
+    for fragment in fragments:
+        assert fragment in out.err
+    assert not any(word in out.err.lower() for word in INSTRUCTION_WORDS)
+    assert_no_secret(out.err)
+
+
+@pytest.mark.parametrize(
+    "setting, resource, fragments",
+    [
+        pytest.param(
+            "PS_ACCESS_TESTERS_POLICY_ID",
+            UNRELATED_POLICY,
+            [uid(60), "Facility staff"],
+            id="policy-of-another-name",
+        ),
+        pytest.param(
+            "PS_ACCESS_APP_ID",
+            app(uid(87), APP, ["staging.portfoliosight.ai"]),
+            [uid(87), "staging.portfoliosight.ai"],
+            id="app-on-another-hostname",
+        ),
+        pytest.param(
+            "PS_ACCESS_APP_ID",
+            app(uid(88), APP, [HOSTNAME, "www.portfoliosight.ai"]),
+            [uid(88), "www.portfoliosight.ai"],
+            id="app-with-a-second-destination",
+        ),
+        pytest.param(
+            "PS_ACCESS_APP_ID",
+            {**app(uid(89), APP, [HOSTNAME]), "type": "saas"},
+            [uid(89), "saas"],
+            id="app-of-another-type",
+        ),
+    ],
+)
+def test_a_recorded_id_that_is_no_longer_ours_is_refused_without_a_write(
+    env, mock, monkeypatch, capsys, setting, resource, fragments
+):
+    stub = Stub(mock, policies=[UNRELATED_POLICY], apps=[UNRELATED_APP, resource])
+    monkeypatch.setenv(setting, resource["id"])
+    assert access_mod.main(["--apply"]) == 1
+    out = capsys.readouterr()
+    assert stub.writes() == [] and out.out == ""
+    for fragment in fragments:
+        assert fragment in out.err
+    assert not any(word in out.err.lower() for word in INSTRUCTION_WORDS)
+
+
+def test_a_second_resource_of_our_name_beside_the_recorded_one_stops_the_run(
+    env, mock, monkeypatch, capsys
+):
+    stub, ids = applied_account(mock, monkeypatch, capsys)
+    stub.policies[uid(90)] = policy(uid(90), TESTERS, decision="allow")
+    before = len(mock.calls)
+    assert access_mod.main(["--apply"]) == 1
+    assert stub.writes(before) == [] and uid(90) in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "CLOUDFLARE_API_BASE",
+        "CLOUDFLARE_API_TOKEN",
+        "CLOUDFLARE_ACCOUNT_ID",
+        "PS_ACCESS_DOMAINS",
+        "PS_ACCESS_EMAILS",
+        "PS_ACCESS_CLIENT_ID",
+    ],
+)
+def test_a_missing_setting_is_named_and_nothing_is_called(env, mock, monkeypatch, capsys, missing):
+    monkeypatch.delenv(missing)
+    assert access_mod.main(["--apply"]) == 3
+    out = capsys.readouterr()
+    assert missing in out.err and len(mock.calls) == 0
+    assert_no_secret(out.out + out.err)
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [
+        ("PS_ACCESS_DOMAINS", "exa@mple.org"),
+        ("PS_ACCESS_DOMAINS", "exa mple.org"),
+        ("PS_ACCESS_EMAILS", "plainaddress"),
+        ("PS_ACCESS_EMAILS", "two@at@example.com"),
+        ("CLOUDFLARE_ACCOUNT_ID", "../../zones"),
+        ("PS_ACCESS_APP_ID", "../apps/x"),
+        ("PS_ACCESS_SMOKE_POLICY_ID", "not-an-id"),
+        ("PS_ACCESS_TESTERS_POLICY_ID", uid(1) + "/extra"),
+    ],
+)
+def test_a_malformed_setting_is_refused_before_any_call_without_echoing_it(
+    env, mock, monkeypatch, capsys, name, value
+):
+    monkeypatch.setenv(name, value)
+    assert access_mod.main(["--apply"]) == 3
+    out = capsys.readouterr()
+    assert name in out.err and len(mock.calls) == 0
+    assert value not in out.out + out.err
+
+
+def test_both_lists_empty_is_refused_before_any_call(env, mock, monkeypatch, capsys):
+    monkeypatch.setenv("PS_ACCESS_DOMAINS", "")
+    monkeypatch.setenv("PS_ACCESS_EMAILS", "")
+    assert access_mod.main(["--apply"]) == 3
+    assert len(mock.calls) == 0 and "both empty" in capsys.readouterr().err
+
+
+def test_addresses_alone_are_enough_and_a_domain_rule_is_not_invented(
+    env, mock, monkeypatch, capsys
+):
+    monkeypatch.setenv("PS_ACCESS_DOMAINS", "")
+    stub = account(mock)
+    assert access_mod.main(["--apply"]) == 0
+    testers = next(body for _, _, body in stub.sent() if body["name"] == TESTERS)
+    assert testers["include"] == [{"email": {"email": "friend@example.com"}}]
+    assert lines_of(capsys.readouterr().out)[1]["rules"] == {"email": 1}
+
+
+def test_an_api_error_echoing_an_address_is_redacted(env, mock, capsys):
+    stub = account(mock)
+    echo = f"bad rule friend@example.com example.org {TOKEN} {CLIENT_ID} example.net"
+    stub.failures[("POST", "policies")] = (400, echo)
+    assert access_mod.main(["--apply"]) == 1
+    out = capsys.readouterr()
+    assert out.err.count("[redacted]") >= 5 and "400" in out.err
+    assert_no_secret(out.out + out.err)
+    assert stub.writes() == [("POST", "/policies")]  # it stopped at the first refused write
+
+
+def test_a_resource_name_from_the_account_is_redacted_in_a_refusal(env, mock, capsys):
+    stub = Stub(
+        mock,
+        policies=[UNRELATED_POLICY],
+        apps=[UNRELATED_APP, app(uid(84), "Team friend@example.com", [HOSTNAME])],
+    )
+    assert access_mod.main(["--apply"]) == 1
+    out = capsys.readouterr()
+    assert "Team [redacted]" in out.err
+    assert_no_secret(out.out + out.err)
+    assert stub.writes() == []
+
+
+def test_a_value_the_api_echoes_into_an_output_line_is_redacted(env, mock, capsys):
+    stub = account(mock)
+    stub.providers[0]["id"] = "idp-friend@example.com"
+    assert access_mod.main(["--dry-run"]) == 0
+    out = capsys.readouterr()
+    assert "idp-[redacted]" in out.out
+    assert_no_secret(out.out + out.err)
+
+
+def test_a_failed_read_echoing_an_address_is_redacted_in_a_dry_run(env, mock, capsys):
+    stub = account(mock)
+    stub.failures[("GET", "apps")] = (500, "boom friend@example.com example.org")
+    assert access_mod.main(["--dry-run"]) == 1
+    out = capsys.readouterr()
+    assert out.err.count("[redacted]") >= 2
+    assert_no_secret(out.out + out.err)
+
+
+def test_an_unexpected_error_prints_its_class_only(env, mock, monkeypatch, capsys):
+    stub = account(mock)
+
+    def boom(*_args):
+        raise RuntimeError("friend@example.com example.org " + TOKEN)
+
+    monkeypatch.setattr(access_mod, "smoke_token_ids", boom)
+    assert access_mod.main(["--apply"]) == 1
+    out = capsys.readouterr()
+    assert "RuntimeError" in out.err
+    assert_no_secret(out.out + out.err)
+    assert stub.writes() == []
+
+
+@pytest.mark.parametrize(
+    "key, permission",
+    [
+        ("identity_providers", "Access: Organizations, Identity Providers, and Groups Read"),
+        ("service_tokens", "Access: Service Tokens Read"),
+    ],
+)
+def test_a_403_on_a_read_names_the_permission(env, mock, capsys, key, permission):
+    stub = account(mock)
+    stub.failures[("GET", key)] = (403, "Authentication error")
+    assert access_mod.main(["--apply"]) == 1
+    out = capsys.readouterr()
+    assert permission in out.err and "403" in out.err
+    assert stub.writes() == [] and out.out == ""
+
+
+def test_the_client_ids_are_redacted_when_a_token_is_not_found(env, mock, capsys):
+    stub = Stub(mock, policies=[UNRELATED_POLICY], apps=[UNRELATED_APP], tokens=TOKENS[2:])
+    assert access_mod.main(["--apply"]) == 1
+    out = capsys.readouterr()
+    assert "PS_ACCESS_CLIENT_ID" in out.err
+    assert_no_secret(out.out + out.err)
+    assert stub.writes() == []
+
+
+def test_a_failed_read_of_a_recorded_id_stops_the_run_unless_it_is_a_404(
+    env, mock, monkeypatch, capsys
+):
+    stub, ids = applied_account(mock, monkeypatch, capsys)
+    before = len(mock.calls)
+    stub.failures[("GET", f"policies/{ids[TESTERS]}")] = (500, "boom friend@example.com")
+    assert access_mod.main(["--apply"]) == 1
+    out = capsys.readouterr()
+    assert "500" in out.err and stub.writes(before) == []
+    assert_no_secret(out.out + out.err)
+
+
+def test_a_read_by_id_that_answers_no_body_stops_the_run(env, mock, monkeypatch, capsys):
+    stub, _ = applied_account(mock, monkeypatch, capsys)
+    before = len(mock.calls)
+    stub.quirks.add("null-read")
+    assert access_mod.main(["--apply"]) == 1
+    assert "without a body" in capsys.readouterr().err and stub.writes(before) == []
+
+
+def test_a_create_that_answers_without_an_id_stops_before_the_app(env, mock, capsys):
+    stub = account(mock)
+    stub.quirks.add("no-id")
+    assert access_mod.main(["--apply"]) == 1
+    assert "without an id" in capsys.readouterr().err
+    assert stub.writes() == [("POST", "/policies")]
+
+
+def test_api_base_argument_wins_over_the_environment(env, mock, monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_API_BASE", "http://wrong.invalid/v4")
+    stub = account(mock)
+    assert access_mod.main(["--dry-run", "--api-base", BASE]) == 0
+    assert stub.writes() == []
+
+
+def test_the_scripts_spell_no_url():
+    for name in ("cloudflare_access.py", "cloudflare_api.py"):
+        text = (ROOT / "scripts" / name).read_text()
+        assert not re.search(r"https?://", text), name

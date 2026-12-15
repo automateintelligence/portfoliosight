@@ -15,6 +15,7 @@ import requests
 ZONE_NAME = "portfoliosight.ai"
 REDACTED = "[redacted]"
 TIMEOUT_S = 30
+LIST_PER_PAGE = 1000
 EXIT_API = 1
 EXIT_SETTINGS = 3
 EXIT_USAGE = 64
@@ -53,6 +54,28 @@ class Client:
 
     def call(self, method: str, path: str, *, params: dict | None = None, body: Any = None) -> Any:
         """One API call; returns ``result``. A refusal raises CloudflareError (redacted)."""
+        return self._send(method, path, params=params, body=body).get("result")
+
+    def call_list(self, path: str, *, params: dict | None = None) -> list[dict[str, Any]]:
+        """GET a list at the largest page size. A list that may not fit one page is an error."""
+        payload = self._send("GET", path, params={**(params or {}), "per_page": LIST_PER_PAGE})
+        result, info = payload.get("result"), payload.get("result_info")
+        pages = info.get("total_pages") if isinstance(info, dict) else None
+        if (
+            not isinstance(result, list)
+            or not all(isinstance(item, dict) for item in result)
+            or isinstance(pages, bool)
+            or not isinstance(pages, int)
+            or pages > 1
+        ):
+            raise CloudflareError(
+                f"GET {path}: the list is truncated or has no paging information; nothing done"
+            )
+        return result
+
+    def _send(
+        self, method: str, path: str, *, params: dict | None = None, body: Any = None
+    ) -> dict[str, Any]:
         what = f"{method} {path}"
         try:
             response = self._session.request(
@@ -80,7 +103,7 @@ class Client:
             )
             message = f"{what} answered {response.status_code} ({detail or 'no error detail'})"
             raise CloudflareError(self.redact(message), response.status_code)
-        return payload.get("result")
+        return payload
 
     def zone_id(self, name: str = ZONE_NAME) -> str:
         """The id of the one zone with exactly this name; anything else is an error."""

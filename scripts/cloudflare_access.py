@@ -21,11 +21,21 @@ may be empty, not both), ``PS_ACCESS_CLIENT_ID``, and optionally the three id li
 
 from __future__ import annotations
 
+import argparse
 import json
+import os
+import re
+import sys
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
+from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import cloudflare_api as api  # noqa: E402
 
 HOSTNAME = "portfoliosight.ai"
 SESSION = "720h"
@@ -39,6 +49,17 @@ ID_SETTINGS = {
 }
 # Every hostname of the one-hostname rule: the apex, and the two names that must never carry an app.
 FAMILY = (HOSTNAME, f"www.{HOSTNAME}", f"api.{HOSTNAME}")
+# The Cloudflare permission the docs list for each read, named when the token gets a 403.
+READ_PERMISSIONS = {
+    "identity_providers": "Access: Organizations, Identity Providers, and Groups Read",
+    "service_tokens": "Access: Service Tokens Read",
+    "policies": "Access: Apps and Policies Read",
+    "apps": "Access: Apps and Policies Read",
+}
+ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+ACCOUNT_RE = re.compile(r"^[0-9a-f]{32}$", re.I)
+# In a dry run the ids of policies that --apply would create are not known yet.
+PENDING_ID = "(new)"
 
 
 @dataclass(frozen=True)
@@ -304,15 +325,15 @@ def refuse_covering_apps(apps: Sequence[Mapping[str, Any]]) -> None:
                 overlapping.append(f"{_label(app)} protects '{uri}'")
     if overlapping:
         raise ValueError(
-            f"{_plural(len(overlapping), 'application')} cover {HOSTNAME} beyond its exact "
-            f"hostname: {'; '.join(overlapping)}; nothing done"
+            f"found {_plural(len(overlapping), 'application')} covering {HOSTNAME} beyond its "
+            f"exact hostname: {'; '.join(overlapping)}; nothing done"
         )
     others = [app for app in on_apex if app.get("name") != APP_NAME]
     if len(on_apex) > 1 or others:
         listed = "; ".join(_label(app) for app in on_apex)
         raise ValueError(
-            f"{_plural(len(on_apex), 'application')} protect {HOSTNAME} where at most the one "
-            f"named {APP_NAME} may: {listed}; nothing done"
+            f"found {_plural(len(on_apex), 'application')} on {HOSTNAME} where only the one "
+            f"named {APP_NAME} may be: {listed}; nothing done"
         )
 
 
@@ -344,3 +365,248 @@ def check_recorded(kind: str, name: str, resource_id: str, resource: Mapping[str
             f"{where}: protects {', '.join(_app_uris(resource)) or 'nothing'}, expected only "
             f"{HOSTNAME}; nothing done"
         )
+
+
+# ---------------------------------------------------------------- the policy ownership check
+
+
+def _linked_ids(app: Mapping[str, Any]) -> set[str]:
+    links = app.get("policies") or []
+    return {str(link.get("id") if isinstance(link, dict) else link) for link in links}
+
+
+def refuse_shared_policy(
+    name: str,
+    policy_id: str,
+    policy: Mapping[str, Any],
+    app: Mapping[str, Any] | None,
+) -> None:
+    """A recorded policy may change only if its users are nobody's or only our own application.
+
+    Cloudflare applies an edit of a reusable policy to every application that uses it. So the
+    count of users (``app_count``) must be 0, or 1 with our recorded application listing the
+    policy. Anything else, an absent count included, refuses: a count alone never proves
+    ownership.
+    """
+    count = policy.get("app_count")
+    where = f"{name} ({policy_id})"
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        raise ValueError(
+            f"{where}: the policy answered without an application count, so whether another "
+            "application uses it is unknown; nothing done"
+        )
+    if count == 0:
+        return
+    if count == 1:
+        if app is None:
+            raise ValueError(
+                f"{where}: 1 application uses this policy and the recorded {APP_NAME} "
+                "application is not there, so the one user cannot be ours; nothing done"
+            )
+        if policy_id in _linked_ids(app):
+            return
+        raise ValueError(
+            f"{where}: 1 application uses this policy and the recorded {APP_NAME} application "
+            "does not list it, so the one user is not ours; nothing done"
+        )
+    raise ValueError(
+        f"{where}: {count} applications use this policy, so a change would reach applications "
+        "that are not ours; nothing done"
+    )
+
+
+# ---------------------------------------------------------------- settings and reads
+
+
+@dataclass(frozen=True)
+class Config:
+    account_id: str
+    domains: list[str]
+    addresses: list[str]
+    client_ids: list[str]
+    recorded: dict[str, str]  # resource name -> recorded id (only those that are set)
+
+
+def _optional(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
+def _listed_setting(name: str) -> str:
+    value = os.environ.get(name)
+    if value is None:
+        raise api.SettingsError(f"{name} is not set")
+    return value
+
+
+def read_config() -> Config:
+    """The settings from the environment. A refusal names the setting, never its value."""
+    account_id = api.setting("CLOUDFLARE_ACCOUNT_ID").strip()
+    if not ACCOUNT_RE.fullmatch(account_id):
+        raise ValueError("CLOUDFLARE_ACCOUNT_ID is not a 32-character account id")
+    domains, addresses = parse_lists(
+        _listed_setting("PS_ACCESS_DOMAINS"), _listed_setting("PS_ACCESS_EMAILS")
+    )
+    client_ids = [api.setting("PS_ACCESS_CLIENT_ID").strip()]
+    if _optional("PS_ACCESS_CLIENT_ID_NEXT"):
+        client_ids.append(_optional("PS_ACCESS_CLIENT_ID_NEXT"))
+    recorded: dict[str, str] = {}
+    for name, setting in ID_SETTINGS.items():
+        value = _optional(setting)
+        if value and not ID_RE.fullmatch(value):
+            raise ValueError(f"{setting} is not an id (a UUID)")
+        if value:
+            recorded[name] = value
+    return Config(account_id, domains, addresses, client_ids, recorded)
+
+
+def _read_list(client: api.Client, base: str, key: str) -> list[dict[str, Any]]:
+    try:
+        return client.call_list(f"{base}/{key}")
+    except api.CloudflareError as error:
+        if error.status != 403:
+            raise
+        raise api.CloudflareError(
+            f"{error}; the token needs '{READ_PERMISSIONS[key]}' for this read; nothing written",
+            403,
+        ) from None
+
+
+def _read_recorded(
+    client: api.Client, base: str, recorded: Mapping[str, str]
+) -> dict[str, dict[str, Any] | None]:
+    """Each recorded resource, read by id: None when no id is recorded or the API says 404."""
+    found: dict[str, dict[str, Any] | None] = {}
+    for name in (SMOKE_NAME, TESTERS_NAME, APP_NAME):
+        found[name] = None
+        resource_id = recorded.get(name)
+        if not resource_id:
+            continue
+        collection = "apps" if name == APP_NAME else "policies"
+        try:
+            resource = client.call("GET", f"{base}/{collection}/{resource_id}")
+        except api.CloudflareError as error:
+            if error.status == 404:
+                continue
+            raise
+        if not isinstance(resource, dict):
+            raise ValueError(f"{ID_SETTINGS[name]} {resource_id}: the read answered without a body")
+        check_recorded(_kind(name), name, resource_id, resource)
+        found[name] = resource
+    return found
+
+
+# ---------------------------------------------------------------- output and writes
+
+
+def _line(
+    step: Step, applied: bool, resource_id: str | None, resource: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    line: dict[str, Any] = {
+        "resource": _kind(step.name),
+        "op": step.op,
+        "applied": applied,
+        "name": step.name,
+        "id": resource_id,
+    }
+    if step.name == APP_NAME:
+        aud = (resource or {}).get("aud")
+        line.update(
+            session_duration=step.body["session_duration"],
+            otp_id=step.body["allowed_idps"][0],
+            aud_start=aud[:4] if isinstance(aud, str) else None,
+        )
+    else:
+        line.update(
+            decision=step.body["decision"],
+            rules=dict(Counter(key for rule in step.body["include"] for key in rule)),
+        )
+    return line
+
+
+def _execute(
+    client: api.Client,
+    base: str,
+    step: Step,
+    apply: bool,
+    current: Mapping[str, Any] | None,
+) -> str | None:
+    """Run one step (a write only under ``apply``), print its line, return the resource's id."""
+    path = f"{base}/{'apps' if step.name == APP_NAME else 'policies'}"
+    resource: Mapping[str, Any] | None = current
+    resource_id = step.resource_id
+    if apply and step.op == "create":
+        resource = client.call("POST", path, body=step.body)
+    elif apply and step.op == "update":
+        resource = client.call("PUT", f"{path}/{step.resource_id}", body=step.body)
+    if step.op == "create" and apply:
+        if not isinstance(resource, dict) or not resource.get("id"):
+            raise ValueError(f"the create of '{step.name}' answered without an id")
+        resource_id = str(resource["id"])
+    applied = apply and step.op != "unchanged"
+    print(client.redact(json.dumps(_line(step, applied, resource_id, resource))), flush=True)
+    return resource_id
+
+
+def run(client: api.Client, config: Config, apply: bool) -> None:
+    base = f"/accounts/{config.account_id}/access"
+    providers = _read_list(client, base, "identity_providers")
+    tokens = _read_list(client, base, "service_tokens")
+    policies = _read_list(client, base, "policies")
+    apps = _read_list(client, base, "apps")
+
+    otp_id = otp_provider_id(providers)
+    token_ids = smoke_token_ids(tokens, config.client_ids)
+    refuse_covering_apps(apps)
+    refuse_unrecorded_names(policies, apps, config.recorded)
+    current = _read_recorded(client, base, config.recorded)
+    for name in (SMOKE_NAME, TESTERS_NAME):
+        policy = current[name]
+        if policy is not None:
+            refuse_shared_policy(name, config.recorded[name], policy, current[APP_NAME])
+
+    desired = [
+        build_smoke_policy(token_ids),
+        build_testers_policy(config.domains, config.addresses),
+    ]
+    existing = [resource for name in (SMOKE_NAME, TESTERS_NAME) if (resource := current[name])]
+    ids: dict[str, str | None] = {}
+    for step in plan(existing, desired, config.recorded):
+        ids[step.name] = _execute(client, base, step, apply, current[step.name])
+
+    app_body = build_app(otp_id, ids[SMOKE_NAME] or PENDING_ID, ids[TESTERS_NAME] or PENDING_ID)
+    recorded_app = current[APP_NAME]
+    existing_app = [recorded_app] if recorded_app is not None else []
+    (app_step,) = plan(existing_app, [app_body], config.recorded)
+    _execute(client, base, app_step, apply, current[APP_NAME])
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="print the plan only (the default)")
+    mode.add_argument("--apply", action="store_true", help="write the policies and the app")
+    parser.add_argument("--api-base", help="Cloudflare API base URL (else CLOUDFLARE_API_BASE)")
+    args = parser.parse_args(argv)
+
+    try:
+        config = read_config()
+        client = api.client_from_settings(
+            args.api_base, secrets=(*config.domains, *config.addresses, *config.client_ids)
+        )
+    except (api.SettingsError, ValueError) as error:
+        print(f"{error}; nothing done", file=sys.stderr)
+        return api.EXIT_SETTINGS
+
+    try:
+        run(client, config, args.apply)
+    except (api.CloudflareError, ValueError) as error:
+        print(client.redact(str(error)), file=sys.stderr)
+        return api.EXIT_API
+    except Exception as error:  # noqa: BLE001 - nothing of an unforeseen error may reach the output
+        print(f"unexpected {type(error).__name__}; stopped", file=sys.stderr)
+        return api.EXIT_API
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
