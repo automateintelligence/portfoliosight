@@ -989,8 +989,9 @@ which includes the recorded application answering 404 (a policy another applicat
 would change that application's access too; a count of 1 alone does not say whose application
 it is; a missing field counts as unknown and refuses). Only a count of 0, nobody's, or a count
 of 1 that our own application accounts for lets a policy update proceed (spec 4.12
-"Ownership"). The refusal names the resource, its id, the count and the reason, and
-instructs no change to anything. On a refusal, stop and ask the owner, describing the conflict
+"Ownership"). The refusal names the resource, its id, the count and the reason (a hostname
+other than `portfoliosight.ai` or a name under it shows as `[redacted]`; find the resource by
+its id), and instructs no change to anything. On a refusal, stop and ask the owner, describing the conflict
 read-only as the refusal printed it: the resource's name, its id, and its hostname (an
 application) or its `app_count` (a policy). Do not edit, detach, rename or delete anything in
 the account, ours included; the owner decides, and the dry run is run again only after that.

@@ -1266,6 +1266,50 @@ def test_a_bad_argument_is_refused_without_echoing_it(env, mock, capsys, argv):
     assert "usage" in out.err
 
 
+def test_a_domain_outside_the_site_is_redacted_from_a_refusal(env, mock, monkeypatch, capsys):
+    """Codex round 2, P1: only portfoliosight.ai and the names under it may be relayed."""
+    foreign = app(uid(87), APP, ["barker.securitysight.ai"])
+    stub = Stub(mock, policies=[UNRELATED_POLICY], apps=[UNRELATED_APP, foreign])
+    monkeypatch.setenv("PS_ACCESS_APP_ID", foreign["id"])
+    assert access_mod.main(["--apply"]) == 1
+    out = capsys.readouterr()
+    assert uid(87) in out.err and "[redacted]" in out.err
+    assert "securitysight" not in out.out + out.err
+    assert stub.writes() == []
+
+
+def test_a_domain_in_a_resource_name_or_an_api_message_is_redacted(env, mock, capsys):
+    stub = Stub(
+        mock,
+        policies=[UNRELATED_POLICY],
+        apps=[UNRELATED_APP, app(uid(84), "Team team.vendor-name.example", [HOSTNAME])],
+    )
+    assert access_mod.main(["--apply"]) == 1
+    first = capsys.readouterr()
+    assert "Team [redacted]" in first.err and "vendor-name" not in first.out + first.err
+    stub = account(mock)
+    stub.failures[("POST", "policies")] = (502, "gateway edge.other-vendor.net answered badly.")
+    assert access_mod.main(["--apply"]) == 1
+    second = capsys.readouterr()
+    assert "502" in second.err and "other-vendor" not in second.out + second.err
+
+
+def test_the_site_s_own_hostnames_stay_readable_in_a_refusal(env, mock, capsys):
+    """Spec 4.12: a refusal names the hostname that makes it, so the owner can find the app."""
+    stub = Stub(
+        mock,
+        policies=[UNRELATED_POLICY],
+        apps=[
+            UNRELATED_APP,
+            app(uid(86), "Api edge", ["www.portfoliosight.ai", "*.portfoliosight.ai"]),
+        ],
+    )
+    assert access_mod.main(["--dry-run"]) == 1
+    err = capsys.readouterr().err
+    assert "www.portfoliosight.ai" in err and "*.portfoliosight.ai" in err
+    assert stub.writes() == []
+
+
 def test_a_failed_read_echoing_an_address_is_redacted_in_a_dry_run(env, mock, capsys):
     stub = account(mock)
     stub.failures[("GET", "apps")] = (500, "boom friend@example.com example.org")

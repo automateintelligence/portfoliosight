@@ -59,6 +59,8 @@ READ_PERMISSIONS = {
 # Anything shaped like an address is redacted from every output, whether or not it is in a list:
 # names and API text of the account may carry other people's addresses.
 ADDRESS_RE = re.compile(r"[^\s@\"'<>,;()\[\]{}]+@[^\s@\"'<>,;()\[\]{}]+")
+# Any other domain-shaped text is redacted too; only portfoliosight.ai and names under it stay.
+DOMAIN_RE = re.compile(r"(?<![\w@-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?![\w-])", re.I)
 ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 ACCOUNT_RE = re.compile(r"^[0-9a-f]{32}$", re.I)
 # In a dry run the ids of policies that --apply would create are not known yet.
@@ -501,10 +503,18 @@ def _read_recorded(
 # ---------------------------------------------------------------- output and writes
 
 
+def _keep_own_hostname(match: re.Match[str]) -> str:
+    host = match.group(0).lower()
+    return match.group(0) if host == HOSTNAME or host.endswith(f".{HOSTNAME}") else api.REDACTED
+
+
 def _scrub(client: api.Client, text: str) -> str:
-    """The client's redaction of the token, Client IDs, domains and addresses, then any other
-    address-shaped text."""
-    return ADDRESS_RE.sub(api.REDACTED, client.redact(text))
+    """Everything printed passes here: the client's redaction of the token, the Client IDs and
+    every listed domain and address, then any other address-shaped or domain-shaped text. Only
+    the site's own hostnames stay, because a refusal names the hostname that makes it (spec 4.12).
+    """
+    text = ADDRESS_RE.sub(api.REDACTED, client.redact(text))
+    return DOMAIN_RE.sub(_keep_own_hostname, text)
 
 
 def _line(

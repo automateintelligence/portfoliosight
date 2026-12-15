@@ -423,8 +423,13 @@ changes nothing the second time.
   recovery (one resource of that name, created within the recorded apply, the audit log
   showing it made by the owner from the laptop). Every line and every relayed API error passes
   through the client's redaction, which is fed the API token, the Client IDs, every domain and
-  every address. The full `aud` goes into the env file from the dashboard (section 7 step 4),
-  not from the script.
+  every address, and then through a pattern redaction of any other address-shaped or
+  domain-shaped text (names and messages from the account or the API can carry other people's):
+  only `portfoliosight.ai` and names under it stay, because a refusal names the hostname that
+  makes it; the hostname of an application outside the site shows as `[redacted]` and the owner
+  finds it by the id. A bad command-line argument prints the usage and a fixed line, never the
+  argument. The full `aud` goes into the env file from the dashboard (section 7 step 4), not
+  from the script.
 - **Rollback.** Deleting the application is one click in the dashboard (section 7 step 4), and
   `--apply` recreates it with the same policies: the recorded app id answers 404 (create anew),
   and the recorded policies, which the deletion left at `app_count` 0, pass the ownership check
