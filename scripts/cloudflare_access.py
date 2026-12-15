@@ -455,7 +455,7 @@ def read_config() -> Config:
         if value and not ID_RE.fullmatch(value):
             raise ValueError(f"{setting} is not an id (a UUID)")
         if value:
-            recorded[name] = value
+            recorded[name] = value.lower()  # the API answers lower-case ids
     return Config(account_id, domains, addresses, client_ids, recorded)
 
 

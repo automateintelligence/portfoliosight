@@ -522,7 +522,7 @@ class Stub:
         self.failures: dict[tuple[str, str], tuple[int, str]] = {}
         self.app_count: dict[str, object] = {}
         self.quirks: set[str] = set()  # "null-read": a read by id answers null; "no-id": a create
-        self._next = 100
+        self._next = 0xA00  # ids the stub makes carry hex letters, like real ones
         lists = {
             "identity_providers": lambda: self.providers,
             "service_tokens": lambda: self.tokens,
@@ -613,7 +613,9 @@ class Stub:
             if ("POST", key) in self.failures:
                 return self._error(*self.failures[("POST", key)])
             self._next += 1
-            stored = self._store(key, json.loads(request.body), uid(self._next), None)
+            stored = self._store(
+                key, json.loads(request.body), f"00000000-0000-4000-8000-{self._next:012x}", None
+            )
             if stored is None:
                 return self._error(400, "a policy of the application does not exist")
             self._collection(key)[stored["id"]] = stored
@@ -1149,6 +1151,15 @@ def test_a_malformed_setting_is_refused_before_any_call_without_echoing_it(
     out = capsys.readouterr()
     assert name in out.err and len(mock.calls) == 0
     assert value not in out.out + out.err
+
+
+def test_a_recorded_id_in_capitals_is_still_the_same_resource(env, mock, monkeypatch, capsys):
+    stub, ids = applied_account(mock, monkeypatch, capsys)
+    for name, setting in access_mod.ID_SETTINGS.items():
+        monkeypatch.setenv(setting, ids[name].upper())
+    before = len(mock.calls)
+    assert access_mod.main(["--apply"]) == 0
+    assert stub.writes(before) == []
 
 
 def test_both_lists_empty_is_refused_before_any_call(env, mock, monkeypatch, capsys):
