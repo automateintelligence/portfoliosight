@@ -549,3 +549,40 @@ describe("PS_LOGIN access: the gate", () => {
     expect(logs).toEqual(["access: missing", "access: invalid", "access: invalid", "access: certs"]);
   });
 });
+
+describe("PS_LOGIN off", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW_MS);
+  });
+
+  it.each(["off", undefined, "1", "ACCESS", "access ", "worker"])("the preview gate of today runs and access is never consulted: %s", async (value) => {
+    const worker = await loadWorker();
+    const access = await import("../worker/access");
+    const spy = vi.spyOn(access, "verifyAccess");
+    // full Access settings and a valid assertion are present, and still play no part
+    const e = loginEnv({ PS_LOGIN: value });
+    const valid = { "Cf-Access-Jwt-Assertion": token(person()) };
+
+    const bare = await get(worker, e.env, `${SITE}/`, valid);
+    expect(bare.status).toBe(403);
+    expect(await bare.text()).toContain("PortfolioSight is in private preview");
+    const api = await get(worker, e.env, `${SITE}/api/presets`, valid);
+    expect(api.status).toBe(403);
+    expect(api.headers.get("x-ps-preview")).toBe("1");
+
+    const keyed = await get(worker, e.env, `${SITE}/?k=${SECRET}&u=tsp`);
+    expect(keyed.status).toBe(302);
+    expect(keyed.headers.get("location")).toBe(`${SITE}/?u=tsp`);
+    expect(keyed.headers.get("set-cookie")).toContain(`ps_preview=${createHmac("sha256", SECRET).update("ps_preview").digest("hex")};`);
+
+    const gated = await get(worker, e.env, `${SITE}/?u=tsp`, { "x-ps-gate": SECRET });
+    expect(gated.status).toBe(200);
+    expect(await gated.text()).toBe(PAGE);
+    expect(e.assetCalls).toEqual(["/?u=tsp"]);
+
+    expect(spy).not.toHaveBeenCalled();
+    expect(fetchedUrls).toEqual([]);
+    expect(logs).toEqual([]);
+  });
+});
