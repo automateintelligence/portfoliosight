@@ -217,3 +217,83 @@ describe("verifyAccess", () => {
     expect(fetchedUrls).toEqual([CERTS_URL]);
   });
 });
+
+describe("the certs cache", () => {
+  const later = (ms: number) => deps(NOW_MS + ms);
+  const longLived = (extra: Record<string, unknown> = {}) => person({ exp: NOW + 3600, ...extra });
+
+  it("two_requests_one_fetch", async () => {
+    const { verifyAccess } = await loadAccess();
+    expect(await verifyAccess(withAssertion(token(person())), accessEnv(), deps())).toEqual({ ok: true, subject: "email" });
+    expect(await verifyAccess(withAssertion(token(service())), accessEnv(), later(1000))).toEqual({ ok: true, subject: "common_name" });
+    expect(certsFetches()).toBe(1);
+  });
+
+  it("refetches_after_five_minutes", async () => {
+    const { verifyAccess, CERTS_TTL_MS } = await loadAccess();
+    expect(CERTS_TTL_MS).toBe(5 * 60_000);
+    const t = withAssertion(token(longLived()));
+    expect((await verifyAccess(t, accessEnv(), deps())).ok).toBe(true);
+    expect((await verifyAccess(t, accessEnv(), later(CERTS_TTL_MS - 1))).ok).toBe(true);
+    expect(certsFetches()).toBe(1);
+    expect((await verifyAccess(t, accessEnv(), later(CERTS_TTL_MS + 1))).ok).toBe(true);
+    expect(certsFetches()).toBe(2);
+  });
+
+  it("unknown_kid_refetches_once_then_refuses", async () => {
+    const { verifyAccess } = await loadAccess();
+    expect((await verifyAccess(withAssertion(token(person())), accessEnv(), deps())).ok).toBe(true);
+    const rotated = withAssertion(token(person(), { kid: "kid-unit-2", key: OTHER.privateKey }));
+    expect(await verifyAccess(rotated, accessEnv(), deps())).toEqual({ ok: false, reason: "invalid" });
+    expect(certsFetches()).toBe(2);
+    // Cloudflare starts serving the new key: the next request refetches once and passes
+    certsResponse = certsJson([
+      [KID, MAIN.publicKey],
+      ["kid-unit-2", OTHER.publicKey],
+    ]);
+    expect(await verifyAccess(rotated, accessEnv(), deps())).toEqual({ ok: true, subject: "email" });
+    expect(certsFetches()).toBe(3);
+    expect((await verifyAccess(withAssertion(token(person())), accessEnv(), deps())).ok).toBe(true);
+    expect(certsFetches()).toBe(3);
+  });
+
+  it("a_rotated_out_key_is_not_served_from_cache_after_ttl", async () => {
+    const { verifyAccess, CERTS_TTL_MS } = await loadAccess();
+    const old = withAssertion(token(longLived()));
+    expect((await verifyAccess(old, accessEnv(), deps())).ok).toBe(true);
+    certsResponse = certsJson([["kid-unit-2", OTHER.publicKey]]);
+    // within the TTL the cached key still verifies (Cloudflare keeps an old key for 7 days)
+    expect((await verifyAccess(old, accessEnv(), later(CERTS_TTL_MS - 1))).ok).toBe(true);
+    expect(await verifyAccess(old, accessEnv(), later(CERTS_TTL_MS + 1))).toEqual({ ok: false, reason: "invalid" });
+  });
+
+  it("a stale cache is never used when the certs cannot be read after the TTL", async () => {
+    const { verifyAccess, CERTS_TTL_MS } = await loadAccess();
+    const t = withAssertion(token(longLived()));
+    expect((await verifyAccess(t, accessEnv(), deps())).ok).toBe(true);
+    certsResponse = () => new Response("down", { status: 503 });
+    expect(await verifyAccess(t, accessEnv(), later(CERTS_TTL_MS + 1))).toEqual({ ok: false, reason: "certs" });
+    expect(await verifyAccess(t, accessEnv(), later(2 * CERTS_TTL_MS))).toEqual({ ok: false, reason: "certs" });
+  });
+
+  it("a failed refetch within the TTL replaces nothing", async () => {
+    const { verifyAccess } = await loadAccess();
+    const t = withAssertion(token(longLived()));
+    expect((await verifyAccess(t, accessEnv(), deps())).ok).toBe(true);
+    certsResponse = () => new Response("down", { status: 503 });
+    const unknown = withAssertion(token(longLived(), { kid: "kid-unit-2", key: OTHER.privateKey }));
+    expect(await verifyAccess(unknown, accessEnv(), later(1000))).toEqual({ ok: false, reason: "certs" });
+    expect(await verifyAccess(t, accessEnv(), later(2000))).toEqual({ ok: true, subject: "email" });
+    expect(certsFetches()).toBe(2);
+  });
+
+  it("keys read for one team are not used for another", async () => {
+    const { verifyAccess } = await loadAccess();
+    expect((await verifyAccess(withAssertion(token(person())), accessEnv(), deps())).ok).toBe(true);
+    const otherTeam = "https://other.cloudflareaccess.com";
+    // the other team's certs endpoint is not stubbed: the fetch throws
+    const verdict = await verifyAccess(withAssertion(token(person({ iss: otherTeam }))), accessEnv({ PS_ACCESS_TEAM_DOMAIN: otherTeam }), deps());
+    expect(verdict).toEqual({ ok: false, reason: "certs" });
+    expect(fetchedUrls).toEqual([CERTS_URL, `${otherTeam}/cdn-cgi/access/certs`]);
+  });
+});
