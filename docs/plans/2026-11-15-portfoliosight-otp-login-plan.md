@@ -451,7 +451,8 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
 - [ ] Tests, failing first, with the mocked API of `test_cloudflare_rules.py:226-360` as the
   pattern (the mock records every call as `(method, path, body)`):
   - `test_dry_run_reads_only_and_prints_counts`: `GET` identity providers, service tokens,
-    policies (`per_page=1000`), apps (`per_page=1000`); no other method; stdout has one JSON
+    policies (`per_page=1000`), apps (`per_page=1000`), and each recorded policy by id (for
+    its `app_count`); no other method; stdout has one JSON
     line per resource with `op`, `applied: false`, the name, rule counts per kind, the app's
     `session_duration`, OTP id and the first four characters of `aud`; no domain, no address,
     no token id's secret, not the full `aud`.
@@ -464,6 +465,13 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
     no write (`unchanged` three times); a second run without them is refused (nothing adopted).
   - `test_apply_updates_in_place_by_id`: ids recorded, the `Testers` policy at its id has one
     rule fewer → one update to that id; the app untouched.
+  - `test_a_policy_in_use_elsewhere_is_never_updated` (`parametrize`, spec 4.12 "Ownership"
+    and "Refusals before any write"): ids recorded, the `Testers` policy at its id has one rule
+    fewer, and the mock's `GET /access/policies/<id>` answers (a) `app_count` 2 → `ValueError`
+    naming `Testers` and the count 2, and the mock recorded no `PUT`, `POST` or `DELETE`, under
+    `--apply` as under `--dry-run`; (b) no `app_count` key → the same refusal, no write
+    (fail closed); (c) `app_count` 1 → exactly one `PUT` to that id. The message contains no
+    instruction (assert none of `delete`, `detach`, `rename`, `edit` in `str(error)`).
   - `test_a_missing_setting_is_named_and_nothing_is_called` treats the three id settings and
     `PS_ACCESS_CLIENT_ID_NEXT` as optional (empty allowed) and the six others
     (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_BASE`,
@@ -481,7 +489,8 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
   - `test_the_scripts_spell_no_url` extended to the new file.
 - [ ] Implement `main(argv)` after `cloudflare_rules.main`: settings via `api.setting`,
   `client_from_settings(args.api_base, secrets=(*domains, *addresses))`, the reads, the
-  refusals, the plan, the writes under `--apply`, the output lines through `client.redact`.
+  refusals (including `app_count` of each recorded policy, read by id before its update is
+  planned), the plan, the writes under `--apply`, the output lines through `client.redact`.
 - [ ] `ruff check . && ruff format --check . && pyright . && pytest tests/deploy -q`. PR body:
   spec 4.12, 4.1, 4.10, this plan "PR F"; the statement that the dry run is the default and
   what the first real dry run must show (the four reads answering 200 or a named 403). Review

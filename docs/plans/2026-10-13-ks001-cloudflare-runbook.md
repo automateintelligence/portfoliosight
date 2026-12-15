@@ -972,9 +972,16 @@ any write when it finds any application other than `PortfolioSight` on `portfoli
 application whose destination is a wildcard, a parent, `www.`, `api.` or a path form of the
 hostname (the one-hostname rule), any policy or application carrying one of its names whose id
 is not the recorded one (so a `Testers` of SecuritySight's is never adopted, whatever its rules
-look like), or a recorded id whose resource no longer carries its name or hostname. The refusal
-names the resource and the reason; look at it in the dashboard, delete or rename it there, and
-run the dry run again. A 403 on one of its reads names the Cloudflare permission to add (step 1,
+look like), a recorded id whose resource no longer carries its name or hostname, or a recorded
+policy whose `app_count` (the number of applications using the reusable policy, read by id
+before any update) is not exactly 1 or is missing from the response (a policy another
+application uses would change that application's access too; a missing field counts as
+unknown and refuses). The refusal names the resource, its id, the count and the reason, and
+instructs no change to anything. On a refusal, stop and ask the owner, describing the conflict
+read-only as the refusal printed it: the resource's name, its id, and its hostname (an
+application) or its `app_count` (a policy). Do not edit, detach, rename or delete anything in
+the account, ours included; the owner decides, and the dry run is run again only after that.
+A 403 on one of its reads names the Cloudflare permission to add (step 1,
 item 4); nothing is written.
 
 What the script sets, for the record (the dashboard shows the same under Applications >
@@ -1255,7 +1262,7 @@ cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cl
        host = u.split("/")[0]
        return host == "*" or (host.startswith("*") and "portfoliosight.ai".endswith(host[1:]))
    ours = [a for a in apps if "portfoliosight.ai" in uris(a)]
-   bad = sorted({u for a in apps for u in uris(a) if ("portfoliosight" in u and u != "portfoliosight.ai") or covers(u)})
+   bad = sorted({(a["name"], a["id"], u) for a in apps for u in uris(a) if ("portfoliosight" in u and u != "portfoliosight.ai") or covers(u)})
    other = sorted({(a["name"], x.get("type")) for a in apps for x in a.get("destinations") or [] if x.get("type", "public") != "public"})
    print("apps on portfoliosight.ai:", len(ours), " other URIs that cover ours (paths, wildcards, www, api):", bad)
    print("apps with non-public destinations (private, Worker), to eye-check in the dashboard:", other)
@@ -1280,8 +1287,10 @@ cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cl
    `['email', 'email_domain']` (both keys when `PS_ACCESS_EMAILS` is not empty), require and
    exclude 0, nothing else. This is the check `web/e2e/preview.spec.ts` automates (plan task
    2.2; it should read `destinations` the same way). Any other app whose URIs include a parent
-   of `portfoliosight.ai` or a wildcard covering it is a 2026-08-05 pattern: delete that app,
-   not ours.
+   of `portfoliosight.ai` or a wildcard covering it is a 2026-08-05 pattern: stop and ask the
+   owner, quoting the `(name, id, uri)` entries the `bad` line printed; change nothing, that
+   app or ours. PortfolioSight has no ownership record for it, so it may be live for another
+   project.
 2. **Only One-time PIN.** `allowed_idps` in the output above lists exactly one provider id, the
    one the script's `--dry-run` prints as the One-time PIN provider (it reads the provider list
    and takes the one of type `onetimepin`, spec 4.12). The app's Authentication tab in the
@@ -1327,9 +1336,10 @@ cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cl
    the `kid` query parameter in the `location` of check 4 (check 4's `where` prints its first
    four characters) is the `aud` of the Access app that is actually in front of the hostname. It
    must start with the four characters recorded at step 4c. Any other value means another app governs `portfoliosight.ai`: find it in check 1
-   (an app whose `domain` is a parent or wildcard of ours) or in the dashboard list, and delete
-   that one, not ours. Never type the full value anywhere; compare the first four characters by
-   eye.
+   (an app whose `domain` is a parent or wildcard of ours) or in the dashboard list, then stop
+   and ask the owner, naming it by name, id and hostname as check 1 or the dashboard shows
+   them; change nothing, that app or ours. Never type the full value anywhere; compare the
+   first four characters by eye.
 6. **The deployed Worker matches the commit.** `web/e2e/preview.spec.ts` already compares the
    deployed `PS_PRIVATE_PREVIEW` with the committed one; after plan task 2.2 it does the same
    for `PS_LOGIN`. By hand: `cd web && npx wrangler deployments list` shows the active version;

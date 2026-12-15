@@ -357,7 +357,13 @@ changes nothing the second time.
   the first `--apply`, which prints the three new ids (UUIDs, not secrets) for the owner to put
   in the env file. With an id recorded, the script updates exactly that resource, after checking
   that it still carries our name (and, for the app, type `self_hosted` and the destination
-  `portfoliosight.ai` only); a mismatch refuses. A recorded id that the API no longer knows (404:
+  `portfoliosight.ai` only); a mismatch refuses. A reusable policy can be attached to more
+  than one application, and Cloudflare applies an edit to every application that uses it
+  (policy-management docs, 2026-12-08); so before changing a recorded policy the script reads
+  it by id and refuses unless the response's `app_count` (the number of applications using the
+  policy) is exactly 1, ours. A response without the field refuses too (fail closed). The
+  refusal names the policy and the count it found, and instructs nothing: not an edit, a
+  detach, a rename or a delete. A recorded id that the API no longer knows (404:
   the owner deleted the app at a rollback) means create anew and print the new id. With no id
   recorded, the script creates, and refuses first if any resource of the account already carries
   one of our names (SecuritySight's reusable policies share the account; a same-shaped `Testers`
@@ -385,9 +391,15 @@ changes nothing the second time.
   exactly (one such app is already one too many: creating ours beside it is the 2026-08-05
   pattern); any application whose destination is a wildcard or parent covering it, or a `www.`,
   `api.` or path form of it; any existing policy or application with one of our names whose id
-  is not the recorded one; a recorded id whose resource does not carry our name or hostname.
-  Each refusal names what it found by name and count and does nothing; the owner deletes the
-  other app or policy in the dashboard, or renames it, and runs the dry run again.
+  is not the recorded one; a recorded id whose resource does not carry our name or hostname; a
+  recorded policy whose `app_count` is not exactly 1, or whose response carries no `app_count`
+  (the policy may be in use by an application that is not ours, and an edit would change that
+  application's access too). Each refusal names what it found by name, id and count and does
+  nothing; it instructs no change to anything. Whoever ran the script stops and asks the owner,
+  describing the conflict read-only as the refusal printed it: the resource's name, its id, and
+  its hostname (an application) or its `app_count` (a policy). Nothing in the account is edited,
+  detached, renamed or deleted on the strength of a refusal; the owner decides what, if
+  anything, changes, and the dry run is run again only after that.
 - **Output and errors.** Per resource: `op` (`create`, `update`, `unchanged`), `applied`, the
   name, its id (after a create, the id to record in the env file), the decision, rule counts per
   kind, and for the app its `session_duration`, the OTP provider id and the first four characters
@@ -406,6 +418,8 @@ changes nothing the second time.
   above for a given list; plan is create/update/unchanged and idempotent; each refusal above,
   including a same-named, same-shaped policy with no recorded id (never adopted), a recorded id
   whose resource has another name or hostname, and one differently named app on the apex; a
+  recorded policy whose `app_count` is 2 (refused, no write), whose response has no `app_count`
+  (refused), and whose `app_count` is 1 (the update proceeds); a
   recorded id answering 404 → create and the new id printed; a token matched only by Client ID
   (a same-named token with another `client_id` is not admitted; no match, a disabled match or
   two matches stop everything); dry run makes only `GET` calls; apply writes policies before the app, in order; stdout and
