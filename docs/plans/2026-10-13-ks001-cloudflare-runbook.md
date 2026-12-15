@@ -974,9 +974,13 @@ hostname (the one-hostname rule), any policy or application carrying one of its 
 is not the recorded one (so a `Testers` of SecuritySight's is never adopted, whatever its rules
 look like), a recorded id whose resource no longer carries its name or hostname, or a recorded
 policy whose `app_count` (the number of applications using the reusable policy, read by id
-before any update) is not exactly 1 or is missing from the response (a policy another
-application uses would change that application's access too; a missing field counts as
-unknown and refuses). The refusal names the resource, its id, the count and the reason, and
+before any update) is missing from the response, is 2 or more, or is 1 without the recorded
+`PortfolioSight` application (read by `PS_ACCESS_APP_ID`) listing that policy among its own,
+which includes the recorded application answering 404 (a policy another application uses
+would change that application's access too; a count of 1 alone does not say whose application
+it is; a missing field counts as unknown and refuses). Only a count of 0, nobody's, or a count
+of 1 that our own application accounts for lets a policy update proceed (spec 4.12
+"Ownership"). The refusal names the resource, its id, the count and the reason, and
 instructs no change to anything. On a refusal, stop and ask the owner, describing the conflict
 read-only as the refusal printed it: the resource's name, its id, and its hostname (an
 application) or its `app_count` (a policy). Do not edit, detach, rename or delete anything in
@@ -1028,7 +1032,9 @@ that is the ownership rule working, not a fault; record the ids.
 If `--apply` stops part way (a write refused, the connection lost, the terminal closed): each
 line is printed as soon as its write has answered, so the resources already created have shown
 their ids. Put those in the env file and run `--dry-run`: the recorded ones show `unchanged` and
-the missing one `create`; `--apply` finishes the set. If the output was lost as well, `--dry-run`
+the missing one `create`; `--apply` finishes the set. A policy created before the application
+was is at `app_count` 0 until the application exists, which the ownership check allows (spec
+4.12 "Ownership": a count of 0 is nobody's). If the output was lost as well, `--dry-run`
 refuses each unrecorded resource by name and prints its id and creation time; confirm in the
 dashboard (Policies, Applications: the entry created at that time, nothing else of that name)
 and record the id. Never record an id you have not matched that way.
@@ -1055,8 +1061,10 @@ Rollback: Applications > PortfolioSight > the row's menu > Delete (the script ha
 mode; one click is enough). The site is back on the preview key within a minute (readback check 4
 confirms it). The policies and the token may stay; they do nothing without the app. To come back:
 `--dry-run` (the recorded app id answers 404, so the application line shows `create`; the
-policies `unchanged`), `--apply`, the new app id into `PS_ACCESS_APP_ID`, and the new AUD into
-the env file; a recreated app has a new audience tag, so step 5 is run again before step 6.
+policies, at `app_count` 0 since the deletion, show `unchanged`, or `update` if 4a's lines
+changed meanwhile; a count of 0 passes the ownership check, spec 4.12), `--apply`, the new app
+id into `PS_ACCESS_APP_ID`, and the new AUD into the env file; a recreated app has a new
+audience tag, so step 5 is run again before step 6.
 
 Record: date and time, the AUD's first four characters (enough to match the readback, not enough
 to use), session duration as printed.

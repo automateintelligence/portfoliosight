@@ -360,11 +360,18 @@ changes nothing the second time.
   `portfoliosight.ai` only); a mismatch refuses. A reusable policy can be attached to more
   than one application, and Cloudflare applies an edit to every application that uses it
   (policy-management docs, 2026-12-08); so before changing a recorded policy the script reads
-  it by id and refuses unless the response's `app_count` (the number of applications using the
-  policy) is exactly 1, ours. A response without the field refuses too (fail closed). The
-  refusal names the policy and the count it found, and instructs nothing: not an edit, a
-  detach, a rename or a delete. A recorded id that the API no longer knows (404:
-  the owner deleted the app at a rollback) means create anew and print the new id. With no id
+  it by id and proceeds only when the response's `app_count` (the number of applications using
+  the policy) is 0 (no application uses it, so the edit reaches nobody; the state after a
+  rollback or an interrupted first apply), or is 1 and PortfolioSight's recorded application,
+  read by `PS_ACCESS_APP_ID`, lists that policy id among its `policies` (so the one user is
+  ours). Anything else refuses, fail closed: no `app_count` in the response, a count of 2 or
+  more, a count of 1 that our recorded application does not list (the one user is someone
+  else's application), or a count of 1 with our recorded application answering 404 (the one
+  user cannot be ours). A count alone never proves ownership. The refusal names the policy, the
+  count it found and the reason, and instructs nothing: not an edit, a detach, a rename or a
+  delete. A recorded id that the API no longer knows (404: the owner deleted the app at a
+  rollback) means create anew and print the new id; the recorded policies, which the deletion
+  left at `app_count` 0, pass the check above and are attached to the new application. With no id
   recorded, the script creates, and refuses first if any resource of the account already carries
   one of our names (SecuritySight's reusable policies share the account; a same-shaped `Testers`
   of theirs is not ours). A resource is thus written only when the owner has named it by id or
@@ -392,9 +399,11 @@ changes nothing the second time.
   pattern); any application whose destination is a wildcard or parent covering it, or a `www.`,
   `api.` or path form of it; any existing policy or application with one of our names whose id
   is not the recorded one; a recorded id whose resource does not carry our name or hostname; a
-  recorded policy whose `app_count` is not exactly 1, or whose response carries no `app_count`
-  (the policy may be in use by an application that is not ours, and an edit would change that
-  application's access too). Each refusal names what it found by name, id and count and does
+  recorded policy whose response carries no `app_count`, whose `app_count` is 2 or more, or
+  whose `app_count` is 1 while our recorded application does not list the policy or answers
+  404 (the policy may be in use by an application that is not ours, and an edit would change
+  that application's access too; only a count of 0, or a count of 1 that our own application
+  accounts for, lets the update proceed). Each refusal names what it found by name, id and count and does
   nothing; it instructs no change to anything. Whoever ran the script stops and asks the owner,
   describing the conflict read-only as the refusal printed it: the resource's name, its id, and
   its hostname (an application) or its `app_count` (a policy). Nothing in the account is edited,
@@ -412,14 +421,20 @@ changes nothing the second time.
   every address. The full `aud` goes into the env file from the dashboard (section 7 step 4),
   not from the script.
 - **Rollback.** Deleting the application is one click in the dashboard (section 7 step 4), and
-  `--apply` recreates it with the same policies; the script has no delete mode.
+  `--apply` recreates it with the same policies: the recorded app id answers 404 (create anew),
+  and the recorded policies, which the deletion left at `app_count` 0, pass the ownership check
+  above and are attached to the new application; the script has no delete mode.
 - **Tests** (`tests/deploy/test_cloudflare_access.py`, after
   `tests/deploy/test_cloudflare_rules.py`, mocked API, no network): the bodies are exactly the
   above for a given list; plan is create/update/unchanged and idempotent; each refusal above,
   including a same-named, same-shaped policy with no recorded id (never adopted), a recorded id
   whose resource has another name or hostname, and one differently named app on the apex; a
-  recorded policy whose `app_count` is 2 (refused, no write), whose response has no `app_count`
-  (refused), and whose `app_count` is 1 (the update proceeds); a
+  recorded policy whose `app_count` is 0 (the update proceeds), whose `app_count` is 1 and
+  listed by our recorded application (proceeds), whose `app_count` is 1 and not listed by our
+  recorded application (refused, no write), whose `app_count` is 2 (refused, no write), whose
+  response has no `app_count` (refused), and whose `app_count` is 1 while our recorded
+  application answers 404 (refused), each refusal naming the policy, the count and the reason
+  and containing no delete, detach, rename or edit instruction; a
   recorded id answering 404 → create and the new id printed; a token matched only by Client ID
   (a same-named token with another `client_id` is not admitted; no match, a disabled match or
   two matches stop everything); dry run makes only `GET` calls; apply writes policies before the app, in order; stdout and
@@ -570,7 +585,8 @@ The current preview key keeps working until step 6. Each step is recorded in
    login page is in front of the site** and the `?k=` link no longer reaches the Worker without
    a login; the owner does this step when the first tester is ready. Rollback: delete the app
    in the dashboard; the site is back on the preview key within a minute; `--apply` recreates
-   it.
+   it and reattaches the recorded policies, which the deletion left at `app_count` 0 (4.12
+   "Ownership").
 5. **Secrets (laptop).** `PS_ACCESS_TEAM_DOMAIN` and `PS_ACCESS_AUD` into the env file and
    `wrangler secret put` for both (values on stdin only, as `runbook:297-299`).
 6. **The switch (laptop).** `PS_LOGIN: "access"` in `wrangler.jsonc`, commit on a branch,
