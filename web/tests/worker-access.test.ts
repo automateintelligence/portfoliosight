@@ -13,6 +13,8 @@ const KID = "kid-unit-1";
 const CERTS_URL = `${ISSUER}/cdn-cgi/access/certs`;
 const EMAIL = "tester@example.org";
 const SERVICE = "portfoliosight-smoke";
+const PAGE = "<!doctype html><title>site</title>SITE-PAGE";
+const ADMIN = "a".repeat(16) + "unit-test-admin-secret-value-0123456789";
 const NOW_MS = Date.UTC(2026, 11, 15, 12, 0, 0);
 const NOW = Math.floor(NOW_MS / 1000);
 
@@ -23,6 +25,9 @@ let OTHER: Pair;
 let logs: string[] = [];
 let fetchedUrls: string[] = [];
 let certsResponse: () => Response | Promise<Response>;
+let originResponse: ((request: Request) => Response | Promise<Response>) | null = null;
+let originCalls: Request[] = [];
+let issued: string[] = [];
 
 // The Workers primitive is absent in Node: a stand-in with the same contract.
 function installTimingSafeEqual() {
@@ -39,6 +44,44 @@ function installTimingSafeEqual() {
     },
   });
 }
+
+function makeEnv(overrides: Record<string, unknown> = {}) {
+  const assetCalls: string[] = [];
+  const dataGets: string[] = [];
+  const env = {
+    PS_GATE_SECRET: SECRET,
+    PS_ADMIN_SECRET: ADMIN,
+    PS_PRIVATE_PREVIEW: "1",
+    API_ORIGIN: "https://api.portfoliosight.ai",
+    DATA: {
+      get: async (key: string) => {
+        dataGets.push(key);
+        return null;
+      },
+      head: async () => null,
+    },
+    ASSETS: {
+      fetch: async (request: Request) => {
+        assetCalls.push(new URL(request.url).pathname + new URL(request.url).search);
+        return new Response(PAGE, { headers: { "content-type": "text/html" } });
+      },
+    },
+    ...overrides,
+  };
+  return { env, assetCalls, dataGets };
+}
+
+const loginEnv = (overrides: Record<string, unknown> = {}) => makeEnv({ PS_LOGIN: "access", PS_ACCESS_TEAM_DOMAIN: ISSUER, PS_ACCESS_AUD: AUD, ...overrides });
+
+type Worker = { fetch(request: Request, env: unknown, ctx: unknown): Promise<Response> };
+async function loadWorker(): Promise<Worker> {
+  vi.resetModules();
+  const mod = (await import("../worker/index")) as unknown as { default: Worker };
+  return mod.default;
+}
+const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined, props: {} };
+const get = (worker: Worker, env: unknown, url: string, headers: Record<string, string> = {}, method = "GET", body?: string) =>
+  worker.fetch(new Request(url, { method, headers, body, redirect: "manual" }), env, ctx);
 
 /** The two settings verifyAccess reads (spec 4.11), for calling it directly. */
 const accessEnv = (overrides: Record<string, string | undefined> = {}) => ({ PS_ACCESS_TEAM_DOMAIN: ISSUER, PS_ACCESS_AUD: AUD, ...overrides });
@@ -59,7 +102,9 @@ function token(claims: Record<string, unknown>, { kid = KID, alg = "RS256", key 
   const header: Record<string, unknown> = { alg, typ: "JWT" };
   if (kid !== null) header.kid = kid;
   const signingInput = `${b64u(JSON.stringify(header))}.${b64u(JSON.stringify(claims))}`;
-  return `${signingInput}.${b64u(sign("sha256", Buffer.from(signingInput), key))}`;
+  const assertion = `${signingInput}.${b64u(sign("sha256", Buffer.from(signingInput), key))}`;
+  issued.push(assertion);
+  return assertion;
 }
 const person = (extra: Record<string, unknown> = {}) => ({ iss: ISSUER, aud: AUD, exp: NOW + 60, email: EMAIL, sub: "u1", ...extra });
 const service = (extra: Record<string, unknown> = {}) => ({ iss: ISSUER, aud: AUD, exp: NOW + 60, common_name: SERVICE, sub: "", ...extra });
@@ -83,6 +128,9 @@ beforeEach(() => {
   installTimingSafeEqual();
   logs = [];
   fetchedUrls = [];
+  originCalls = [];
+  originResponse = null;
+  issued = [];
   certsResponse = certsJson();
   vi.stubGlobal(
     "fetch",
@@ -90,6 +138,10 @@ beforeEach(() => {
       const request = new Request(input, init);
       fetchedUrls.push(request.url);
       if (request.url === CERTS_URL) return certsResponse();
+      if (originResponse !== null) {
+        originCalls.push(request);
+        return originResponse(request);
+      }
       throw new Error("no network in unit tests");
     }),
   );
@@ -100,7 +152,7 @@ beforeEach(() => {
 
 afterEach(() => {
   const all = logs.join("\n");
-  for (const needle of [SECRET, "example.org", SERVICE, AUD]) expect(all).not.toContain(needle);
+  for (const needle of [SECRET, ADMIN, "example.org", SERVICE, AUD, ...issued]) expect(all).not.toContain(needle);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -295,5 +347,205 @@ describe("the certs cache", () => {
     const verdict = await verifyAccess(withAssertion(token(person({ iss: otherTeam }))), accessEnv({ PS_ACCESS_TEAM_DOMAIN: otherTeam }), deps());
     expect(verdict).toEqual({ ok: false, reason: "certs" });
     expect(fetchedUrls).toEqual([CERTS_URL, `${otherTeam}/cdn-cgi/access/certs`]);
+  });
+});
+
+describe("PS_LOGIN access: the gate", () => {
+  const adminCookie = `ps_admin=${createHmac("sha256", ADMIN).update("ps_admin").digest("hex")}`;
+  const previewCookie = `ps_preview=${createHmac("sha256", SECRET).update("ps_preview").digest("hex")}`;
+  const assertion = (claims: Record<string, unknown> = person()) => ({ "Cf-Access-Jwt-Assertion": token(claims) });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW_MS);
+  });
+
+  const expectLoginPage = async (res: Response, status: number) => {
+    expect(res.status).toBe(status);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex");
+    expect(res.headers.get("set-cookie")).toBeNull();
+    const html = await res.text();
+    expect(html).toContain("Sign in to PortfolioSight");
+    expect(html).not.toMatch(/<script|<link|<img|src=|https?:/i);
+    // one link, to the home page, which Cloudflare turns into its login page
+    expect(html.match(/href="[^"]*"/g)).toEqual(['href="/"']);
+    expect(html).not.toContain("example.org");
+    expect(html).not.toContain("SITE-PAGE");
+    return html;
+  };
+
+  it("login_on_page_without_assertion_is_a_401_page", async () => {
+    const worker = await loadWorker();
+    for (const path of ["/", "/assets/app.js", "/?u=tsp"]) {
+      const e = loginEnv();
+      const html = await expectLoginPage(await get(worker, e.env, SITE + path), 401);
+      expect(html).toContain("This site is open to invited testers. ");
+      expect(html.replace(/<[^>]+>/g, "")).toContain("This site is open to invited testers. Open the home page to sign in with your email address.");
+      expect(e.assetCalls).toEqual([]);
+      expect(e.dataGets).toEqual([]);
+    }
+    expect(certsFetches()).toBe(0);
+  });
+
+  it("login_on_api_without_assertion_is_json_401", async () => {
+    const worker = await loadWorker();
+    for (const [method, path] of [
+      ["GET", "/api/presets"],
+      ["GET", "/api/tier"],
+      ["POST", "/api/share"],
+      ["POST", "/api/tensors"],
+    ]) {
+      const e = loginEnv();
+      const res = await get(worker, e.env, SITE + path, {}, method);
+      expect(res.status, path).toBe(401);
+      expect(res.headers.get("content-type")).toContain("application/json");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("x-ps-preview")).toBe("1");
+      const body = (await res.json()) as { error: { code: string } };
+      expect(body.error.code).toBe("login_required");
+      expect(e.dataGets).toEqual([]);
+      expect(e.assetCalls).toEqual([]);
+    }
+    expect(originCalls).toEqual([]);
+  });
+
+  it("every method is gated, and the login does not depend on the preview var", async () => {
+    const worker = await loadWorker();
+    for (const preview of ["1", "0"]) {
+      for (const method of ["POST", "PUT", "DELETE", "HEAD", "OPTIONS"]) {
+        const e = loginEnv({ PS_PRIVATE_PREVIEW: preview });
+        expect((await get(worker, e.env, `${SITE}/`, {}, method)).status, `${preview} ${method}`).toBe(401);
+        expect((await get(worker, e.env, `${SITE}/api/tensors`, {}, method)).status, `${preview} ${method}`).toBe(401);
+        expect(e.assetCalls).toEqual([]);
+      }
+    }
+  });
+
+  it("login_on_certs_down_is_503", async () => {
+    certsResponse = () => new Response("down", { status: 500 });
+    const worker = await loadWorker();
+    const e = loginEnv();
+    await expectLoginPage(await get(worker, e.env, `${SITE}/`, assertion()), 503);
+    const api = await get(worker, e.env, `${SITE}/api/presets`, assertion());
+    expect(api.status).toBe(503);
+    expect(api.headers.get("cache-control")).toBe("no-store");
+    expect(((await api.json()) as { error: { code: string } }).error.code).toBe("login_unavailable");
+    expect(e.assetCalls).toEqual([]);
+    expect(e.dataGets).toEqual([]);
+  });
+
+  it("a misconfigured login is 503 for everyone, never open", async () => {
+    const worker = await loadWorker();
+    for (const overrides of [{ PS_ACCESS_TEAM_DOMAIN: undefined }, { PS_ACCESS_AUD: "" }]) {
+      const e = loginEnv(overrides);
+      expect((await get(worker, e.env, `${SITE}/`, assertion())).status).toBe(503);
+      expect((await get(worker, e.env, `${SITE}/`)).status).toBe(503);
+      expect(e.assetCalls).toEqual([]);
+    }
+    expect(fetchedUrls).toEqual([]);
+  });
+
+  it("login_on_valid_token_serves_page_and_api", async () => {
+    const worker = await loadWorker();
+    const e = loginEnv();
+    const page = await get(worker, e.env, `${SITE}/?u=tsp`, assertion());
+    expect(page.status).toBe(200);
+    expect(await page.text()).toBe(PAGE);
+    expect(e.assetCalls).toEqual(["/?u=tsp"]);
+    const api = await get(worker, e.env, `${SITE}/api/presets`, assertion(service()));
+    expect(e.dataGets).toContain("meta/current.json");
+    expect(api.headers.get("x-ps-preview")).toBe("1");
+    expect(certsFetches()).toBe(1);
+  });
+
+  it.each([
+    ["the key in the query", `${SITE}/?k=${SECRET}`, {}],
+    ["a correct ps_preview cookie", `${SITE}/`, { cookie: previewCookie }],
+    ["the x-ps-gate header", `${SITE}/`, { "x-ps-gate": SECRET }],
+    ["all three at once", `${SITE}/?k=${SECRET}`, { cookie: previewCookie, "x-ps-gate": SECRET }],
+  ])("login_on_ignores_the_preview_credentials: %s", async (_name, url, headers) => {
+    const worker = await loadWorker();
+    const e = loginEnv();
+    await expectLoginPage(await get(worker, e.env, url, headers), 401);
+    const api = await get(worker, e.env, url.replace(`${SITE}/`, `${SITE}/api/presets`), headers);
+    expect(api.status).toBe(401);
+    expect(e.assetCalls).toEqual([]);
+    expect(e.dataGets).toEqual([]);
+  });
+
+  it("with a valid token the preview key sets no cookie", async () => {
+    const worker = await loadWorker();
+    const e = loginEnv();
+    const res = await get(worker, e.env, `${SITE}/?k=${SECRET}`, assertion());
+    expect(res.status).toBe(200);
+    expect(res.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("login_on_admin_link_still_works_for_a_logged_in_browser", async () => {
+    const worker = await loadWorker();
+    const e = loginEnv();
+    const res = await get(worker, e.env, `${SITE}/?admin=${ADMIN}&u=tsp`, assertion());
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`${SITE}/?u=tsp`);
+    expect(res.headers.get("set-cookie")).toContain(`${adminCookie};`);
+    // without the login, the admin link is refused like any other page
+    const anonymous = await get(worker, e.env, `${SITE}/?admin=${ADMIN}`);
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("host_checks_run_first", async () => {
+    const worker = await loadWorker();
+    const e = loginEnv();
+    const www = await get(worker, e.env, "https://www.portfoliosight.ai/x?y=1");
+    expect(www.status).toBe(301);
+    expect(www.headers.get("location")).toBe(`${SITE}/x?y=1`);
+    expect((await get(worker, e.env, "https://portfoliosight.example.org/", assertion())).status).toBe(404);
+    expect((await get(worker, e.env, "https://www.portfoliosight.ai/", assertion())).status).toBe(301);
+    expect(fetchedUrls).toEqual([]);
+    expect(logs).toEqual([]);
+  });
+
+  it("login_on_forwards_no_claim_upstream", async () => {
+    originResponse = () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    const worker = await loadWorker();
+    const visitor = {
+      ...assertion(),
+      "content-type": "application/json",
+      "CF-Connecting-IP": "203.0.113.9",
+      cookie: "CF_Authorization=unit-cookie; other=1",
+      authorization: "Bearer unit",
+      "cf-access-authenticated-user-email": EMAIL,
+      "x-ps-tier": "admin",
+    };
+    const e = loginEnv();
+    expect((await get(worker, e.env, `${SITE}/api/tensors`, visitor, "POST", "{}")).status).toBe(200);
+    expect((await get(worker, e.env, `${SITE}/api/tensors`, { ...visitor, cookie: adminCookie }, "POST", "{}")).status).toBe(200);
+    expect(originCalls.map((r) => r.url)).toEqual(["https://api.portfoliosight.ai/v1/tensors", "https://api.portfoliosight.ai/v1/tensors"]);
+    const names = originCalls.map((r) => [...r.headers.keys()].sort());
+    expect(names[0]).toEqual(["accept", "cf-connecting-ip", "content-type", "x-ps-gate"]);
+    expect(names[1]).toEqual(["accept", "cf-connecting-ip", "content-type", "x-ps-gate", "x-ps-tier"]);
+    for (const request of originCalls) {
+      const values = [...request.headers.values()].join("\n");
+      expect(values).not.toContain("example.org");
+      for (const t of issued) expect(values).not.toContain(t);
+    }
+  });
+
+  it("nothing_logged_carries_the_address", async () => {
+    const worker = await loadWorker();
+    const e = loginEnv();
+    await get(worker, e.env, `${SITE}/`, assertion());
+    await get(worker, e.env, `${SITE}/api/presets`, assertion(service()));
+    expect(logs).toEqual([]);
+    await get(worker, e.env, `${SITE}/`);
+    await get(worker, e.env, `${SITE}/`, assertion(person({ aud: "aud-unit-0002" })));
+    await get(worker, e.env, `${SITE}/api/presets`, { "Cf-Access-Jwt-Assertion": token(person(), { key: OTHER.privateKey }) });
+    certsResponse = () => new Response("down", { status: 500 });
+    vi.setSystemTime(NOW_MS + 10 * 60_000);
+    await get(worker, e.env, `${SITE}/`, assertion(person({ exp: NOW + 3600 })));
+    expect(logs).toEqual(["access: missing", "access: invalid", "access: invalid", "access: certs"]);
   });
 });

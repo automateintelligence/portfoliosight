@@ -9,6 +9,8 @@
 //
 // This module must load in plain Node (unit tests): nothing is imported from `cloudflare:*`.
 
+import { jsonError } from "./share";
+
 export interface AccessEnv {
   PS_ACCESS_TEAM_DOMAIN?: string;
   PS_ACCESS_AUD?: string;
@@ -156,4 +158,54 @@ export async function verifyAccess(request: Request, env: AccessEnv, deps: Acces
   } catch {
     return refuse("invalid");
   }
+}
+
+// The refusal pages (spec 4.5, 8), in the style of the preview page: self-contained, no script,
+// one link to the home page, which Cloudflare's login stands in front of.
+function loginPage(line: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign in to PortfolioSight</title>
+<style>
+html,body{height:100%;margin:0}
+body{display:flex;align-items:center;justify-content:center;background:#141417;color:#e8e8ea;font-family:system-ui,sans-serif}
+main{max-width:28rem;padding:2rem;text-align:center}
+h1{font-size:1.25rem;font-weight:600;margin:0 0 .75rem}
+p{margin:0;color:#a0a0a8;line-height:1.5}
+a{color:#e8e8ea}
+</style>
+</head>
+<body>
+<main>
+<h1>Sign in to PortfolioSight</h1>
+<p>${line}</p>
+</main>
+</body>
+</html>
+`;
+}
+
+const SIGN_IN_PAGE = loginPage('This site is open to invited testers. <a href="/">Open the home page</a> to sign in with your email address.');
+const UNAVAILABLE_PAGE = loginPage('Sign-in is not available right now. <a href="/">Try again</a> in a few minutes.');
+
+/**
+ * The answer to a refused request: 401 when there is no valid assertion (sign in), 503 when it
+ * cannot be checked (`certs`: the keys cannot be read or the login is not configured). Pages
+ * get an HTML page, `/api/*` the JSON error shape.
+ */
+export function accessRefusal(reason: "missing" | "invalid" | "certs", isApi: boolean): Response {
+  const unavailable = reason === "certs";
+  if (isApi) {
+    return unavailable
+      ? jsonError(503, "login_unavailable", "Sign-in is not available right now")
+      : jsonError(401, "login_required", "Sign in to use PortfolioSight");
+  }
+  return new Response(unavailable ? UNAVAILABLE_PAGE : SIGN_IN_PAGE, {
+    status: unavailable ? 503 : 401,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" },
+  });
 }
