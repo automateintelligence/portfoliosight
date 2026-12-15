@@ -358,6 +358,19 @@ describe("the certs cache", () => {
     expect(certsFetches()).toBe(2);
   });
 
+  it("a token that expires while the certs are read is refused", async () => {
+    const { verifyAccess } = await loadAccess();
+    let clock = NOW_MS;
+    const slow = { fetchCerts: (url: string, init: RequestInit) => fetch(url, init), nowMs: () => clock };
+    certsResponse = () => {
+      clock += 61_000;
+      return Response.json(certsBody());
+    };
+    expect(await verifyAccess(withAssertion(token(person({ exp: NOW + 60 }))), accessEnv(), slow)).toEqual({ ok: false, reason: "invalid" });
+    // the keys it brought are good: a token still valid after the wait passes from the cache
+    expect(await verifyAccess(withAssertion(token(person({ exp: NOW + 3600 }))), accessEnv(), slow)).toEqual({ ok: true, subject: "email" });
+  });
+
   it("keys read for one team are not used for another", async () => {
     const { verifyAccess } = await loadAccess();
     expect((await verifyAccess(withAssertion(token(person())), accessEnv(), deps())).ok).toBe(true);

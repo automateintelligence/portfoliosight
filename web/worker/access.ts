@@ -156,6 +156,8 @@ export async function verifyAccess(request: Request, env: AccessEnv, deps: Acces
     if (key === "certs") return refuse("certs");
     if (key === null) return refuse("invalid");
     if (!(await signatureVerifies(key, `${encodedHeader}.${encodedClaims}`, signature))) return refuse("invalid");
+    // the time claims again: the token may have expired while the keys were read
+    if (checkClaims(claims, issuer, audience, Math.floor(deps.nowMs() / 1000)) === null) return refuse("invalid");
     return { ok: true, subject };
   } catch {
     return refuse("invalid");
