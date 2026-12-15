@@ -573,6 +573,7 @@ function Page({ interaction }: { interaction: Interaction }) {
               busy={busy}
               problem={state.menuError}
               adminMenuMax={state.tier.tier === "admin" ? state.tier.menuMax : null}
+              login={state.tier.login}
               onLookback={(lookback: LookbackId) => dispatch({ type: "setLookback", lookback })}
               onGhost={(lookback: LookbackId) => dispatch({ type: "toggleGhost", lookback })}
               onCaps={(caps) => dispatch({ type: "setCaps", caps })}
@@ -604,7 +605,7 @@ function Page({ interaction }: { interaction: Interaction }) {
         </div>
       </footer>
 
-      <ShareDialog open={share !== null} url={share ?? ""} privatePreview={state.previewOn} onClose={closeShare} onChallenge={() => dispatch({ type: "challenged" })} />
+      <ShareDialog open={share !== null} url={share ?? ""} privatePreview={state.previewOn} login={state.tier.login} onClose={closeShare} onChallenge={() => dispatch({ type: "challenged" })} />
     </div>
   );
 }

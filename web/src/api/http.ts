@@ -4,7 +4,10 @@ import { z } from "zod";
 import { parseTensor, type Tensor } from "./tensor";
 import type { TickerSource } from "./tickerShape";
 
-/** Thrown when a response carries `cf-mitigated: challenge` (spec 3.2, 9.4). */
+/**
+ * Thrown when a response carries `cf-mitigated: challenge` (spec 3.2, 9.4), or when the tester
+ * login's session has ended (otp-login spec 4.8): the page then reloads at the top level.
+ */
 export class ChallengeError extends Error {
   constructor() {
     super("challenge");
@@ -51,11 +54,12 @@ export type PresetsBody = z.infer<typeof presetsSchema>;
 export type SymbolEntry = z.infer<typeof symbolsSchema>["symbols"][number];
 export type Health = z.infer<typeof healthSchema>;
 
-const tierSchema = z.object({ tier: z.enum(["public", "admin"]), menu_max: z.number().int().min(2) }).passthrough();
+// `login` is absent while the tester login is off (otp-login spec 4.8)
+const tierSchema = z.object({ tier: z.enum(["public", "admin"]), menu_max: z.number().int().min(2), login: z.enum(["off", "access"]).default("off") }).passthrough();
 
-export type Tier = { tier: "public" | "admin"; menuMax: number };
+export type Tier = { tier: "public" | "admin"; menuMax: number; login: "off" | "access" };
 /** The public limit (engines spec 6.2), used until `/api/tier` answers and whenever it cannot. */
-export const PUBLIC_TIER: Tier = { tier: "public", menuMax: 30 };
+export const PUBLIC_TIER: Tier = { tier: "public", menuMax: 30, login: "off" };
 
 export type TensorAnswer =
   | { kind: "tensor"; tensor: Tensor }
@@ -64,9 +68,16 @@ export type TensorAnswer =
   | { kind: "failed"; error: string; retry: boolean; details: Record<string, unknown> | null }
   | { kind: "refused"; status: number; code: string; message: string; details: Record<string, unknown> | null; retryAfterS: number | null };
 
+/**
+ * Every API request. `redirect: "manual"`: an ended login session answers with Cloudflare's 302
+ * to its login page, which comes back as an `opaqueredirect` instead of a cross-origin follow
+ * that would fail like a network error (otp-login spec 4.8). No API answer redirects otherwise.
+ */
 async function call(path: string, init?: RequestInit): Promise<Response> {
-  const res = await fetch(path, { ...init, headers: { accept: "application/json", ...(init?.headers ?? {}) } });
+  const res = await fetch(path, { ...init, redirect: "manual", headers: { accept: "application/json", ...(init?.headers ?? {}) } });
   if (res.headers.get("cf-mitigated") === "challenge") throw new ChallengeError();
+  if (res.type === "opaqueredirect") throw new ChallengeError();
+  if (res.status === 401 && asRecord(asRecord(await jsonOf(res.clone())).error).code === "login_required") throw new ChallengeError();
   return res;
 }
 
@@ -106,7 +117,7 @@ export async function fetchTier(): Promise<Tier> {
     const res = await call("/api/tier");
     if (!res.ok) return PUBLIC_TIER;
     const body = tierSchema.safeParse(await jsonOf(res));
-    return body.success ? { tier: body.data.tier, menuMax: body.data.menu_max } : PUBLIC_TIER;
+    return body.success ? { tier: body.data.tier, menuMax: body.data.menu_max, login: body.data.login } : PUBLIC_TIER;
   } catch (err) {
     if (err instanceof ChallengeError) throw err;
     return PUBLIC_TIER;
