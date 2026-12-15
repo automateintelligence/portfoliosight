@@ -162,6 +162,17 @@ export async function verifyAccess(request: Request, env: AccessEnv, deps: Acces
   }
 }
 
+/**
+ * The request as the static assets get it while the login is on: without the assertion and
+ * without cookies (`CF_Authorization` among them), which a static file never needs (spec 4.10).
+ */
+export function withoutAccessCredentials(request: Request): Request {
+  const headers = new Headers(request.headers);
+  headers.delete(ACCESS_HEADER);
+  headers.delete("cookie");
+  return new Request(request, { headers });
+}
+
 // The refusal pages (spec 4.5, 8), in the style of the preview page: self-contained, no script,
 // one link to the home page, which Cloudflare's login stands in front of.
 function loginPage(line: string): string {

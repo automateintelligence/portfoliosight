@@ -47,6 +47,7 @@ function installTimingSafeEqual() {
 
 function makeEnv(overrides: Record<string, unknown> = {}) {
   const assetCalls: string[] = [];
+  const assetRequests: Request[] = [];
   const dataGets: string[] = [];
   const env = {
     PS_GATE_SECRET: SECRET,
@@ -63,12 +64,13 @@ function makeEnv(overrides: Record<string, unknown> = {}) {
     ASSETS: {
       fetch: async (request: Request) => {
         assetCalls.push(new URL(request.url).pathname + new URL(request.url).search);
+        assetRequests.push(request);
         return new Response(PAGE, { headers: { "content-type": "text/html" } });
       },
     },
     ...overrides,
   };
-  return { env, assetCalls, dataGets };
+  return { env, assetCalls, assetRequests, dataGets };
 }
 
 const loginEnv = (overrides: Record<string, unknown> = {}) => makeEnv({ PS_LOGIN: "access", PS_ACCESS_TEAM_DOMAIN: ISSUER, PS_ACCESS_AUD: AUD, ...overrides });
@@ -477,6 +479,21 @@ describe("PS_LOGIN access: the gate", () => {
     expect(certsFetches()).toBe(1);
   });
 
+  it("the static assets get neither the assertion nor the cookie", async () => {
+    const worker = await loadWorker();
+    const e = loginEnv();
+    const res = await get(worker, e.env, `${SITE}/assets/app.js?v=1`, { ...assertion(), cookie: "CF_Authorization=unit-cookie; ps_admin=x", "if-none-match": '"etag-1"' });
+    expect(res.status).toBe(200);
+    expect(e.assetRequests.length).toBe(1);
+    const sent = e.assetRequests[0];
+    expect(sent.url).toBe(`${SITE}/assets/app.js?v=1`);
+    expect(sent.method).toBe("GET");
+    expect(sent.headers.get("cf-access-jwt-assertion")).toBeNull();
+    expect(sent.headers.get("cookie")).toBeNull();
+    // what a static file answer depends on is kept
+    expect(sent.headers.get("if-none-match")).toBe('"etag-1"');
+  });
+
   it.each([
     ["the key in the query", `${SITE}/?k=${SECRET}`, {}],
     ["a correct ps_preview cookie", `${SITE}/`, { cookie: previewCookie }],
@@ -609,6 +626,8 @@ describe("PS_LOGIN off", () => {
     expect(gated.status).toBe(200);
     expect(await gated.text()).toBe(PAGE);
     expect(e.assetCalls).toEqual(["/?u=tsp"]);
+    // the assets get the visitor's request as they do today
+    expect(e.assetRequests[0].headers.get("x-ps-gate")).toBe(SECRET);
 
     expect(spy).not.toHaveBeenCalled();
     expect(fetchedUrls).toEqual([]);
