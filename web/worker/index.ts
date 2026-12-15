@@ -229,7 +229,7 @@ async function handleApi(request: Request, env: Env, pathname: string): Promise<
   if (route === "GET presets") return servePresets(env);
   if (route === "GET symbols") return serveSymbols(env);
   if (route === "GET health") return forward(request, env, "health");
-  if (route === "GET tier") return serveTier(request, env);
+  if (route === "GET tier") return serveTier(request, env, env.PS_LOGIN === "access");
   if (request.method === "POST" && FORWARDED_POSTS.has(rest)) {
     const body = await readBodyLimited(request, MAX_FORWARD_BODY_BYTES);
     if (body === null) return jsonError(413, "payload_too_large", "The request body is over 16 KB");

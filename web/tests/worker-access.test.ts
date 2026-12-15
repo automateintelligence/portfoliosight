@@ -496,6 +496,18 @@ describe("PS_LOGIN access: the gate", () => {
     expect(anonymous.headers.get("set-cookie")).toBeNull();
   });
 
+  it("GET /api/tier tells the page the login is on, and nothing about who", async () => {
+    const worker = await loadWorker();
+    const e = loginEnv();
+    const plain = await get(worker, e.env, `${SITE}/api/tier`, assertion());
+    expect(await plain.json()).toEqual({ tier: "public", menu_max: 30, login: "access" });
+    const admin = await get(worker, e.env, `${SITE}/api/tier`, { ...assertion(service()), cookie: adminCookie });
+    const text = await admin.text();
+    expect(JSON.parse(text)).toEqual({ tier: "admin", menu_max: 100, login: "access" });
+    expect(text).not.toContain("example.org");
+    expect(text).not.toContain(SERVICE);
+  });
+
   it("host_checks_run_first", async () => {
     const worker = await loadWorker();
     const e = loginEnv();
