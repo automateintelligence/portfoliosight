@@ -339,6 +339,23 @@ describe("the certs cache", () => {
     expect(certsFetches()).toBe(2);
   });
 
+  it("a certs answer that arrives after the TTL is not used", async () => {
+    const { verifyAccess, CERTS_TTL_MS } = await loadAccess();
+    let clock = NOW_MS;
+    const slow = { fetchCerts: (url: string, init: RequestInit) => fetch(url, init), nowMs: () => clock };
+    // the fetch stalls past the TTL: what it brings back may hold a key rotated out meanwhile
+    certsResponse = () => {
+      clock += CERTS_TTL_MS + 1;
+      return Response.json(certsBody());
+    };
+    const t = withAssertion(token(person({ exp: NOW + 3600 })));
+    expect(await verifyAccess(t, accessEnv(), slow)).toEqual({ ok: false, reason: "certs" });
+    // nothing stale was cached: the next request reads again, and a prompt answer passes
+    certsResponse = certsJson();
+    expect(await verifyAccess(t, accessEnv(), slow)).toEqual({ ok: true, subject: "email" });
+    expect(certsFetches()).toBe(2);
+  });
+
   it("keys read for one team are not used for another", async () => {
     const { verifyAccess } = await loadAccess();
     expect((await verifyAccess(withAssertion(token(person())), accessEnv(), deps())).ok).toBe(true);

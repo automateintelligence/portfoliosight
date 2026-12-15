@@ -109,15 +109,17 @@ async function readCerts(issuer: string, deps: AccessDeps): Promise<Map<string, 
  * read. A `kid` the fresh cache lacks makes one refetch. `"certs"` when the keys cannot be read.
  */
 async function keyFor(issuer: string, kid: string, deps: AccessDeps): Promise<JsonWebKey | null | "certs"> {
-  const now = deps.nowMs();
-  const fresh = certs !== null && certs.issuer === issuer && now - certs.readAt < CERTS_TTL_MS;
+  const asked = deps.nowMs();
+  const fresh = certs !== null && certs.issuer === issuer && asked - certs.readAt < CERTS_TTL_MS;
   if (fresh && certs !== null) {
     const cached = certs.keys.get(kid);
     if (cached !== undefined) return cached;
   }
   const keys = await readCerts(issuer, deps);
   if (keys === null) return "certs";
-  certs = { keys, readAt: now, issuer };
+  // an answer that took the whole TTL to arrive may hold a key rotated out meanwhile: unused
+  if (deps.nowMs() - asked >= CERTS_TTL_MS) return "certs";
+  certs = { keys, readAt: asked, issuer };
   return keys.get(kid) ?? null;
 }
 
