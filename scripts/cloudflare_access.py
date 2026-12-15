@@ -31,7 +31,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -56,6 +56,9 @@ READ_PERMISSIONS = {
     "policies": "Access: Apps and Policies Read",
     "apps": "Access: Apps and Policies Read",
 }
+# Anything shaped like an address is redacted from every output, whether or not it is in a list:
+# names and API text of the account may carry other people's addresses.
+ADDRESS_RE = re.compile(r"[^\s@\"'<>,;()\[\]{}]+@[^\s@\"'<>,;()\[\]{}]+")
 ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 ACCOUNT_RE = re.compile(r"^[0-9a-f]{32}$", re.I)
 # In a dry run the ids of policies that --apply would create are not known yet.
@@ -498,6 +501,12 @@ def _read_recorded(
 # ---------------------------------------------------------------- output and writes
 
 
+def _scrub(client: api.Client, text: str) -> str:
+    """The client's redaction of the token, Client IDs, domains and addresses, then any other
+    address-shaped text."""
+    return ADDRESS_RE.sub(api.REDACTED, client.redact(text))
+
+
 def _line(
     step: Step, applied: bool, resource_id: str | None, resource: Mapping[str, Any] | None
 ) -> dict[str, Any]:
@@ -543,7 +552,7 @@ def _execute(
             raise ValueError(f"the create of '{step.name}' answered without an id")
         resource_id = str(resource["id"])
     applied = apply and step.op != "unchanged"
-    print(client.redact(json.dumps(_line(step, applied, resource_id, resource))), flush=True)
+    print(_scrub(client, json.dumps(_line(step, applied, resource_id, resource))), flush=True)
     return resource_id
 
 
@@ -580,8 +589,17 @@ def run(client: api.Client, config: Config, apply: bool) -> None:
     _execute(client, base, app_step, apply, current[APP_NAME])
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        # argparse would echo the argument it could not parse, which may be a value that must
+        # not be printed.
+        self.print_usage(sys.stderr)
+        print("invalid arguments; nothing done", file=sys.stderr)
+        raise SystemExit(api.EXIT_USAGE)
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser = _Parser(description=(__doc__ or "").splitlines()[0])
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="print the plan only (the default)")
     mode.add_argument("--apply", action="store_true", help="write the policies and the app")
@@ -600,7 +618,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         run(client, config, args.apply)
     except (api.CloudflareError, ValueError) as error:
-        print(client.redact(str(error)), file=sys.stderr)
+        print(_scrub(client, str(error)), file=sys.stderr)
         return api.EXIT_API
     except Exception as error:  # noqa: BLE001 - nothing of an unforeseen error may reach the output
         print(f"unexpected {type(error).__name__}; stopped", file=sys.stderr)

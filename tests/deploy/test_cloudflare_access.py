@@ -1213,6 +1213,59 @@ def test_a_value_the_api_echoes_into_an_output_line_is_redacted(env, mock, capsy
     assert_no_secret(out.out + out.err)
 
 
+def test_an_address_that_is_not_in_the_lists_is_redacted_too(env, mock, capsys):
+    """Codex round 1, P1: names and API text from the account can carry other people's addresses."""
+    stranger = "stranger@elsewhere.example"
+    stub = Stub(
+        mock,
+        policies=[UNRELATED_POLICY],
+        apps=[UNRELATED_APP, app(uid(84), f"Access for {stranger}", [HOSTNAME])],
+    )
+    assert access_mod.main(["--apply"]) == 1
+    out = capsys.readouterr()
+    assert stranger not in out.out + out.err and "Access for [redacted]" in out.err
+    assert stub.writes() == []
+
+
+def test_an_api_error_with_an_address_that_is_not_in_the_lists_is_redacted(env, mock, capsys):
+    stub = account(mock)
+    stub.failures[("POST", "policies")] = (409, "rule exists for stranger@elsewhere.example (dup)")
+    assert access_mod.main(["--apply"]) == 1
+    out = capsys.readouterr()
+    assert "stranger@elsewhere.example" not in out.out + out.err and "409" in out.err
+
+
+def test_a_value_the_api_echoes_into_a_line_is_redacted_even_when_it_is_not_in_the_lists(
+    env, mock, capsys
+):
+    stub = account(mock)
+    stub.providers[0]["id"] = "idp-stranger@elsewhere.example"
+    assert access_mod.main(["--dry-run"]) == 0
+    out = capsys.readouterr()
+    assert "stranger@elsewhere.example" not in out.out + out.err and "[redacted]" in out.out
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["friend@example.com"],
+        ["--ap=friend@example.com"],
+        ["--apply", "--dry-run", "friend@example.com"],
+        ["--api-base"],
+        ["--nonsense=example.org"],
+    ],
+)
+def test_a_bad_argument_is_refused_without_echoing_it(env, mock, capsys, argv):
+    """Codex round 1, P2: argparse echoes what it could not parse; the script must not."""
+    with pytest.raises(SystemExit) as stopped:
+        access_mod.main(argv)
+    out = capsys.readouterr()
+    assert stopped.value.code == 64 and len(mock.calls) == 0
+    for value in ("friend@example.com", "example.org"):
+        assert value not in out.out + out.err
+    assert "usage" in out.err
+
+
 def test_a_failed_read_echoing_an_address_is_redacted_in_a_dry_run(env, mock, capsys):
     stub = account(mock)
     stub.failures[("GET", "apps")] = (500, "boom friend@example.com example.org")
