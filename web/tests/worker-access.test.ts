@@ -492,19 +492,42 @@ describe("PS_LOGIN access: the gate", () => {
     expect(certsFetches()).toBe(1);
   });
 
-  it("the static assets get neither the assertion nor the cookie", async () => {
+  it("the static assets get only the headers a static file depends on: no assertion, no cookie, no identity", async () => {
     const worker = await loadWorker();
     const e = loginEnv();
-    const res = await get(worker, e.env, `${SITE}/assets/app.js?v=1`, { ...assertion(), cookie: "CF_Authorization=unit-cookie; ps_admin=x", "if-none-match": '"etag-1"' });
+    const kept = {
+      accept: "text/html",
+      "accept-encoding": "gzip, br",
+      "accept-language": "en",
+      "if-none-match": '"etag-1"',
+      "if-modified-since": "Tue, 15 Dec 2026 12:00:00 GMT",
+      range: "bytes=0-99",
+      "if-range": '"etag-1"',
+      "sec-fetch-mode": "navigate",
+      "sec-fetch-dest": "document",
+    };
+    const visitor = {
+      ...kept,
+      ...assertion(),
+      cookie: "CF_Authorization=unit-cookie; ps_admin=x",
+      "cf-access-authenticated-user-email": EMAIL,
+      "cf-access-client-id": "unit-client-id",
+      authorization: "Bearer unit",
+      "x-forwarded-email": EMAIL,
+      "cf-connecting-ip": "203.0.113.9",
+    };
+    const res = await get(worker, e.env, `${SITE}/assets/app.js?v=1`, visitor);
     expect(res.status).toBe(200);
     expect(e.assetRequests.length).toBe(1);
     const sent = e.assetRequests[0];
     expect(sent.url).toBe(`${SITE}/assets/app.js?v=1`);
     expect(sent.method).toBe("GET");
-    expect(sent.headers.get("cf-access-jwt-assertion")).toBeNull();
-    expect(sent.headers.get("cookie")).toBeNull();
-    // what a static file answer depends on is kept
-    expect(sent.headers.get("if-none-match")).toBe('"etag-1"');
+    expect(Object.fromEntries(sent.headers.entries())).toEqual(kept);
+    // a page POST keeps its method; a static file needs no body
+    const post = await get(worker, e.env, `${SITE}/`, { ...assertion(), "content-type": "text/plain" }, "POST", "unit body");
+    expect(post.status).toBe(200);
+    expect(e.assetRequests[1].method).toBe("POST");
+    expect(e.assetRequests[1].body).toBeNull();
   });
 
   it.each([

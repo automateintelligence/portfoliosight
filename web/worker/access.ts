@@ -164,15 +164,36 @@ export async function verifyAccess(request: Request, env: AccessEnv, deps: Acces
   }
 }
 
-/**
- * The request as the static assets get it while the login is on: without the assertion and
- * without cookies (`CF_Authorization` among them), which a static file never needs (spec 4.10).
- */
-export function withoutAccessCredentials(request: Request): Request {
-  const headers = new Headers(request.headers);
-  headers.delete(ACCESS_HEADER);
-  headers.delete("cookie");
-  return new Request(request, { headers });
+// The only request headers the static assets get while the login is on: what a static file's
+// answer depends on (content negotiation, conditional and range requests, and the fetch
+// metadata the single-page fallback reads for navigations). Built from nothing, like
+// forward()'s upstream headers, so no assertion, cookie or identity header can pass (spec 4.10).
+const ASSET_HEADERS = [
+  "accept",
+  "accept-encoding",
+  "accept-language",
+  "cache-control",
+  "if-match",
+  "if-modified-since",
+  "if-none-match",
+  "if-range",
+  "if-unmodified-since",
+  "range",
+  "sec-fetch-dest",
+  "sec-fetch-mode",
+  "sec-fetch-site",
+  "sec-fetch-user",
+];
+
+/** The request as the static assets get it while the login is on: its URL and method, the allow-listed headers, no body. */
+export function forAssets(request: Request): Request {
+  const headers = new Headers();
+  for (const name of ASSET_HEADERS) {
+    const value = request.headers.get(name);
+    if (value !== null) headers.set(name, value);
+  }
+  // no body: a static file answers without one
+  return new Request(request.url, { method: request.method, headers, redirect: "manual" });
 }
 
 // The refusal pages (spec 4.5, 8), in the style of the preview page: self-contained, no script,

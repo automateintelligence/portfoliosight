@@ -19,7 +19,7 @@
 // This module must load in plain Node (unit tests): Workers types are ambient only and nothing
 // is imported from `cloudflare:*`.
 
-import { accessRefusal, verifyAccess, withoutAccessCredentials, type AccessEnv } from "./access";
+import { accessRefusal, forAssets, verifyAccess, type AccessEnv } from "./access";
 import { adminLink, isAdmin, menuMax, serveTier, TIER_HEADER, tierOf, type AdminEnv } from "./admin";
 import { isPreviewOn, previewGate } from "./preview";
 import { handleShare, jsonError, readBodyLimited, ShareLimiter, type ShareEnv, type ShareLimiterFn } from "./share";
@@ -270,7 +270,7 @@ export default {
     if (response === null) {
       if (!isApi) {
         const link = request.method === "GET" || request.method === "HEAD" ? await adminLink(request, env) : null;
-        return link ?? env.ASSETS.fetch(env.PS_LOGIN === "access" ? withoutAccessCredentials(request) : request);
+        return link ?? env.ASSETS.fetch(env.PS_LOGIN === "access" ? forAssets(request) : request);
       }
       try {
         response = await handleApi(request, env, url.pathname);
