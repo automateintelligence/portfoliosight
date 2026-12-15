@@ -105,22 +105,24 @@ async function readCerts(issuer: string, deps: AccessDeps): Promise<Map<string, 
 }
 
 /**
- * The key for `kid`: from the cache while it is younger than CERTS_TTL_MS, otherwise freshly
- * read. A `kid` the fresh cache lacks makes one refetch. `"certs"` when the keys cannot be read.
+ * The key for `kid` and when it was read: from the cache while it is younger than
+ * CERTS_TTL_MS, otherwise freshly read. A `kid` the fresh cache lacks makes one refetch.
+ * `"certs"` when the keys cannot be read.
  */
-async function keyFor(issuer: string, kid: string, deps: AccessDeps): Promise<JsonWebKey | null | "certs"> {
+async function keyFor(issuer: string, kid: string, deps: AccessDeps): Promise<{ key: JsonWebKey; readAt: number } | null | "certs"> {
   const asked = deps.nowMs();
   const fresh = certs !== null && certs.issuer === issuer && asked - certs.readAt < CERTS_TTL_MS;
   if (fresh && certs !== null) {
     const cached = certs.keys.get(kid);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) return { key: cached, readAt: certs.readAt };
   }
   const keys = await readCerts(issuer, deps);
   if (keys === null) return "certs";
   // an answer that took the whole TTL to arrive may hold a key rotated out meanwhile: unused
   if (deps.nowMs() - asked >= CERTS_TTL_MS) return "certs";
   certs = { keys, readAt: asked, issuer };
-  return keys.get(kid) ?? null;
+  const key = keys.get(kid);
+  return key === undefined ? null : { key, readAt: asked };
 }
 
 async function signatureVerifies(key: JsonWebKey, signingInput: string, signature: Uint8Array): Promise<boolean> {
@@ -152,12 +154,15 @@ export async function verifyAccess(request: Request, env: AccessEnv, deps: Acces
     const subject = checkClaims(claims, issuer, audience, Math.floor(deps.nowMs() / 1000));
     if (subject === null) return refuse("invalid");
 
-    const key = await keyFor(issuer, header.kid, deps);
-    if (key === "certs") return refuse("certs");
-    if (key === null) return refuse("invalid");
-    if (!(await signatureVerifies(key, `${encodedHeader}.${encodedClaims}`, signature))) return refuse("invalid");
-    // the time claims again: the token may have expired while the keys were read
-    if (checkClaims(claims, issuer, audience, Math.floor(deps.nowMs() / 1000)) === null) return refuse("invalid");
+    const found = await keyFor(issuer, header.kid, deps);
+    if (found === "certs") return refuse("certs");
+    if (found === null) return refuse("invalid");
+    if (!(await signatureVerifies(found.key, `${encodedHeader}.${encodedClaims}`, signature))) return refuse("invalid");
+    // time again, at the moment of the answer: the key must still be within its 5 minutes and
+    // the token must not have expired while the keys were read or the signature checked
+    const answeredAt = deps.nowMs();
+    if (answeredAt - found.readAt >= CERTS_TTL_MS) return refuse("certs");
+    if (checkClaims(claims, issuer, audience, Math.floor(answeredAt / 1000)) === null) return refuse("invalid");
     return { ok: true, subject };
   } catch {
     return refuse("invalid");

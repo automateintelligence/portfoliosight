@@ -371,6 +371,23 @@ describe("the certs cache", () => {
     expect(await verifyAccess(withAssertion(token(person({ exp: NOW + 3600 }))), accessEnv(), slow)).toEqual({ ok: true, subject: "email" });
   });
 
+  it("a cached key that reaches its 5 minutes during the signature check is not used", async () => {
+    const { verifyAccess, CERTS_TTL_MS } = await loadAccess();
+    let clock = NOW_MS;
+    const timed = { fetchCerts: (url: string, init: RequestInit) => fetch(url, init), nowMs: () => clock };
+    const t = withAssertion(token(person({ exp: NOW + 3600 })));
+    expect((await verifyAccess(t, accessEnv(), timed)).ok).toBe(true);
+    // the next check starts 1 ms before the keys' 5 minutes end and its signature check takes 2 ms
+    clock = NOW_MS + CERTS_TTL_MS - 1;
+    const verify = crypto.subtle.verify.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, "verify").mockImplementation(async (...args: Parameters<SubtleCrypto["verify"]>) => {
+      clock += 2;
+      return verify(...args);
+    });
+    expect(await verifyAccess(t, accessEnv(), timed)).toEqual({ ok: false, reason: "certs" });
+    expect(certsFetches()).toBe(1);
+  });
+
   it("keys read for one team are not used for another", async () => {
     const { verifyAccess } = await loadAccess();
     expect((await verifyAccess(withAssertion(token(person())), accessEnv(), deps())).ok).toBe(true);
