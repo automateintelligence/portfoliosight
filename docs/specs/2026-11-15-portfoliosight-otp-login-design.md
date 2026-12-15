@@ -162,8 +162,9 @@ Access **Session Duration** for the app: one month (`720h`), the maximum Cloudfl
 which is the owner's 30 days. The session is the `CF_Authorization` cookie that Cloudflare
 sets for the hostname; the Worker never sets, reads or renews it. The team's **global
 session** is left as it is; the rollout step 7 checks that a tester is not asked to log in
-again before 30 days, and raises the global session to one month if so (builder's call,
-recorded in the runbook).
+again before 30 days. Raising the global session to one month, if the check shows it is the
+cause, is the owner's decision, not the builder's: it applies to every application of the
+team, SecuritySight's facilities included. The result is recorded in the runbook.
 
 ### 4.4 Logout
 
@@ -414,12 +415,21 @@ changes nothing the second time.
   kind, and for the app its `session_duration`, the OTP provider id and the first four characters
   of its `aud`. Never a domain, an address, a Client ID, a token's secret or the full `aud`.
   Each line is printed as soon as its write has answered, so an `--apply` that stops after the
-  first create has already shown that resource's id; a "no recorded id" refusal names the
-  resource's id and `created_at`, so an id whose output was lost can be matched against the
-  dashboard and recorded (the runbook's recovery). Every line and every relayed API error passes
+  first create has already shown that resource's id. A "no recorded id" refusal names the
+  resource's id and `created_at` as a lead for the owner, not as proof: a name and a creation
+  time do not show that this invocation created the resource (a same-named resource made at
+  about the same time looks identical), so the script never adopts on them, and an id from a
+  refusal is recorded only by the owner's own decision on the three checks of the runbook's
+  recovery (one resource of that name, created within the recorded apply, the audit log
+  showing it made by the owner from the laptop). Every line and every relayed API error passes
   through the client's redaction, which is fed the API token, the Client IDs, every domain and
-  every address. The full `aud` goes into the env file from the dashboard (section 7 step 4),
-  not from the script.
+  every address, and then through a pattern redaction of any other address-shaped or
+  domain-shaped text (names and messages from the account or the API can carry other people's):
+  only `portfoliosight.ai` and names under it stay, because a refusal names the hostname that
+  makes it; the hostname of an application outside the site shows as `[redacted]` and the owner
+  finds it by the id. A bad command-line argument prints the usage and a fixed line, never the
+  argument. The full `aud` goes into the env file from the dashboard (section 7 step 4), not
+  from the script.
 - **Rollback.** Deleting the application is one click in the dashboard (section 7 step 4), and
   `--apply` recreates it with the same policies: the recorded app id answers 404 (create anew),
   and the recorded policies, which the deletion left at `app_count` 0, pass the ownership check

@@ -895,14 +895,22 @@ the old token revoked), in this order so the smoke tests never lose their way in
    Client ID in the env file as `PS_ACCESS_CLIENT_ID_NEXT` (keep the current two lines as they
    are for now; the new Client Secret goes nowhere yet, or into a line of its own that nothing
    reads).
-2. `python scripts/cloudflare_access.py --dry-run`, then `--apply`: the `Smoke tests` policy
-   admits exactly the tokens whose Client IDs are in `PS_ACCESS_CLIENT_ID` and
+2. Load the file again, then run the script: `set -a; . ~/.secrets/portfoliosight.env; set
+   +a`, `python scripts/cloudflare_access.py --dry-run`, then `--apply`. The `Smoke tests`
+   policy admits exactly the tokens whose Client IDs are in `PS_ACCESS_CLIENT_ID` and
    `PS_ACCESS_CLIENT_ID_NEXT` (spec 4.12; the names play no part), so the plan shows `update`
    with two `service_token` rules.
 3. Replace `PS_ACCESS_CLIENT_ID` and `PS_ACCESS_CLIENT_SECRET` with the new values and remove
-   the `_NEXT` line; run `scripts/smoke_preview.sh`.
-4. Service Tokens > the old token > Delete; run the script again (`update`, one rule).
+   the `_NEXT` line. Start a fresh shell (sourcing the file again does not unset a variable
+   whose line was removed, so a shell that still holds `PS_ACCESS_CLIENT_ID_NEXT` would keep
+   admitting the old token), load the file (`set -a; . ~/.secrets/portfoliosight.env; set +a`),
+   and run `scripts/smoke_preview.sh`.
+4. Service Tokens > the old token > Delete; in that same fresh shell, run the script again
+   (`update`, one rule).
 5. Record the new expiry date (and the calendar entry).
+
+Rule for every edit of the env file in this file: load it again before the next command, in a
+fresh shell if a line was removed or emptied.
 
 The dashboard also offers, in the token's row, **Refresh** (moves the expiry to now plus the
 duration; both values stay the same) and **Rotate** (a new Client Secret for the same Client ID,
@@ -946,7 +954,8 @@ whose ids are recorded, and never adopts anything by name, however it is named o
 4.12 "Ownership"). With the lines empty it creates, and only if nothing in the account already
 carries one of its names.
 
-Include rules are OR: a person passes `Testers` by matching any one domain or address. Nothing
+Both tester lines must be present; either may be empty, not both. Include rules are OR: a
+person passes `Testers` by matching any one domain or address. Nothing
 else is allowed; Access denies by default. The list lives here, in the Access policy the script
 writes, and in the owner's private notes; never in the repo, a commit, a PR or a chat.
 
@@ -980,13 +989,16 @@ which includes the recorded application answering 404 (a policy another applicat
 would change that application's access too; a count of 1 alone does not say whose application
 it is; a missing field counts as unknown and refuses). Only a count of 0, nobody's, or a count
 of 1 that our own application accounts for lets a policy update proceed (spec 4.12
-"Ownership"). The refusal names the resource, its id, the count and the reason, and
-instructs no change to anything. On a refusal, stop and ask the owner, describing the conflict
+"Ownership"). The refusal names the resource, its id, the count and the reason (a hostname
+other than `portfoliosight.ai` or a name under it shows as `[redacted]`; find the resource by
+its id), and instructs no change to anything. On a refusal, stop and ask the owner, describing the conflict
 read-only as the refusal printed it: the resource's name, its id, and its hostname (an
 application) or its `app_count` (a policy). Do not edit, detach, rename or delete anything in
 the account, ours included; the owner decides, and the dry run is run again only after that.
 A 403 on one of its reads names the Cloudflare permission to add (step 1,
-item 4); nothing is written.
+item 4); nothing is written. A list that the API answers with more than one page, or without
+paging information, stops the script the same way; the first dry run shows whether Cloudflare
+answers the four reads in the form the script requires.
 
 What the script sets, for the record (the dashboard shows the same under Applications >
 PortfolioSight > Edit):
@@ -1035,9 +1047,17 @@ their ids. Put those in the env file and run `--dry-run`: the recorded ones show
 the missing one `create`; `--apply` finishes the set. A policy created before the application
 was is at `app_count` 0 until the application exists, which the ownership check allows (spec
 4.12 "Ownership": a count of 0 is nobody's). If the output was lost as well, `--dry-run`
-refuses each unrecorded resource by name and prints its id and creation time; confirm in the
-dashboard (Policies, Applications: the entry created at that time, nothing else of that name)
-and record the id. Never record an id you have not matched that way.
+refuses each unrecorded resource by name and prints its id and creation time. That is a lead,
+not proof: a name and a time do not show that this run created the resource, and a same-named
+resource made by someone else at about the same time would look the same. Recording the id is
+therefore the owner's own decision, taken only when all three hold: (1) the dashboard
+(Policies, Applications) shows exactly one resource of that name, the one the refusal named;
+(2) its creation time lies within the minutes of the `--apply` recorded below; (3) the
+account's audit log (Zero Trust > Insights > Logs > Audit logs, at that time) shows that
+creation as made by you, from the laptop's address. What the log records for an API-made create
+is not confirmed from the docs (list at the end); if it shows less than that, (3) fails. If any
+of the three fails, record nothing: the resource stays as it is and the owner decides what
+happens to it. Never record an id on the name and the time alone.
 
 Then, in the dashboard: Applications > PortfolioSight > Edit > Additional settings > copy the
 **Application Audience (AUD) Tag** (64 hex characters). Append it to the laptop env file as
@@ -1050,8 +1070,9 @@ before the Worker runs. The `?k=` link no longer reaches the Worker without a lo
 `scripts/smoke_preview.sh` now needs the token of step 3 (it sends it when the two names are in
 the env file).
 
-To add a tester later: the address or domain into 4a's lines, `--dry-run` (the `Testers` line
-shows `update` and one rule more), `--apply`; the change applies to the app at once. To remove
+To add a tester later: the address or domain into 4a's lines, load the file again (a fresh
+shell when a line was removed), `--dry-run` (the `Testers` line shows `update` and one rule
+more), `--apply`; the change applies to the app at once. To remove
 one: take it out of the line and run the script the same way; if they should be out now as well,
 Applications > PortfolioSight > Edit > Revoke existing tokens (that signs every tester out, once)
 or Team & Resources > Users > the user > Action > Revoke (that user only; up to a minute to take
@@ -1434,6 +1455,9 @@ Record each check: date, seats used, action taken.
   (the policy-create page lists `Access: Apps and Policies Write` and `Zero Trust Write`). The
   script's first dry run settles it (step 1, item 4).
 - Whether the dashboard warns before the 50-seat limit (seat count check above).
+- What the account audit log records for an API-made create of an Access policy or application
+  (the actor, the source address, the resource id). Step 4c's recovery of lost output needs it;
+  until it is read once, that recovery can fail and nothing is recorded.
 - That the `kid` parameter of the login redirect still equals the app's `aud` (observed by
   SecuritySight on 2026-08-05 and on three hostnames since; not documented by Cloudflare).
 
