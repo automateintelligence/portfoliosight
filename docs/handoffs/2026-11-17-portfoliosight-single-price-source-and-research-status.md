@@ -203,3 +203,10 @@ Nothing running; every branch pushed. Resume after midnight Pacific.
 - Needs Jeff: PS-Div-Q14 to Q18, Q20, and the two QSE questions. Deploy waits until after the PS merges (PS-Div-Q6 b).
 - 2026-12-10 00:4x: the first stack suite run was killed for low devbox memory; rerun on Marshal's go passed.
 - **On resume:** e2e for #228 (build first; ask Marshal, full-suite slot); laptop commands for #190 once answered.
+
+## 2026-12-21 03:5x PST: QSE #199 and #190 merged (PS-QSE-Q27 a, Q28 a)
+
+- QSE #199 merged as 6086202d; #190 updated over it and merged as a61c8aa3. Worktrees and branches removed.
+- Laptop steps: quant-scenario-engine docs/runbooks/2026-12-21-laptop-lake-load-after-190.md (ed5789af): dry run, count compare against #190's tables, real load only on ALL MATCH. Waits on Marshal or Jeff to run it on the laptop.
+- QSE main is red on 4 clock-bound tests, none of them #190's: FOMC_DATES_2025_2026 ends 2026-12-09 (get_next_fomc_date() returns None), and a chain-cache test's file is past 365 days. Reported to Marshal; it needs an owner.
+- PS #221/#224/#228 passed full suites on 12-10; still wait on PS-Div-Q14 to Q18 and Q20.
