@@ -210,3 +210,20 @@ Nothing running; every branch pushed. Resume after midnight Pacific.
 - Laptop steps: quant-scenario-engine docs/runbooks/2026-12-21-laptop-lake-load-after-190.md (ed5789af): dry run, count compare against #190's tables, real load only on ALL MATCH. Waits on Marshal or Jeff to run it on the laptop.
 - QSE main is red on 4 clock-bound tests, none of them #190's: FOMC_DATES_2025_2026 ends 2026-12-09 (get_next_fomc_date() returns None), and a chain-cache test's file is past 365 days. Reported to Marshal; it needs an owner.
 - PS #221/#224/#228 passed full suites on 12-10; still wait on PS-Div-Q14 to Q18 and Q20.
+
+## Wind-down 2026-12-21 04:0x PST (Jeff's word, via Marshal 5)
+
+Nothing running; every branch pushed.
+
+| PR | state | waits on |
+|---|---|---|
+| PS #223 | ready, full check passed | PS-Div-Q17 |
+| PS #225 | ready, full check passed | PS-Div-Q15 |
+| PS #221 | full check passed | PS-Div-Q18 (A-PS-59 refreeze) |
+| PS #224 (draft) | full check passed | PS-Div-Q14, Q16; after #221 |
+| PS #228 (draft) | full check passed; e2e for smoke.spec.ts not run | after #224 |
+| QSE #199, #190 | merged 2026-12-21 | - |
+
+- Merge order: PS #221, #224, #228 (stack); #223 and #225 independent. QSE next: laptop dry run and load (runbook above), then #188, #193, #196, #197.
+- Needs Jeff: PS-Div-Q14 to Q18 and Q20. Deploy after the PS merges (PS-Div-Q6 b).
+- Laptop dry-run reports from Marshal: record them on arrival, nothing more.
