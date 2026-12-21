@@ -227,3 +227,18 @@ Nothing running; every branch pushed.
 - Merge order: PS #221, #224, #228 (stack); #223 and #225 independent. QSE next: laptop dry run and load (runbook above), then #188, #193, #196, #197.
 - Needs Jeff: PS-Div-Q14 to Q18 and Q20. Deploy after the PS merges (PS-Div-Q6 b).
 - Laptop dry-run reports from Marshal: record them on arrival, nothing more.
+
+## 2026-12-21 laptop lake dry run (recorded only, per wind-down)
+
+Run by Marshal -wsl-22 on QSE main ed5789af. All four lines DIFFERENT, so no real load; nothing written to the lake.
+
+| half, kind | load (already in lake) | expected |
+|---|---|---|
+| A-L stock | 39 of 70 (22) | 44 |
+| A-L fund | 33 of 53 | 53 |
+| M-Z stock | 52 of 82 (20) | 60 |
+| M-Z fund | 40 of 71 | 44 |
+
+- Top refusals. Funds: too_many_replaced (25 in M-Z, mostly Vanguard target-date and Schwab index funds), coverage_gap, stub_dividends_disagree. Stocks: price_offset, offset_inconclusive, too_many_undecided on foreign ADRs, and session_count_mismatch.
+- Files on the devbox in ~/handoffs/qse-lake-start-2026-12-21/: lake_start_dry_2026-12-21_{AL,MZ}_main.json, compare.txt (every refused symbol), two run logs. The symbol lists were read from ~/programming/qse-pr186/runs/live/ (123 and 153 symbols).
+- Not analysed yet. On resume: find out why the counts fall short of #190's simulated ones (A-L funds most of all: 33 against 53), then take it to the board.
