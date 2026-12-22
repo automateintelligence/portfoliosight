@@ -31,7 +31,9 @@ if [ ! -r "${wrangler}" ]; then
   exit 3
 fi
 names=(PS_BASE_URL PS_GATE_SECRET)
-if grep -Eq '^[[:space:]]*"PS_LOGIN":[[:space:]]*"access"' "${wrangler}"; then
+# Fail closed: the token is not required only when the file names PS_LOGIN once, as plainly "off".
+if [ "$(grep -o '"PS_LOGIN"' "${wrangler}" | wc -l)" -ne 1 ] ||
+  ! grep -Eq '"PS_LOGIN"[[:space:]]*:[[:space:]]*"off"' "${wrangler}"; then
   names+=(PS_ACCESS_CLIENT_ID PS_ACCESS_CLIENT_SECRET)
 fi
 

@@ -161,3 +161,26 @@ def test_runner_requires_the_token_only_when_login_is_on(script, login, present,
         assert token == "|".join(TOKEN[name] if name in present else "unset" for name in TOKEN)
     printed = proc.stdout + proc.stderr
     assert all(value not in printed for value in (SECRET, *TOKEN.values()))
+
+
+@pytest.mark.parametrize("script", sorted(RUNNERS))
+@pytest.mark.parametrize(
+    "layout",
+    [
+        '  "vars": { "OTHER": "1", "PS_LOGIN": "access" },\n',
+        '  // "PS_LOGIN": "off",\n  "vars": {\n    "PS_LOGIN": "access"\n  },\n',
+        '  "vars": {\n    "PS_LOGIN" : "access"\n  },\n',
+    ],
+    ids=["same-line", "commented-off-beside-access", "space-before-colon"],
+)
+def test_runner_requires_the_token_whatever_the_layout_unless_login_is_plainly_off(
+    script, layout, tmp_path
+):
+    """Only one plain `"PS_LOGIN": "off"` lets a runner start without the token (fail closed)."""
+    root = _tree(tmp_path, script, "off")
+    (root / "web" / "wrangler.jsonc").write_text("{\n" + layout + "}\n")
+    settings = f"PS_BASE_URL=http://site.test\nPS_GATE_SECRET={SECRET}\n"
+    proc, seen = _run(script, tmp_path, settings, root=root)
+    assert proc.returncode == 3, proc.stderr
+    assert seen is None, "Playwright was started without the service token"
+    assert "PS_ACCESS_CLIENT_ID" in proc.stderr
