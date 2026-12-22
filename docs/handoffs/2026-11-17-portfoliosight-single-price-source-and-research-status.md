@@ -246,3 +246,12 @@ Run by Marshal -wsl-22 on QSE main ed5789af. All four lines DIFFERENT, so no rea
 ## 2026-12-21 PS-Div-Q14 answered a (recorded during wind-down)
 
 - A-PS-31 may change its setup only: a made-up price-data record that passes the gate, and the nightly called without providers. The claim stays word for word, in its own commit with a gate-change note. To be done on #224 when work resumes. Jeff asked why this needed asking and what No would mean; the answer went to Marshal 5 (No: #224 cannot merge, and P4 is dropped or redesigned).
+
+## 2026-12-21 evening: resume (Marshal 5, on Jeff's word)
+
+- PS #224: A-PS-31 setup-only gate change, d4c56b1, under PS-Div-Q14 a (note docs/reviews/2026-12-21_gate-change_a-ps-31-lake-setup.md). It went from 2 failed to 2 passed. One Codex round found nothing (its sandbox read only the diff; the full file was checked by hand). .frozen not touched; A-PS-31 refreezes under PS-Div-Q18.
+- Diagnosis of the laptop dry run, shared with the QSE Step 2 session (it takes the funds, this session the stocks). These are readings of the reports, untested:
+  - Today's main agrees with the branch's own 2026-11-26 dry run (`runs/live/lake_start_dry_2026-11-26_*_repair.json`, same rules) on 255 of 276 symbols. #190's simulated counts ran ahead of the code even on 11-26 data, and the simulation script isn't in the repo.
+  - Changed since 11-26: Dec 14-17 stub dividends from Schwab that yfinance didn't have yet on Dec 21 (most of the new refusals); FMAGX's year-end payout (Schwab 0.033 against yfinance 2); Schwab rewrote IWD's 2007-2008 closes, about 0.2493 lower; schwab_no_data for FFTWX and FIPDX.
+  - The joint board question waits on the Step 2 session's fund analysis.
+- The QSE main test fix is the Step 2 session's (branch fix/tests-clock-and-live-service).
