@@ -5,6 +5,8 @@
 // back to the browser, so a redirect to another origin can never carry the header (with
 // `route.continue({ headers })` it would: the override follows the redirect). Calls made from the
 // test itself go through `site`, which sets the header per call and only for the site's own hosts.
+// The Access service token's two headers (`authHeaders`, smoke-lib.ts; spec 4.7) travel with the
+// gate header, on the same route and the same calls, and nowhere else.
 import { expect, request as playwrightRequest, test as base, type APIRequestContext, type APIResponse, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -12,7 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isTensorBuildPost, pacingDelayMs, parseTensorPostLedger, redact, SECRET_NAMES, type FundPolicy, type Rgb, type TensorLike } from "./smoke-lib";
+import { authHeaders, isTensorBuildPost, pacingDelayMs, parseTensorPostLedger, redact, SECRET_NAMES, type FundPolicy, type Rgb, type TensorLike } from "./smoke-lib";
 
 export * from "./smoke-lib";
 export { expect };
@@ -25,7 +27,6 @@ export const RUNBOOK = path.join(REPO, "docs", "plans", "2026-10-13-ks001-cloudf
 
 /** A local dry run: the same specs against `vite preview` and the API mock, with no gate header. */
 export const DRY_RUN = process.env.PS_SMOKE_DRY_RUN === "1";
-export const GATE_HEADER = "x-ps-gate";
 const BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 
 // ── Pacing of live tensor builds ─────────────────────────────────────────────
@@ -85,11 +86,6 @@ export function env(name: string): string {
   return value;
 }
 
-/** The gate secret: required against production, absent in a local dry run. */
-export function gateSecret(): string {
-  return DRY_RUN ? "" : env("PS_GATE_SECRET");
-}
-
 /** The hosts the header may go to: the site, its www alias and its api host. Nothing else. */
 export function siteHosts(baseURL: string): { site: string; www: string; api: string } {
   const url = new URL(baseURL);
@@ -97,13 +93,20 @@ export function siteHosts(baseURL: string): { site: string; www: string; api: st
   return { site: url.origin, www: `${url.protocol}//www.${url.hostname}${port}`, api: `${url.protocol}//api.${url.hostname}${port}` };
 }
 
+/** Which credentials a call carries: both by default; see `authHeaders`. */
+export type SiteAuth = { gate?: boolean; token?: boolean };
+
 export type Site = {
   origin: string;
   www: string;
   api: string;
-  /** GET with the gate header (unless `gate: false`), never following redirects. */
-  get(url: string, options?: { gate?: boolean }): Promise<APIResponse>;
-  post(url: string, data: unknown, options?: { gate?: boolean }): Promise<APIResponse>;
+  /**
+   * GET with the gate header and the Access token headers, never following redirects. `gate: false`
+   * sends no credential at all; `token: false` sends the gate header without the token (what a
+   * visitor without a login looks like to Cloudflare Access).
+   */
+  get(url: string, options?: SiteAuth): Promise<APIResponse>;
+  post(url: string, data: unknown, options?: SiteAuth): Promise<APIResponse>;
   json(url: string): Promise<unknown>;
 };
 
@@ -111,21 +114,22 @@ function makeSite(ctx: APIRequestContext, baseURL: string): Site {
   const hosts = siteHosts(baseURL);
   const own = new Set([hosts.site, hosts.www, hosts.api]);
   const absolute = (url: string) => (url.startsWith("/") ? hosts.site + url : url);
-  const headers = (url: string, gate: boolean): Record<string, string> => {
+  const headers = (url: string, options: SiteAuth): Record<string, string> => {
     const out: Record<string, string> = { "user-agent": BROWSER_UA };
-    if (!gate || DRY_RUN) return out;
-    if (!own.has(new URL(url).origin)) throw new Error(`the gate header is only ever sent to the site's own hosts, not to ${new URL(url).origin}`);
-    out[GATE_HEADER] = gateSecret();
-    return out;
+    if (DRY_RUN) return out;
+    const credentials = authHeaders(process.env, options);
+    if (Object.keys(credentials).length === 0) return out;
+    if (!own.has(new URL(url).origin)) throw new Error(`the gate and token headers are only ever sent to the site's own hosts, not to ${new URL(url).origin}`);
+    return { ...out, ...credentials };
   };
   const site: Site = {
     origin: hosts.site,
     www: hosts.www,
     api: hosts.api,
-    get: (url, options = {}) => ctx.get(absolute(url), { headers: headers(absolute(url), options.gate ?? true), maxRedirects: 0, failOnStatusCode: false }),
+    get: (url, options = {}) => ctx.get(absolute(url), { headers: headers(absolute(url), options), maxRedirects: 0, failOnStatusCode: false }),
     post: (url, data, options = {}) =>
       stampingTensorPost(isTensorBuildPost("POST", absolute(url)), () =>
-        ctx.post(absolute(url), { headers: { ...headers(absolute(url), options.gate ?? true), origin: hosts.site }, data, maxRedirects: 0, failOnStatusCode: false }),
+        ctx.post(absolute(url), { headers: { ...headers(absolute(url), options), origin: hosts.site }, data, maxRedirects: 0, failOnStatusCode: false }),
       ),
     async json(url) {
       const response = await site.get(url);
@@ -137,23 +141,24 @@ function makeSite(ctx: APIRequestContext, baseURL: string): Site {
 }
 
 /**
- * Puts the gate header on this context's requests to the site's own origin and nowhere else, and
- * records every other origin the pages contact. Returns that record.
+ * Puts the gate header, and the Access token headers when they are set, on this context's requests
+ * to the site's own origin and nowhere else, and records every other origin the pages contact.
+ * Returns that record.
  */
 export async function gateContext(context: BrowserContext, baseURL: string): Promise<Set<string>> {
   const origin = new URL(baseURL).origin;
-  const secret = gateSecret();
+  const credentials = DRY_RUN ? {} : authHeaders(process.env);
   const foreign = new Set<string>();
   context.on("request", (request) => {
     const url = new URL(request.url());
     if ((url.protocol === "http:" || url.protocol === "https:") && url.origin !== origin) foreign.add(url.origin);
   });
-  if (secret) {
+  if (Object.keys(credentials).length > 0) {
     await context.route(
       (url) => url.origin === origin,
       async (route) => {
         const response = await stampingTensorPost(isTensorBuildPost(route.request().method(), route.request().url()), () =>
-          route.fetch({ headers: { ...route.request().headers(), [GATE_HEADER]: secret }, maxRedirects: 0 }),
+          route.fetch({ headers: { ...route.request().headers(), ...credentials }, maxRedirects: 0 }),
         );
         await route.fulfill({ response });
       },

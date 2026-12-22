@@ -1,6 +1,10 @@
 // Private preview (spec 9.6, A-PS-61): while the site runs on personal-use data, nobody without
 // the gate secret gets a page or any data. No test here opens a keyed link, and none tries to
 // pass Cloudflare's human check: that leg is the owner's own browser check, H-PS-01.
+//
+// The helpers send the Access service token beside the gate header on the site's own hosts when
+// both token settings are present (spec 2026-11-15, 4.7). The login cases of spec 6.3 join this
+// file in plan PR D, the switch, where they can pass. No test enters a code.
 import fs from "node:fs";
 import path from "node:path";
 import { WEB, env, expect, redact, run, test } from "./helpers";
@@ -32,15 +36,18 @@ function stripJsonc(text: string): string {
   return out.replace(/,(\s*[}\]])/g, "$1");
 }
 
+/** The committed Worker configuration, read the way the file is written (JSONC). */
+function committedConfig(): { name: string; vars: Record<string, string> } {
+  return JSON.parse(stripJsonc(fs.readFileSync(path.join(WEB, "wrangler.jsonc"), "utf8"))) as { name: string; vars: Record<string, string> };
+}
+
+
 function wrangler(args: string[]) {
   return run(path.join(WEB, "node_modules", ".bin", "wrangler"), args, { cwd: WEB, env: { CI: "1", WRANGLER_SEND_METRICS: "false", NO_COLOR: "1", FORCE_COLOR: "0" }, timeoutMs: 180_000 });
 }
 
-test("private preview is on in the committed config and in the deployed Worker", async () => {
-  const config = JSON.parse(stripJsonc(fs.readFileSync(path.join(WEB, "wrangler.jsonc"), "utf8"))) as { name: string; vars: Record<string, string> };
-  expect(config.name).toBe("portfoliosight");
-  expect(config.vars[VAR], `vars.${VAR} in web/wrangler.jsonc`).toBe("1");
-
+/** The value of the plain-text variable `name` in the active version of the deployed Worker, read with wrangler. */
+function deployedVar(name: string): string {
   env("CLOUDFLARE_API_TOKEN");
   env("CLOUDFLARE_ACCOUNT_ID");
   const listing = wrangler(["deployments", "list", "--json"]);
@@ -59,13 +66,20 @@ test("private preview is on in the committed config and in the deployed Worker",
     if (Array.isArray(node)) node.forEach(walk);
     else if (node !== null && typeof node === "object") {
       const item = node as { name?: string; text?: string; value?: string };
-      if (item.name === VAR) bindings.push(item);
+      if (item.name === name) bindings.push(item);
       Object.values(node).forEach(walk);
     }
   };
   walk(JSON.parse(view.stdout));
-  expect(bindings.length, `the ${VAR} binding of the active version`).toBe(1);
-  expect(String(bindings[0].text ?? bindings[0].value), `the deployed ${VAR}`).toBe("1");
+  expect(bindings.length, `the ${name} binding of the active version`).toBe(1);
+  return String(bindings[0].text ?? bindings[0].value);
+}
+
+test("private preview is on in the committed config and in the deployed Worker", async () => {
+  const config = committedConfig();
+  expect(config.name).toBe("portfoliosight");
+  expect(config.vars[VAR], `vars.${VAR} in web/wrangler.jsonc`).toBe("1");
+  expect(deployedVar(VAR), `the deployed ${VAR}`).toBe("1");
 });
 
 test("private preview: without the gate secret no path gives a page or data", async ({ site }) => {
