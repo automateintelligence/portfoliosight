@@ -19,8 +19,8 @@ claim text changes.
 
 ## The README half
 
-`README.md` goes from 64 to 60 lines in its own commit (not a gate file): the screenshot line and
-two comment lines in Commands are dropped or joined. The WSL lake and `/mnt/d` backup lines that
+`README.md` goes from 64 to 60 lines in its own commit (not a gate file): two comment lines in
+Commands and the Deployment bullets are joined into fewer lines; the screenshot stays. The WSL lake and `/mnt/d` backup lines that
 A-PS-65 requires are untouched.
 
 ## Fingerprint
