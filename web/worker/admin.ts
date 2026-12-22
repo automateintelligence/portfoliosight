@@ -88,10 +88,15 @@ export async function adminLink(request: Request, env: AdminEnv): Promise<Respon
   return new Response(null, { status: 302, headers });
 }
 
-/** `GET /api/tier`: what this browser may do, for the page's funds picker and link check. */
-export async function serveTier(request: Request, env: AdminEnv): Promise<Response> {
+/**
+ * `GET /api/tier`: what this browser may do, for the page's funds picker and link check, and
+ * `login: "access"` while the tester login is on (otp-login spec 4.8) so the page shows "Sign
+ * out". While it is off the body is what it was before the login existed. Never an address.
+ */
+export async function serveTier(request: Request, env: AdminEnv, loginOn: boolean): Promise<Response> {
   const tier = await tierOf(request, env);
-  return new Response(JSON.stringify({ tier, menu_max: menuMax(env, tier) }), {
+  const body = loginOn ? { tier, menu_max: menuMax(env, tier), login: "access" } : { tier, menu_max: menuMax(env, tier) };
+  return new Response(JSON.stringify(body), {
     status: 200,
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
   });

@@ -567,11 +567,16 @@ describe("store: menu size by access tier (engines spec 6.2)", () => {
 
   it("is public with 30 funds until /api/tier says otherwise, and whenever it cannot answer", async () => {
     const store = await boot("");
-    expect(store.getState().tier).toEqual({ tier: "public", menuMax: 30 });
+    expect(store.getState().tier).toEqual({ tier: "public", menuMax: 30, login: "off" });
     tierRoute = () => json(200, { tier: "admin", menu_max: "lots" });
-    expect((await boot("")).getState().tier).toEqual({ tier: "public", menuMax: 30 });
+    expect((await boot("")).getState().tier).toEqual({ tier: "public", menuMax: 30, login: "off" });
     tierRoute = admin;
-    expect((await boot("")).getState().tier).toEqual({ tier: "admin", menuMax: 100 });
+    expect((await boot("")).getState().tier).toEqual({ tier: "admin", menuMax: 100, login: "off" });
+  });
+
+  it("keeps the tester login's state that /api/tier reports (otp-login spec 4.8)", async () => {
+    tierRoute = () => json(200, { tier: "public", menu_max: 30, login: "access" });
+    expect((await boot("")).getState().tier).toEqual({ tier: "public", menuMax: 30, login: "access" });
   });
 
   it("a public visitor's link with 31 funds is refused whole: the default view and the message, no request for it", async () => {

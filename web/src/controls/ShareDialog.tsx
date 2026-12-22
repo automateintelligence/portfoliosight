@@ -3,13 +3,22 @@ import { useEffect, useRef, useState } from "react";
 import { ChallengeError, postShare } from "../api/http";
 import { plain } from "../copy";
 
-type Props = { open: boolean; url: string; privatePreview: boolean; onClose: () => void; /** The human check expired: the page reloads to run it. */ onChallenge?: () => void };
+type Props = {
+  open: boolean;
+  url: string;
+  privatePreview: boolean;
+  /** The tester login's state from `/api/tier` (otp-login spec 4.8); "off" when not given. */
+  login?: "off" | "access";
+  onClose: () => void;
+  /** The human check expired: the page reloads to run it. */
+  onChallenge?: () => void;
+};
 
 export const MAX_SHARE_URL = 2048;
 const ADDRESS = /^[^\s@,<>()"]+@[^\s@,<>()"]+\.[^\s@,<>()"]+$/;
 
 /** Copy the address of this view, or send it by email (fixed message; spec 9.3). */
-export function ShareDialog({ open, url, privatePreview, onClose, onChallenge }: Props) {
+export function ShareDialog({ open, url, privatePreview, login = "off", onClose, onChallenge }: Props) {
   const [to, setTo] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -110,7 +119,7 @@ export function ShareDialog({ open, url, privatePreview, onClose, onChallenge }:
         <p className="status" data-testid="share-status" role="status" aria-live="polite">
           {tooLong ? plain.shareTooLong : status}
         </p>
-        {privatePreview && <p className="hint">{plain.sharePreview}</p>}
+        {login === "access" ? <p className="hint">{plain.shareLogin}</p> : privatePreview && <p className="hint">{plain.sharePreview}</p>}
       </div>
     </div>
   );

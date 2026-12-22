@@ -29,3 +29,9 @@ All of these are login, security, account or deploy decisions: they wait for the
 - #217 P3 left: readback check 3 (~line 1240) wrong under Q4 n.
 - Not confirmed from Cloudflare docs: free-plan seat count, dashboard labels, WAF challenge vs Access callback, logout ends sessions team-wide (spec 4.4 says hostname only).
 - Rule: full test suite only as the pre-merge check; iterate on changed tests only.
+
+## Update 2026-12-10 01:58 PST
+- #218 merged 2026-12-09 on the owner's word; worktree and branch removed. Not deployed.
+- Owner's login answers recorded in #217 (spec approved 2026-12-09). PS-UI-Q2 closed: the API token keeps "Account API Tokens Write".
+- PS-UI-Q3 answered c: #217 gets two fixes (the script refuses a policy whose app_count is not 1; the runbook says "stop and ask the owner" instead of deleting or renaming a conflicting app), then one Codex round, then reported ready. Starts after 00:00 PST 2026-12-11 (budget wind-down). Merge is the owner's.
+- Branch docs/access-app-scoped (5ae3187, the rework draft) is OBSOLETE, waiting on the owner to delete it. It is pushed, and its worktree was removed. Not in main.

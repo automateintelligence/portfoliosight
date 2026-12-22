@@ -163,3 +163,95 @@ All branches pushed; no runs of this session in flight. Nothing new starts until
 **Also with Jeff:** PS-Div-Q18 (approve four past locked-check edits so nine checks refreeze), PS-Div-Q21 (Schwab and Yahoo data licences: settle before any of their prices reach a public page; no deploy and no price-design change until then), PS-Div-Q6 (deploy).
 
 **On resume:** run the held full suites one at a time via `~/.local/bin/suite-slot` (#224, then #228, then #225); targeted runs capped at 2 workers.
+
+## Owner ruling 2026-12-09 12:2x PST (via Marshal 3)
+
+- PS-Div-Q21 settled: "We are NOT showing their prices publicly! We are using prices internally." Data licensing for Schwab and yfinance prices does not arise; P4 and P5 proceed as designed. Recorded as decision 13 in docs/specs/2026-11-16-single-price-source-design.md. Do not raise it again. PS-Div-Q20 (footer wording) stays open.
+- Budget stop lifted 12:04 PST. QSE #199 updated over #201/#202/#192/#195 (332387ae; 408 targeted tests pass); its full check runs when a slot is free.
+
+## Daily ceiling stop 2026-12-09 16:08 PST (Jeff: 25% per day this week, via Marshal 3)
+
+Nothing running; every branch pushed. Resume after midnight Pacific.
+
+| PR | head | state | waits on |
+|---|---|---|---|
+| PS #223 | b898575 | full check passed (2290 passed) | PS-Div-Q17 |
+| PS #225 | 684b392 | full check passed (2290 passed) | PS-Div-Q15 |
+| PS #221, #224, #228 | - | stack; #224/#228 full suites held | PS-Div-Q14, Q16 |
+| QSE #199 | 332387ae | ci-local passed (2731 passed) | board question sent: merge now (rec) or after #188 |
+| QSE #190 | 6d227f9e | main merged in; ci-local passed (2731 passed) | board question sent: merge, laptop dry run, then real load (rec) |
+
+- PS-Div-Q6 answered b: deploy and live smoke test after the PS merges. PS-QSE-Q17 answered a: order #200, #192, #195 (merged), #190 and the load, #188, #193, #196, #197; each merge and the load still need Jeff's word.
+- Open board: PS-Div-Q14 to Q18, Q20, plus the two QSE questions above.
+- **On resume:** once the #190 board question is answered, write the laptop dry-run and load commands; then run the held suites one at a time via suite-slot (#224, then #228).
+
+## Wind-down 2026-12-10 02:03 PST (Thursday ceiling, via Marshal 3)
+
+Nothing running; every branch pushed. Resume after midnight Pacific.
+
+| PR | head | state | waits on |
+|---|---|---|---|
+| PS #223 | b898575 | ready; full check passed | PS-Div-Q17 |
+| PS #225 | 684b392 | ready; full check passed | PS-Div-Q15 |
+| PS #221 | d533e71 | main merged in; full check passed (2420) | board (A-PS-59 refreeze, PS-Div-Q18) |
+| PS #224 (draft) | aedf0e7 | over #221; full check passed (2453) | PS-Div-Q14, Q16 |
+| PS #228 (draft) | 6622f04 | over #224; full check passed (2362); e2e for smoke.spec.ts not run | #224 |
+| QSE #199 | 332387ae | ready; ci-local passed | its board question (merge now, rec) |
+| QSE #190 | 6d227f9e | ready; ci-local passed | its board question (merge, laptop dry run, then load, rec) |
+
+- Merge order: PS #221, then #224, then #228 (stack); #223 and #225 independent. QSE: #190 and the load, #188, #193, #196, #197 (PS-QSE-Q17 a); #199 per its own question.
+- Needs Jeff: PS-Div-Q14 to Q18, Q20, and the two QSE questions. Deploy waits until after the PS merges (PS-Div-Q6 b).
+- 2026-12-10 00:4x: the first stack suite run was killed for low devbox memory; rerun on Marshal's go passed.
+- **On resume:** e2e for #228 (build first; ask Marshal, full-suite slot); laptop commands for #190 once answered.
+
+## 2026-12-21 03:5x PST: QSE #199 and #190 merged (PS-QSE-Q27 a, Q28 a)
+
+- QSE #199 merged as 6086202d; #190 updated over it and merged as a61c8aa3. Worktrees and branches removed.
+- Laptop steps: quant-scenario-engine docs/runbooks/2026-12-21-laptop-lake-load-after-190.md (ed5789af): dry run, count compare against #190's tables, real load only on ALL MATCH. Waits on Marshal or Jeff to run it on the laptop.
+- QSE main is red on 4 clock-bound tests, none of them #190's: FOMC_DATES_2025_2026 ends 2026-12-09 (get_next_fomc_date() returns None), and a chain-cache test's file is past 365 days. Reported to Marshal; it needs an owner.
+- PS #221/#224/#228 passed full suites on 12-10; still wait on PS-Div-Q14 to Q18 and Q20.
+
+## Wind-down 2026-12-21 04:0x PST (Jeff's word, via Marshal 5)
+
+Nothing running; every branch pushed.
+
+| PR | state | waits on |
+|---|---|---|
+| PS #223 | ready, full check passed | PS-Div-Q17 |
+| PS #225 | ready, full check passed | PS-Div-Q15 |
+| PS #221 | full check passed | PS-Div-Q18 (A-PS-59 refreeze) |
+| PS #224 (draft) | full check passed | PS-Div-Q14, Q16; after #221 |
+| PS #228 (draft) | full check passed; e2e for smoke.spec.ts not run | after #224 |
+| QSE #199, #190 | merged 2026-12-21 | - |
+
+- Merge order: PS #221, #224, #228 (stack); #223 and #225 independent. QSE next: laptop dry run and load (runbook above), then #188, #193, #196, #197.
+- Needs Jeff: PS-Div-Q14 to Q18 and Q20. Deploy after the PS merges (PS-Div-Q6 b).
+- Laptop dry-run reports from Marshal: record them on arrival, nothing more.
+
+## 2026-12-21 laptop lake dry run (recorded only, per wind-down)
+
+Run by Marshal -wsl-22 on QSE main ed5789af. All four lines DIFFERENT, so no real load; nothing written to the lake.
+
+| half, kind | load (already in lake) | expected |
+|---|---|---|
+| A-L stock | 39 of 70 (22) | 44 |
+| A-L fund | 33 of 53 | 53 |
+| M-Z stock | 52 of 82 (20) | 60 |
+| M-Z fund | 40 of 71 | 44 |
+
+- Top refusals. Funds: too_many_replaced (25 in M-Z, mostly Vanguard target-date and Schwab index funds), coverage_gap, stub_dividends_disagree. Stocks: price_offset, offset_inconclusive, too_many_undecided on foreign ADRs, and session_count_mismatch.
+- Files on the devbox in ~/handoffs/qse-lake-start-2026-12-21/: lake_start_dry_2026-12-21_{AL,MZ}_main.json, compare.txt (every refused symbol), two run logs. The symbol lists were read from ~/programming/qse-pr186/runs/live/ (123 and 153 symbols).
+- Not analysed yet. On resume: find out why the counts fall short of #190's simulated ones (A-L funds most of all: 33 against 53), then take it to the board.
+
+## 2026-12-21 PS-Div-Q14 answered a (recorded during wind-down)
+
+- A-PS-31 may change its setup only: a made-up price-data record that passes the gate, and the nightly called without providers. The claim stays word for word, in its own commit with a gate-change note. To be done on #224 when work resumes. Jeff asked why this needed asking and what No would mean; the answer went to Marshal 5 (No: #224 cannot merge, and P4 is dropped or redesigned).
+
+## 2026-12-21 evening: resume (Marshal 5, on Jeff's word)
+
+- PS #224: A-PS-31 setup-only gate change, d4c56b1, under PS-Div-Q14 a (note docs/reviews/2026-12-21_gate-change_a-ps-31-lake-setup.md). It went from 2 failed to 2 passed. One Codex round found nothing (its sandbox read only the diff; the full file was checked by hand). .frozen not touched; A-PS-31 refreezes under PS-Div-Q18.
+- Diagnosis of the laptop dry run, shared with the QSE Step 2 session (it takes the funds, this session the stocks). These are readings of the reports, untested:
+  - Today's main agrees with the branch's own 2026-11-26 dry run (`runs/live/lake_start_dry_2026-11-26_*_repair.json`, same rules) on 255 of 276 symbols. #190's simulated counts ran ahead of the code even on 11-26 data, and the simulation script isn't in the repo.
+  - Changed since 11-26: Dec 14-17 stub dividends from Schwab that yfinance didn't have yet on Dec 21 (most of the new refusals); FMAGX's year-end payout (Schwab 0.033 against yfinance 2); Schwab rewrote IWD's 2007-2008 closes, about 0.2493 lower; schwab_no_data for FFTWX and FIPDX.
+  - The joint board question waits on the Step 2 session's fund analysis.
+- The QSE main test fix is the Step 2 session's (branch fix/tests-clock-and-live-service).

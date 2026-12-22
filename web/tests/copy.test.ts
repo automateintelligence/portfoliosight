@@ -46,10 +46,20 @@ describe("copy (spec 3.6, 3.7)", () => {
   });
 
   it("default copy has no account words (the site has no accounts)", () => {
+    // the tester login's two strings render only while the login is on (otp-login spec 8)
+    const loginOnly: string[] = [copy.plain.signOut, copy.plain.shareLogin];
+    const visible = defaults.filter((text) => !loginOnly.includes(text));
+    expect(defaults.length - visible.length).toBe(loginOnly.length);
     for (const word of ["login", "sign in", "password"]) {
       const re = new RegExp(`\\b${word.replace(/ /g, "\\s+")}\\b`, "i");
-      for (const text of defaults) expect(re.test(text), `"${word}" in "${text}"`).toBe(false);
+      for (const text of visible) expect(re.test(text), `"${word}" in "${text}"`).toBe(false);
     }
+  });
+
+  it("carries the tester login's copy verbatim, and the preview hint unchanged", () => {
+    expect(copy.plain.signOut).toBe("Sign out");
+    expect(copy.plain.shareLogin).toBe("PortfolioSight is in private testing: the link opens for invited testers after they sign in.");
+    expect(copy.plain.sharePreview).toBe("PortfolioSight is in private preview: the link opens for invited testers only until the site is public.");
   });
 
   it("the forbidden-word check is live", () => {
