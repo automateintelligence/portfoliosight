@@ -27,10 +27,8 @@ assertions/             the frozen done-gate for the spec (never edited)
 
 ```
 uv sync --locked --python 3.12 --extra api --extra dev      # installs exactly uv.lock into .venv
-# research scripts: their own environment (the tests require yfinance to be absent from this one):
-#   UV_PROJECT_ENVIRONMENT=/tmp/ps-research uv sync --locked --python 3.12 --extra research
-# Change a version: uv lock --upgrade-package NAME, then regenerate the byte-exact fixtures
-# (scripts/make_fixtures.py, scripts/build_tensor.py) if they differ.
+# research scripts (yfinance, kept out of .venv): UV_PROJECT_ENVIRONMENT=/tmp/ps-research uv sync --locked --python 3.12 --extra research
+# Change a version: uv lock --upgrade-package NAME; regenerate fixtures (scripts/make_fixtures.py, build_tensor.py) if they differ
 source .venv/bin/activate        # every command below is run from the repository root
 ruff check . && ruff format --check . && pyright .
 pytest --cov=portfoliosight --cov-report=term-missing      # live tests need PS_LIVE_TESTS=1
@@ -57,8 +55,6 @@ scripts/deploy_ks001.sh <sha>    # build and start the service on KS-001; same c
 
 ## Deployment
 
-- A Cloudflare Worker (`web/worker`, `web/wrangler.jsonc`) serves the page, reads tensors from R2,
-  forwards builds and sends the share email. The only human check is Cloudflare's own; while
-  `PS_PRIVATE_PREVIEW` is `"1"` the Worker also requires the gate secret.
-- The build service runs on KS-001 in one container (`deploy/docker-compose.yml`, 4 CPUs,
-  1536 MB) behind a cloudflared tunnel; a systemd timer runs the nightly job.
+- A Cloudflare Worker (`web/worker`, `web/wrangler.jsonc`) serves the page, reads tensors from R2, forwards
+  builds and sends the share email; besides Cloudflare's own check, `PS_PRIVATE_PREVIEW="1"` requires the gate secret.
+- The build service: one KS-001 container (`deploy/docker-compose.yml`, 4 CPUs, 1536 MB) behind a cloudflared tunnel; a systemd timer runs the nightly job.
