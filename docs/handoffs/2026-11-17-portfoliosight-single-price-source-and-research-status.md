@@ -257,3 +257,4 @@ Run by Marshal -wsl-22 on QSE main ed5789af. All four lines DIFFERENT, so no rea
 - The QSE main test fix is the Step 2 session's (branch fix/tests-clock-and-live-service).
 - PS #223 merged as a120229 under Jeff's 2026-12-14 self-merge ruling (state/decisions.md:159); its locked-check change was approved as PS-Div-Q7 a. Pre-merge at 5babb65 (main merged in): full pytest 2448 passed, 5 skipped; ruff, format, pyright clean; 0 threads. PS-Div-Q17 is settled. Worktree and branch removed.
 - Still waiting: #225 on PS-Div-Q15; #221 and #224 on PS-Div-Q16 and Q18; #228 after them (needs an e2e run). Real lake load on PS-Div-Q22.
+- PS-Div-Q16 answered a (Marshal's call, not Jeff's word; Jeff may overrule): #224's overlap limit accepted as stated; the fix is issue #233 (pin every build to one sync), a separate small PR. PS-Div-Q17 withdrawn. #224 waits only on PS-Div-Q18. #228's e2e full run needs no ask; start it through suite-slot when #228 is next.
