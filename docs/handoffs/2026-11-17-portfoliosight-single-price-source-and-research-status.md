@@ -255,3 +255,5 @@ Run by Marshal -wsl-22 on QSE main ed5789af. All four lines DIFFERENT, so no rea
   - Changed since 11-26: Dec 14-17 stub dividends from Schwab that yfinance didn't have yet on Dec 21 (most of the new refusals); FMAGX's year-end payout (Schwab 0.033 against yfinance 2); Schwab rewrote IWD's 2007-2008 closes, about 0.2493 lower; schwab_no_data for FFTWX and FIPDX.
   - The joint board question waits on the Step 2 session's fund analysis.
 - The QSE main test fix is the Step 2 session's (branch fix/tests-clock-and-live-service).
+- PS #223 merged as a120229 under Jeff's 2026-12-14 self-merge ruling (state/decisions.md:159); its locked-check change was approved as PS-Div-Q7 a. Pre-merge at 5babb65 (main merged in): full pytest 2448 passed, 5 skipped; ruff, format, pyright clean; 0 threads. PS-Div-Q17 is settled. Worktree and branch removed.
+- Still waiting: #225 on PS-Div-Q15; #221 and #224 on PS-Div-Q16 and Q18; #228 after them (needs an e2e run). Real lake load on PS-Div-Q22.
