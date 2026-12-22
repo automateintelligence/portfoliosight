@@ -329,6 +329,15 @@ Starts after PR A merges. Questions 4 (y) and 6 (b) were answered on 2026-12-09.
 
 **Spec:** 6.3.
 
+**Moved to PR D (decision of 2026-12-21, Marshal, Codex concurring; the owner may override).**
+The skip below clashes with locked check A-PS-65 (`tests/test_no_skips.py`: no test is switched
+off), which stays as it is. PR B keeps `Site.get/post`'s `{ token?: boolean }`, the
+`deployedVar(name)` helper (used for `PS_PRIVATE_PREVIEW`), and the desired-state comparison as
+pure functions in `web/e2e/smoke-lib.ts` (`accessAppProblems`, `countListed`) with their unit
+tests in `web/tests/smoke-lib.test.ts`. The four cases listed below are written in PR D with no
+skip (task 4.1); their first draft is commit `6a83b33` of branch `login/smoke-token`,
+`web/e2e/preview.spec.ts:129-183`. The skip sentence in the first bullet no longer applies.
+
 - [ ] Tests, in `web/e2e/preview.spec.ts` (they run only against production with
   `scripts/smoke_preview.sh`; written now, green once the owner has done spec 7 steps 3 to 6;
   until then they must **skip with a named reason** only when `PS_LOGIN` in the committed
@@ -542,6 +551,11 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
   (DoD-01 to DoD-31 with the token). Record both results and the deployed SHA in the runbook
   (docs commit to `main`). If either is red: rollback first, diagnose second.
 - [ ] The owner's own check of spec 7 step 7 is reported as awaiting the owner, as H-PS-01 was.
+- [ ] Required in PR D (decision of 2026-12-21): the four production cases of task 2.2 are added
+  to `web/e2e/preview.spec.ts` with no skip (`with the gate header and no token, the login page
+  answers`; `with the header and the token, the site answers`; `the deployed PS_LOGIN equals the
+  committed one`; `the Access app is on the apex only, with the two policies and a month's
+  session`). PR D is not ready until all four run and pass there.
 
 ---
 
@@ -556,7 +570,6 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
   403; `x-ps-gate` still passes (the API origin and the WAF exemption keep it); the
   `withoutParam`, `cookieValues` and `secretEquals` helpers stay (admin uses them,
   `web/worker/admin.ts:148`). Delete the `?k=` and cookie cases that assert the old behaviour.
-  Remove the task 2.2 skip condition.
 - [ ] Implement in `web/worker/preview.ts:108-133`: drop the `?k=` branch and the cookie
   branch; `PREVIEW_COOKIE` and `previewCookieValue` go with them; `bundle-hygiene.test.ts:9`
   keeps `ps_preview` forbidden. `web/e2e/preview.spec.ts` header comment updated.
