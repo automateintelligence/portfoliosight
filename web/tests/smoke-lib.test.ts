@@ -3,8 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
-  authHeaders, benchmarkRecords, collapsedPosition, decisionDates, frontAt, isTensorBuildPost, mixStats, pacingDelayMs, parsePercent, parseTensorPostLedger, pickCells, readmeProblems,
-  redact, rgbBasis, ruleMaxPct, sliderDomain, stressOf, universeHash, walkableColumn, diversificationText, BACKUP_PATH, LAKE_PATH, TENSOR_POST_LIMIT,
+  accessAppProblems, authHeaders, benchmarkRecords, collapsedPosition, decisionDates, frontAt, isTensorBuildPost, mixStats, pacingDelayMs, parsePercent, parseTensorPostLedger, pickCells, readmeProblems,
+  countListed, redact, rgbBasis, ruleMaxPct, sliderDomain, stressOf, universeHash, walkableColumn, diversificationText, BACKUP_PATH, LAKE_PATH, TENSOR_POST_LIMIT,
   TENSOR_POST_MARGIN_MS, type TensorLike,
 } from "../e2e/smoke-lib";
 import * as lib from "../e2e/smoke-lib";
@@ -306,5 +306,145 @@ describe("pacing of live tensor builds", () => {
     expect(isTensorBuildPost("POST", "https://site.test/api/range")).toBe(false);
     expect(isTensorBuildPost("POST", "https://site.test/api/tensors/2026-11-15-1/abc/5y")).toBe(false);
     expect(isTensorBuildPost("POST", "https://site.test/api/share")).toBe(false);
+  });
+});
+
+describe("countListed", () => {
+  it("counts the distinct non-empty comma-separated entries, as scripts/cloudflare_access.py reads the lists", () => {
+    expect(countListed("a.test")).toBe(1);
+    expect(countListed(" a.test , b.test,,a.test ,")).toBe(2);
+    expect(countListed("")).toBe(0);
+    expect(countListed("  ,  ")).toBe(0);
+    expect(countListed(undefined)).toBe(0);
+  });
+});
+
+describe("accessAppProblems: the Access application against the desired state of spec 4.12", () => {
+  const APEX = "site.test";
+  const want = { apex: APEX, clientIds: 1, domains: 1, emails: 2 };
+  const smoke = (tokens = 1) => ({
+    name: "Smoke tests",
+    decision: "non_identity",
+    include: Array.from({ length: tokens }, (_, i) => ({ service_token: { token_id: `token-${i}` } })),
+    require: [],
+    exclude: [],
+  });
+  const testers = (extra: unknown[] = []) => ({
+    name: "Testers",
+    decision: "allow",
+    include: [{ email_domain: { domain: "tester-domain.test" } }, { email: { email: "one@tester-domain.test" } }, { email: { email: "two@elsewhere.test" } }, ...extra],
+    require: [],
+    exclude: [],
+  });
+  const ours = (over: Record<string, unknown> = {}) => ({
+    id: "app-ours",
+    name: "PortfolioSight",
+    type: "self_hosted",
+    session_duration: "720h",
+    domain: APEX,
+    self_hosted_domains: [APEX],
+    destinations: [{ type: "public", uri: APEX }],
+    policies: [smoke(), testers()],
+    ...over,
+  });
+  const elsewhere = (uri: string, over: Record<string, unknown> = {}) => ({ id: "app-other", name: "Another Site", type: "self_hosted", domain: uri, destinations: [{ type: "public", uri }], policies: [], ...over });
+  const page = { page: 1, per_page: 1000, count: 1, total_count: 1, total_pages: 1 };
+  const listing = (apps: unknown[], info: unknown = page) => ({ success: true, errors: [], messages: [], result: apps, result_info: info });
+  const NEVER_PRINTED = ["tester-domain.test", "one@", "two@", "elsewhere.test", "Another Site", "other.test", APEX, "app-ours", "token-0"];
+
+  it("passes the desired state, alone and among applications that are no business of the site's", () => {
+    expect(accessAppProblems(listing([ours()]), want)).toEqual([]);
+    const unrelated = [
+      elsewhere("other.test"),
+      elsewhere("*.other.test"),
+      elsewhere("other.test/admin/*"),
+      elsewhere("10.0.0.0/8", { destinations: [{ type: "private", uri: "10.0.0.0/8" }], domain: undefined }),
+      elsewhere("x", { destinations: [{ type: "via_mcp_server_portal", uri: "*" }], domain: undefined }),
+      elsewhere("sub.deep.other.test"),
+      elsewhere("s.te.test"),
+    ];
+    expect(accessAppProblems(listing([unrelated[0], ours(), ...unrelated.slice(1)]), want)).toEqual([]);
+  });
+
+  it("reads the hostnames the way the runbook's readback does: destinations, then self_hosted_domains, then domain; case and scheme do not matter", () => {
+    expect(accessAppProblems(listing([ours({ destinations: undefined, self_hosted_domains: undefined })]), want)).toEqual([]);
+    expect(accessAppProblems(listing([ours({ destinations: [{ uri: "HTTPS://Site.Test" }], self_hosted_domains: undefined, domain: undefined })]), want)).toEqual([]);
+  });
+
+  it("passes two Client IDs during a rotation and no more", () => {
+    const rotating = ours({ policies: [smoke(2), testers()] });
+    expect(accessAppProblems(listing([rotating]), { ...want, clientIds: 2 })).toEqual([]);
+    expect(accessAppProblems(listing([rotating]), want).join("\n")).toContain("service_token");
+    expect(accessAppProblems(listing([ours()]), { ...want, clientIds: 2 }).join("\n")).toContain("service_token");
+  });
+
+  const failing: [string, unknown, string][] = [
+    ["one rule more in Testers", listing([ours({ policies: [smoke(), testers([{ email: { email: "three@elsewhere.test" } }])] })]), "email"],
+    ["one email_domain rule more in Testers", listing([ours({ policies: [smoke(), testers([{ email_domain: { domain: "elsewhere.test" } }])] })]), "email_domain"],
+    ["a foreign include key in Testers", listing([ours({ policies: [smoke(), testers([{ everyone: {} }])] })]), "outside the allowed set"],
+    ["a foreign key replacing a rule of Testers", listing([ours({ policies: [smoke(), { ...testers(), include: [{ email_domain: { domain: "tester-domain.test" } }, { email: { email: "one@tester-domain.test" } }, { ip: { ip: "198.51.100.0/24" } }] }] })]), "outside the allowed set"],
+    ["a foreign key in Smoke tests", listing([ours({ policies: [{ ...smoke(), include: [{ any_valid_service_token: {} }] }, testers()] })]), "outside the allowed set"],
+    ["a service token rule in Testers", listing([ours({ policies: [smoke(), testers([{ service_token: { token_id: "token-9" } }])] })]), "outside the allowed set"],
+    ["a rule with two keys", listing([ours({ policies: [smoke(), { ...testers(), include: [{ email_domain: { domain: "x.test" }, everyone: {} }, { email: { email: "a@x.test" } }, { email: { email: "b@x.test" } }] }] })]), "outside the allowed set"],
+    ["a third policy", listing([ours({ policies: [smoke(), testers(), { ...testers(), name: "Everyone" }] })]), "policies on the application: 3"],
+    ["a single policy", listing([ours({ policies: [smoke()] })]), "policies on the application: 1"],
+    ["no policies", listing([ours({ policies: undefined })]), "policies on the application: 0"],
+    ["the policies in the other order", listing([ours({ policies: [testers(), smoke()] })]), "policy 1"],
+    ["a policy with another name", listing([ours({ policies: [smoke(), { ...testers(), name: "Testers 2" }] })]), "policy 2"],
+    ["Testers that bypasses", listing([ours({ policies: [smoke(), { ...testers(), decision: "bypass" }] })]), "decision"],
+    ["Smoke tests that allows", listing([ours({ policies: [{ ...smoke(), decision: "allow" }, testers()] })]), "decision"],
+    ["a require rule", listing([ours({ policies: [smoke(), { ...testers(), require: [{ email: { email: "a@x.test" } }] }] })]), "require"],
+    ["an exclude rule", listing([ours({ policies: [{ ...smoke(), exclude: [{ everyone: {} }] }, testers()] })]), "exclude"],
+    ["a second hostname on the application", listing([ours({ destinations: [{ type: "public", uri: APEX }, { type: "public", uri: `www.${APEX}` }], self_hosted_domains: [APEX, `www.${APEX}`] })]), "hostnames"],
+    ["a path on the application's hostname", listing([ours({ destinations: [{ type: "public", uri: `${APEX}/app` }], self_hosted_domains: [], domain: `${APEX}/app` })]), "applications on the site's hostname: 0"],
+    ["a non-public destination on the application", listing([ours({ destinations: [{ type: "public", uri: APEX }, { type: "private", uri: "10.0.0.0/8" }] })]), "non-public"],
+    ["another type of application", listing([ours({ type: "saas" })]), "type"],
+    ["a day's session", listing([ours({ session_duration: "24h" })]), "session_duration"],
+    ["no session length", listing([ours({ session_duration: undefined })]), "session_duration"],
+    ["no application on the apex", listing([elsewhere("other.test")]), "applications on the site's hostname: 0"],
+    ["an empty account", listing([]), "applications on the site's hostname: 0"],
+    ["two applications on the apex", listing([ours(), ours({ id: "app-two", name: "Copy" })]), "applications on the site's hostname: 2"],
+    ["a wildcard application elsewhere in the account", listing([ours(), elsewhere("*.test")]), "cover"],
+    ["a catch-all application elsewhere in the account", listing([ours(), elsewhere("*")]), "cover"],
+    ["a wildcard under the apex", listing([ours(), elsewhere(`*.${APEX}`)]), "cover"],
+    ["a pattern with a single-character wildcard that matches the apex", listing([ours(), elsewhere("s?te.test")]), "cover"],
+    ["an application on www", listing([ours(), elsewhere(`www.${APEX}`)]), "cover"],
+    ["an application on the api host", listing([ours(), elsewhere(`api.${APEX}`)]), "cover"],
+    ["an application on a path of the apex", listing([ours(), elsewhere(`${APEX}/private`)]), "cover"],
+    ["a wildcard application through its older fields", listing([ours(), elsewhere("x", { destinations: undefined, self_hosted_domains: ["*.test"], domain: undefined })]), "cover"],
+    ["more than one page", listing([ours()], { ...page, total_pages: 2 }), "single page"],
+    ["no page count", { ...listing([ours()]), result_info: undefined }, "single page"],
+    ["a failed answer", { ...listing([ours()]), success: false }, "not a successful listing"],
+    ["no result list", { success: true, result_info: page }, "not a successful listing"],
+    ["an answer that is not an object", "<html>", "not a successful listing"],
+    ["null", null, "not a successful listing"],
+  ];
+
+  it.each(failing)("fails on %s", (_what, input, keyword) => {
+    const problems = accessAppProblems(input, want);
+    expect(problems.length, "at least one problem").toBeGreaterThanOrEqual(1);
+    expect(problems.join("\n")).toContain(keyword);
+  });
+
+  it("fails on a count of tester rules that is not the env file's", () => {
+    expect(accessAppProblems(listing([ours()]), { ...want, domains: 2 }).join("\n")).toContain("email_domain");
+    expect(accessAppProblems(listing([ours()]), { ...want, emails: 1 }).join("\n")).toContain("email");
+    expect(accessAppProblems(listing([ours()]), { ...want, domains: 0 }).join("\n")).toContain("email_domain");
+  });
+
+  it("fails when the env file names no tester domain and no address, whatever the account holds", () => {
+    const empty = ours({ policies: [smoke(), { ...testers(), include: [] }] });
+    expect(accessAppProblems(listing([empty]), { ...want, domains: 0, emails: 0 }).join("\n")).toContain("no tester domain");
+  });
+
+  it("names counts and fixed words only: no address, domain, name or id from the account", () => {
+    const hostile = [
+      ...failing.map(([, input]) => input),
+      listing([ours({ type: "saas", session_duration: "1h", policies: [testers([{ email: { email: "leak@elsewhere.test" } }]), smoke(), { name: "Another Site", decision: "x", include: [{ email: { email: "leak2@elsewhere.test" } }] }] }), elsewhere("other.test/x"), elsewhere("*.test", { name: "Another Site" })]),
+    ];
+    for (const input of hostile) {
+      const printed = accessAppProblems(input, want).join("\n");
+      for (const secret of [...NEVER_PRINTED, "leak@", "leak2@", "Copy"]) expect(printed, `a problem names ${secret}`).not.toContain(secret);
+    }
   });
 });

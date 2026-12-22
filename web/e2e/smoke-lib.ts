@@ -415,3 +415,140 @@ export function pacingDelayMs(sentAt: readonly number[], now: number, count = 1)
   const excess = counting.length + count - posts;
   return excess <= 0 ? 0 : counting[excess - 1] + holdMs - now;
 }
+
+// ── The Access application against the desired state (spec 4.12, 6.3) ─────────
+
+export const ACCESS_SESSION = "720h";
+export const SMOKE_POLICY = "Smoke tests";
+export const TESTERS_POLICY = "Testers";
+
+/** What the environment file says the account holds: the apex, and how many of each kind of rule. */
+export type AccessExpectation = { apex: string; clientIds: number; domains: number; emails: number };
+
+/** How many distinct, non-empty entries a comma-separated setting lists, as scripts/cloudflare_access.py reads PS_ACCESS_DOMAINS and PS_ACCESS_EMAILS. */
+export function countListed(raw: string | undefined): number {
+  return new Set((raw ?? "").split(",").map((entry) => entry.trim()).filter((entry) => entry !== "")).size;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Host and path of a URI, lower-cased, scheme dropped (scripts/cloudflare_access.py `_split_uri`). */
+function splitUri(uri: string): { host: string; path: string } {
+  const text = uri.trim().toLowerCase();
+  const rest = text.includes("://") ? text.slice(text.indexOf("://") + 3) : text;
+  const slash = rest.indexOf("/");
+  return slash < 0 ? { host: rest, path: "" } : { host: rest.slice(0, slash), path: rest.slice(slash) };
+}
+
+/**
+ * Every public hostname or URI an application protects, lower-cased, once each, read as the
+ * runbook's readback check 1 reads them: the `uri` of each destination of type public (a
+ * destination without a type is public), then `self_hosted_domains`, then `domain`.
+ */
+export function accessAppUris(app: Record<string, unknown>): string[] {
+  const found: unknown[] = [];
+  for (const destination of Array.isArray(app.destinations) ? app.destinations : []) {
+    if (isRecord(destination) && (destination.type ?? "public") === "public") found.push(destination.uri);
+  }
+  if (Array.isArray(app.self_hosted_domains)) found.push(...app.self_hosted_domains);
+  found.push(app.domain);
+  const uris: string[] = [];
+  for (const uri of found) {
+    if (typeof uri !== "string") continue;
+    const { host, path } = splitUri(uri);
+    if (host !== "" && !uris.includes(host + path)) uris.push(host + path);
+  }
+  return uris;
+}
+
+/** Does a hostname pattern of an application ("*" and "?" are wildcards) match this host? */
+function globMatches(pattern: string, host: string): boolean {
+  const source = [...pattern].map((char) => (char === "*" ? ".*" : char === "?" ? "." : char.replace(/[.+^${}()|[\]\\]/g, "\\$&"))).join("");
+  return new RegExp(`^${source}$`).test(host);
+}
+
+/**
+ * Compares one policy of the application with its desired state: its name, its decision, an
+ * include list made only of rules with exactly one key, each key in `allowed` and as many rules of
+ * each key as `allowed` says, and nothing in require or exclude. Counts and fixed words only.
+ */
+function policyProblems(position: number, policy: unknown, name: string, decision: string, allowed: Record<string, number>): string[] {
+  const label = `policy ${position} (${name})`;
+  if (!isRecord(policy)) return [`${label} is missing`];
+  const problems: string[] = [];
+  if (policy.name !== name) problems.push(`policy ${position} is not named ${name}`);
+  if (policy.decision !== decision) problems.push(`${label} has a decision other than ${decision}`);
+  if (!Array.isArray(policy.include)) problems.push(`${label} has no include list`);
+  else {
+    const found: Record<string, number> = {};
+    let foreign = 0;
+    for (const rule of policy.include) {
+      const keys = isRecord(rule) ? Object.keys(rule) : [];
+      if (keys.length === 1 && Object.hasOwn(allowed, keys[0])) found[keys[0]] = (found[keys[0]] ?? 0) + 1;
+      else foreign += 1;
+    }
+    if (foreign > 0) problems.push(`${label} has ${foreign} include rules outside the allowed set`);
+    for (const [key, count] of Object.entries(allowed)) {
+      if ((found[key] ?? 0) !== count) problems.push(`${label} has ${found[key] ?? 0} ${key} rules, not ${count}`);
+    }
+  }
+  for (const list of ["require", "exclude"] as const) {
+    const rules = policy[list];
+    const count = rules === undefined || rules === null ? 0 : Array.isArray(rules) ? rules.length : 1;
+    if (count > 0) problems.push(`${label} has ${count} ${list} rules, not 0`);
+  }
+  return problems;
+}
+
+function ourAppProblems(app: Record<string, unknown>, want: AccessExpectation): string[] {
+  const problems: string[] = [];
+  if (app.type !== "self_hosted") problems.push("the application's type is not self_hosted");
+  if (app.session_duration !== ACCESS_SESSION) problems.push(`the application's session_duration is not ${ACCESS_SESSION}`);
+  const uris = accessAppUris(app);
+  if (uris.length !== 1) problems.push(`the application protects ${uris.length} distinct hostnames or paths, not 1`);
+  const nonPublic = (Array.isArray(app.destinations) ? app.destinations : []).filter((destination) => !isRecord(destination) || (destination.type ?? "public") !== "public").length;
+  if (nonPublic > 0) problems.push(`non-public destinations on the application: ${nonPublic}, not 0`);
+  const policies = Array.isArray(app.policies) ? app.policies : [];
+  if (policies.length !== 2) problems.push(`policies on the application: ${policies.length}, not 2`);
+  problems.push(...policyProblems(1, policies[0], SMOKE_POLICY, "non_identity", { service_token: want.clientIds }));
+  problems.push(...policyProblems(2, policies[1], TESTERS_POLICY, "allow", { email_domain: want.domains, email: want.emails }));
+  if (want.domains + want.emails === 0) problems.push("no tester domain and no tester address are set in the environment");
+  return problems;
+}
+
+/**
+ * The differences between the account's applications (the answer of `GET /accounts/<id>/access/apps?per_page=1000`)
+ * and the desired state of spec 4.12, as sentences that carry counts and fixed words only: never an
+ * address, a domain, a name or an id of the account. Empty when the account matches.
+ *
+ * An allow-list: the one application on the apex has exactly that hostname, type self_hosted, a
+ * session of ACCESS_SESSION, and exactly two policies in order, `Smoke tests` (decision
+ * non_identity, only service_token rules, one per Client ID) and `Testers` (decision allow, only
+ * email_domain and email rules, as many of each as the environment lists), require and exclude
+ * empty; and no other application protects the apex with a path, or www, or api, or any pattern
+ * that matches one of those three hosts (the one-hostname rule of scripts/cloudflare_access.py).
+ * The listing is trusted only when it is one page.
+ */
+export function accessAppProblems(listing: unknown, want: AccessExpectation): string[] {
+  if (!isRecord(listing) || listing.success !== true || !Array.isArray(listing.result) || !listing.result.every(isRecord)) {
+    return ["the answer is not a successful listing of applications"];
+  }
+  const problems: string[] = [];
+  const pages = isRecord(listing.result_info) ? listing.result_info.total_pages : undefined;
+  if (pages !== 1) problems.push(`the listing is not a single page (pages: ${typeof pages === "number" ? pages : "not reported"})`);
+  const apex = want.apex.toLowerCase();
+  const family = [apex, `www.${apex}`, `api.${apex}`];
+  const onApex: Record<string, unknown>[] = [];
+  let covering = 0;
+  for (const app of listing.result as Record<string, unknown>[]) {
+    for (const uri of accessAppUris(app)) {
+      const { host, path } = splitUri(uri);
+      if (host === apex && path === "") onApex.push(app);
+      else if (host === apex || family.some((member) => globMatches(host, member))) covering += 1;
+    }
+  }
+  if (covering > 0) problems.push(`hostnames of applications that cover the site's hosts beyond its exact hostname: ${covering}`);
+  if (onApex.length !== 1) problems.push(`applications on the site's hostname: ${onApex.length}, not 1`);
+  else problems.push(...ourAppProblems(onApex[0], want));
+  return problems;
+}
