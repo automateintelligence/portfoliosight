@@ -22,7 +22,7 @@ const TSP_IDS = ["TSP-C", "TSP-F", "TSP-G", "TSP-I", "TSP-S"];
 const LOOKBACKS = ["1y", "2y", "3y", "5y", "10y", "ew"];
 const THEME_BG: Record<string, string> = { "ks-dark": "#141417", light: "#F3F3F3", hud: "#080506", grid: "#04070B" };
 const DISCLAIMER =
-  "PortfolioSight is an educational tool. All figures are mathematical results computed from historical prices and are hypothetical; past performance does not predict future results. Nothing here is investment, tax or legal advice, and no output is a recommendation to buy or sell anything. PortfolioSight is not registered with the SEC, FINRA or any other regulator. You remain solely responsible for your decisions. Price data: Tiingo and tsp.gov.";
+  "PortfolioSight is an educational tool. All figures are mathematical results computed from historical prices and are hypothetical; past performance does not predict future results. Nothing here is investment, tax or legal advice, and no output is a recommendation to buy or sell anything. PortfolioSight is not registered with the SEC, FINRA or any other regulator. You remain solely responsible for your decisions.";
 const FAMILY = ["https://option-spread-scanner.ingage-bd0.workers.dev", "https://automateintelligence.ai", "https://securitysight.ai"];
 const DIV_DISABLED = "At this risk, the best-return mix is already the most diversified one found.";
 const STRESS_SENTINEL = "Not enough of this mix existed then to say";
