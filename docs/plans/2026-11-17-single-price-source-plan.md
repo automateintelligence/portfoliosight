@@ -740,6 +740,242 @@ Repo: PortfolioSight. Branch `chore/retire-tiingo`. Agent: sonnet, xhigh. Frozen
 
 ---
 
+## PR Q4. Load everything, flag what fails, Alpaca breaks ties (owner decision 14)
+
+Repo: QSE. Branch `feat/lake-flag-third-source`. Agent: opus, high (state recovery, data integrity). Needs nothing unmerged: the Q2 loader is on QSE main (read at `a8b5d25c`, 2026-12-22). Governs: spec 1 decision 14, which amends spec 5; the fund rules come from `QSE:docs/reviews/2026-12-22-fund-disagreement-kinds.md` ("the fund report") and its rulings of 2026-12-22.
+
+**What the code does today, and what the design takes from it.**
+
+- `load_symbol` refuses and writes nothing (`QSE:qse/data/lake_start.py:1173-1449`); about 120 tests pin that. It stays so. The command flags a refused load afterwards (Q4.2), so no loader test changes.
+- A second load over a symbol with rows in `eod_history/` and no starting point is refused (`split_history_unconfirmed`, `:1108`; `has_history`, `:1290`, `:1356`), and the daily job stitches every symbol that has an `eod_history` file (`QSE:qse/data/total_return_lake.py:752`, `:2455`). So a flagged symbol's files do not go into the live folders. They go under `flagged/` in the lake, as both providers sent them, where nothing else reads. The daily job keeps treating the symbol as not loaded (`:2455-2467`), as today. This reads decision 14's "written" as "written under `flagged/`"; writing into the live folders would need a guard in every reader instead.
+- PortfolioSight takes a symbol only when `_adjusted_through.json` lists it (`scripts/sync_lake.py:246-248`) and its `eod_history` file exists (`:239-241`). Confirmed: only vouched symbols are synced. A flagged symbol fails both.
+- "Stored prices stay Schwab's" is not literally true today: a mutual fund stores yfinance's bars (`lake_start.py:793-847`), and a stock takes yfinance's bar on a session Schwab lacks or where Schwab's bar is the outlier (`QSE:qse/data/lake_agreement.py:520-560`). Q4 keeps both. No Alpaca value is stored outside `flagged/`.
+- A split cross-check source must cover the whole history (`QSE:qse/data/lake_inputs.py:1058-1070`). Alpaca starts in 2016, so it is not plugged in as `split_check_source`: that would refuse every older history.
+- No fund is in the lake: the 2026-12-21 dry run kept 42 stocks and 0 of 124 funds, and that day's load named 49 stocks. So every fund meets the fixed fund rules at its first load, including the 58 of 71 disputed days the fund report found kept from the wrong source in funds that pass. No already-vouched symbol needs `--rebuild`. Needs validation on the laptop before the run (owner step below). If a fund does have a starting point, stop: `--rebuild` only rebuilds the starting point from stored rows (`lake_start.py:383-467`) and never compares prices again, so it cannot fix a stored price; reloading a vouched symbol is new work that needs the owner's word. Vouched stocks are kept byte for byte; no vote or pattern runs on them.
+
+**Rules for the whole PR.**
+
+- Nothing is deleted. A replaced file is moved to `flagged_replaced/{source}/{SYM}.{UTC stamp}.parquet` (the `adj_base_replaced/` naming); an existing name there raises.
+- A symbol with a starting point is `kept` before anything is fetched, as today (`lake_start.py:1271-1274`). `QSE:tests/unit/data/test_total_return_lake.py`, `test_lake_agreement.py`, `test_lake_inputs.py` and `test_lake_start.py` pass with only new tests added.
+- Allow lists: the flagged file names, the `kind` values, the `why` marks, the Alpaca fields read and the rule-slot values are each a fixed tuple; anything else raises or gives no answer. Any `flagged` value but null withholds the symbol.
+- No third opinion (Alpaca unreachable, refused, no keys, no bars, a partial or malformed answer, a mutual fund, a date before 2016-01-01) leaves every verdict exactly as it is without Alpaca. It never counts as agreement.
+- The Alpaca keys are read from the environment names `ALPACA_API_KEY` and `ALPACA_API_SECRET`, sent in headers only, and never logged or written.
+
+**State of a flagged symbol** (`_corporate_actions_state.json`, saved only when set):
+
+```json
+"FRCOY": {"flagged": {
+  "since": "2026-12-23",
+  "kind": "stock",
+  "reasons": ["coverage_gap", "price_offset"],
+  "checks": {"coverage_gap": ["sessions to be vouched before yfinance's first row ..."], "price_offset": ["sustained shift ..."]},
+  "third_source": null,
+  "files": ["flagged/schwab/FRCOY.parquet", "flagged/yfinance/FRCOY.parquet"]}}
+```
+
+`kind`: `stock` (the Schwab path: stocks and ETFs), `fund`, `yfinance_priced`. `checks`: each failed check's detail lines as the report shows them. `third_source`: `"alpaca"` when it answered in that run. `since`: the run that first recorded this exact entry. The symbol has no `adjusted_through`, no starting point and no file in the live folders.
+
+**From flagged to vouched.** Run the same command again with the symbol named. It has no starting point, so the load runs in full: fresh answers, every check, with the rules the code then has. If all pass, the live files and the starting point are written and the symbol is vouched; the same change clears `flagged` and moves the `flagged/` files to `flagged_replaced/`. If not, it stays flagged; the entry and files are rewritten (old files moved) only when the reasons or the answers changed. Nothing else clears a flag: not the daily job, a build or a rebuild.
+
+**Which reasons two of three can decide** (2026-12-21 reports; counts are stocks and ETFs, then funds). Alpaca votes only for stocks and ETFs, on dates from 2016-01-01.
+
+| Reason | Stocks, funds | Alpaca decides? | How; what stays flagged |
+|---|---|---|---|
+| `too_many_undecided` | 22, 2 | yes, per day | A tie takes the side Alpaca's close is on (Q4.4). Stays: days before 2016, no Alpaca bar, Alpaca on both sides or neither. Funds: Q4.8 slot. |
+| `too_many_replaced` | 17, 25 | yes, per session | A session taken from yfinance that Alpaca's close confirms does not count toward the limit. Funds: shared Schwab gaps (Q4.6). |
+| `price_offset` | 18, 0 | one direction | Days where Alpaca backs Schwab leave the shift check; the shift goes if yfinance was the one off. Stays: Alpaca backs yfinance (Schwab off over a span, for example FRCOY at a ratio of 3: a kind for the later analysis). |
+| `offset_inconclusive` | 18, 1 | yes, per edge day | A voted day is an outlier of one source, which the check already excuses (`lake_agreement.py:402`). Funds: early break (Q4.7). |
+| `stub_dividends_disagree` | 14, 11 | yes | Alpaca's dividend list votes between the stub's Schwab figure and yfinance (Q4.5). Stays: Alpaca backs the stub (yfinance lacks the payout). Funds: Q4.8 slot. |
+| `action_conflict` | 4, 1 | yes, for "one payment on two dates" | Alpaca's ex-date picks the row. Stays: TIP (2008). Fund BCOIX: counted once (Q4.5). |
+| `session_count_mismatch` | 18, 0 | no | Since 2016 every such session is one neither source holds (788 of 788), and Alpaca's bar is never stored. The report says whether Alpaca holds it. |
+| `coverage_gap` | 18, 11 | no | yfinance is silent there, so its dividends would rest on Alpaca alone. The report gives Alpaca's closes and dividends for the span. Funds: common start (Q4.7); FDKVX stays. |
+| `adjusted_mismatch` | 1, 0 | no | It is yfinance's dividend list against yfinance's own adjusted close (UL). |
+| `schwab_no_data`, `yfinance_no_answer` | 0, 3 | no | Nothing to compare. VFSVX leaves the load list. |
+
+Measured reach in those reports, stocks and ETFs: 9,669 of 28,212 undecided days, 559 of 2,373 sessions taken from yfinance, 53 of 226 shifts and 0 of 136 edge days are dated 2016 or later. No symbol of the 22 has 5 or fewer undecided days before 2016, and 1 of the 17 has 10 or fewer taken sessions before 2016. So most refused stocks stay flagged after Q4 until a rule is decided for dates before 2016 (decision 14). How many clear: needs validation by the dry run with Alpaca.
+
+### Task Q4.1: the state records a flag, and a flagged symbol is never published
+
+**Files:** Modify `QSE:qse/data/total_return_lake.py:241-298`, `:908-930`, `:1098-1129`; `QSE:qse/data/adjusted_through_hold.py:69-73`, `:142`. Tests `QSE:tests/unit/data/test_total_return_lake.py`, `QSE:tests/unit/data/test_adjusted_through_hold.py` (new tests only).
+
+**Interfaces (produces):** `SymbolState.flagged: dict[str, Any] | None = None`, saved as `flagged` only when not None. `HoldState.flagged`. `derive_adjusted_through` withholds a symbol whose `flagged` is not None.
+
+- [ ] **Test first** (`uv run --extra dev python -m pytest tests/unit/data/test_adjusted_through_hold.py tests/unit/data/test_total_return_lake.py -q -n 2`):
+  - `test_a_flag_survives_a_save_a_load_and_a_daily_run`: after `save_book` and `load_book` the entry is equal; after `run_daily_stitch` over a list holding the symbol (no `eod_history` file) it is still equal and `summary.not_loaded == ["FLAG"]`.
+  - `test_a_state_with_no_flag_saves_the_same_bytes`: no row gains a `flagged` key.
+  - `test_a_flagged_symbol_with_a_vouched_date_is_not_published`: `derive_adjusted_through({"X": date(2026, 1, 12)}, {"X": st}, {})` is `{}` for a full entry and for `{}`, and `{"X": date(2026, 1, 12)}` when `flagged` is None.
+- [ ] **Acceptance:** the tests pass; no existing test changes.
+- [ ] **Commit.**
+
+### Task Q4.2: a failed load is flagged; a passing load clears the flag
+
+**Files:** Modify `QSE:qse/data/lake_start.py:114`, `:147-180`, `:406-414`, `:535`, `:1271-1274`, `:1298-1449`. Test `QSE:tests/unit/data/test_lake_start.py` (new tests only).
+
+**Interfaces (produces):**
+- `ACTIONS` gains `flagged`. `StartReport.flaggable: bool`, `.kind: str | None`, `.cleared_flag: bool`, `.answers: dict[str, pd.DataFrame]` (not in the JSON row). `FLAGGED_SOURCES = ("schwab", "yfinance", "alpaca_bars", "alpaca_actions")`.
+- `load_symbol` sets `flaggable` on a refusal that comes after its first fetch (`:1299`) when the state entry is empty or holds only `flagged` and `schwab_lower_logged`; `unstarted_stub` (`:535`) allows the same two fields. It fills `answers` with what arrived. It writes nothing more than today.
+- `flag_symbol(store, book, report, run_date, stamp) -> bool`: for a `refused`, `flaggable` report outside a dry run (anything else raises). Writes each answer to `flagged/{source}/{SYM}.parquet` after moving a file already there, sets the state entry, sets `report.action = "flagged"`. Returns False and writes nothing when the reasons, checks and every file's bytes are unchanged.
+- A load that passes for a flagged symbol clears `flagged` before the published date is derived (`:1427-1433`) and moves its `flagged/` files. `build_start` refuses a flagged symbol with reason `flagged` (`:413`). A flagged symbol that already has a starting point whose evidence starts with `lake_files:` (an interrupted clearing run; only a passing load writes one) is `kept`, and the flag and files are cleared the same way.
+
+- [ ] **Test first** (`... tests/unit/data/test_lake_start.py -q -n 2`; helpers `_load`, `_hashes`, `_stub_lake`, `:483`, `:1876`, `:2091`):
+  - `test_a_failed_load_is_flagged_and_touches_no_live_file`: a yfinance close of 51.0 on one date. After `flag_symbol`: the two files under `flagged/` read back equal to the answers; the entry has `reasons == ["price_mismatch"]`, `kind == "stock"`, `third_source is None`; no file under `eod_history/`, `dividends/`, `splits/`, `adj_base/`; `"NEWF" not in book.through`; with a stub present, the stub's hashes are unchanged.
+  - `test_a_second_failed_run_with_the_same_answers_writes_nothing` and `test_a_changed_answer_moves_the_old_file`: one file under `flagged_replaced/schwab/` whose bytes equal the old file's.
+  - `test_a_flagged_symbol_that_now_passes_is_vouched_and_unflagged`: `action == "loaded"`, `book.through["NEWF"] == date(2026, 1, 12)`, `flagged is None`, `flagged/` holds nothing for it, `flagged_replaced/` holds the old bytes, and `store.adjusted_through(book)["NEWF"] == date(2026, 1, 12)`.
+  - `test_no_data_from_schwab_is_flagged_with_no_files`: reason `schwab_no_data`, `files == []`.
+  - `test_a_symbol_the_lake_holds_in_another_state_is_refused_not_flagged`: state `blocked`, `needs_repair`, `retired_after` or `price_source` set: `flaggable is False`, and `flag_symbol` raises.
+  - `test_a_build_refuses_a_flagged_symbol`; `test_a_flag_left_by_an_interrupted_clearing_run_is_cleared`; `test_a_dry_run_report_cannot_be_flagged`.
+- [ ] **Acceptance:** the tests pass; every existing test in the file passes unchanged.
+- [ ] **Commit.**
+
+### Task Q4.3: the Alpaca source
+
+**Files:** Create `QSE:qse/data/alpaca_check.py`, `QSE:tests/unit/data/test_alpaca_check.py`, `QSE:tests/data/alpaca_*_2026-12.json`. Modify `QSE:qse/data/lake_inputs.py` (after `:1150`). No new dependency: `requests` and `tenacity` are in `QSE:pyproject.toml:43`, `:52`; there is no Alpaca client there.
+
+**Interfaces (produces):**
+- `THIRD_SOURCE_FIRST_DAY = date(2016, 1, 1)`. `ThirdAnswer(source: str, first_date: date, last_date: date, closes: pd.Series, dividends: pd.DataFrame, splits: pd.DataFrame)`: closes split-adjusted to today's basis, by session day; `dividends` as `ex_date, amount`; `splits` as `ex_date, ratio`. `class ThirdSource(Protocol)`: `name: str`; `fetch(symbol: str, start: date, end: date) -> ThirdAnswer | None`.
+- `check_third(source, bars, actions, start, end) -> ThirdAnswer | None`: None unless every bar has a readable New York date in `[max(start, 2016-01-01), end]`, the dates are unique and in order, every close is finite and above 0, and every action has a date and a positive value.
+- `AlpacaSource(key, secret, *, get=requests.get, sleep=time.sleep, throttle_seconds=0.3)`, `name = "alpaca"`. Bars: `GET /v2/stocks/bars` with `symbols`, `timeframe=1Day`, `start`, `end`, `adjustment=split`, `feed=sip`, `limit=10000`, every page (`next_page_token` sent back as `page_token`). Actions: `GET /v1/corporate-actions` with `types=cash_dividend,forward_split,reverse_split`. Three tries on network errors, 429 and 500 to 599, as `fetch_schwab_bars` (`QSE:scripts/daily_pipeline.py:968-975`); `_Throttle` (`QSE:qse/data/corporate_actions.py:974`) keeps it under 200 requests a minute. Any other status, a page that fails, an unexpected shape or no bars gives None, never part of an answer.
+
+- [ ] **Record first** (network, once, keys sourced, never printed): the answers for one stock with a split and dividends since 2016, for FXAIX (`{"bars": {}}`), and a two-page answer (a small `limit`). `adjustment=split` and the corporate-actions field names were not among the calls checked on 2026-12-22 (needs validation); the recorded files settle them. If `split` is not offered, stop and report.
+- [ ] **Test first** (`... tests/unit/data/test_alpaca_check.py -q`; the recorded answers replayed through `get`; `sleep` records its arguments):
+  - `test_the_recorded_answer_becomes_closes_dividends_and_splits`: first and last close, one dividend and the split ratio, each read by hand from the file.
+  - `test_a_mutual_fund_gives_no_answer`; `test_all_pages_are_read`.
+  - `test_every_failure_is_no_answer`: a connection error on every try; 403; 500 three times; a failed second page; a bar with no close; a close of 0; two bars on one date; text that is not JSON. Each returns None.
+  - `test_a_retried_request_that_then_succeeds_gives_the_answer`: 429 then 200, one sleep.
+  - `test_the_request_starts_no_earlier_than_2016`: `start=date(2006, 12, 18)` sends `2016-01-01`.
+  - `test_the_keys_travel_in_headers_only`: neither value is in the query, the log or the answer.
+- [ ] **Acceptance:** the tests pass with no network.
+- [ ] **Commit.**
+
+### Task Q4.4: two of three on a close (stocks and ETFs)
+
+**Files:** Modify `QSE:qse/data/lake_agreement.py:165-200`, `:361-409`, `:467-494`, `:520-597`. Test `QSE:tests/unit/data/test_lake_agreement.py` (new tests only).
+
+**Interfaces (produces):**
+- `third_side(schwab, yfinance, third, band) -> str | None`: `SCHWAB_OUTLIER` when `|ln(third / yfinance)| <= band < |ln(third / schwab)|`, `YFINANCE_OUTLIER` for the mirror case, else None. `band` is `rules.dispute_band`: no new number is fitted.
+- `break_ties(disputed, third: pd.Series | None, rules, source) -> list[DisputedDay]`: only an `undecided` day with a third close can change; it takes `third_side`'s verdict, with `decided_by = source` and `third` set. `third=None` returns the list as it is.
+- `DisputedDay.third`, `.decided_by`, `.pattern`; `Repair.confirmed_by`; in `as_dict` only when set.
+- `plan_repairs(..., third=None, source=None)`: a taken session whose yfinance close is within the band of the third close gets `confirmed_by`. `repair_problems` counts only unconfirmed sessions toward `max_replaced`. `offset_facts` leaves out the days a third source decided as `YFINANCE_OUTLIER`.
+
+- [ ] **Test first** (pure; `... tests/unit/data/test_lake_agreement.py -q`):
+  - `test_the_third_close_backs_one_source_or_none`: `third_side(50.0, 50.5, x, 0.005)` is `yfinance_outlier` for 50.0, `schwab_outlier` for 50.5, None for 50.25 (within the band of both), 52.0 (of neither) and None.
+  - `test_only_ties_are_voted`: a `within_band` day and a `schwab_outlier` day keep their verdicts beside a third close on the other side.
+  - `test_a_tie_before_the_third_sources_first_close_stays_undecided`: the tie is 2015-12-31, the third series starts 2016-01-04.
+  - `test_no_third_source_changes_nothing`: `break_ties`, `plan_repairs` and `offset_facts` give results equal to today's.
+  - `test_confirmed_sessions_do_not_count_toward_the_limit`: `max_replaced=1`, three taken; two confirmed gives no problem; one confirmed gives `too_many_replaced` naming the other two.
+  - `test_days_where_two_sources_back_schwab_are_not_a_shift`: 12 sessions, `offset_window=3`, Schwab 50 throughout, yfinance 50.5 on sessions 5 to 8. With no third close `flagged` is not empty; with a third close of 50 on those four, `flagged == []` and `inconclusive == []`; with 50.5, `flagged` is not empty and all four are taken with `confirmed_by`.
+- [ ] **Acceptance:** the tests pass; no existing test changes.
+- [ ] **Commit.**
+
+### Task Q4.5: a payout listed on two dates; two of three on a stub's dividend
+
+**Files:** Modify `QSE:qse/data/lake_agreement.py` (end), `QSE:qse/data/lake_start.py:557-626`, `:1005-1012`. Tests `test_lake_agreement.py`, `test_lake_start.py` (new tests only).
+
+**Interfaces (produces):**
+- `settle_two_dates(dividends, *, third: ThirdAnswer | None, keep_first: bool) -> tuple[pd.DataFrame, list[dict]]`, over the pairs `dividend_conflicts` calls "one payment on two dates" (`QSE:qse/data/corporate_actions.py:364-390`). A fund (`keep_first`, fund report kind 6): the first row is kept. A stock: the row is kept whose date is the only one of the two on which the third list has an agreeing amount (`amounts_agree`, `corporate_actions.py:224`), both dates inside the third answer's span; otherwise nothing changes and the conflict stands. Each dropped row is returned as `{"date", "amount", "kept_date", "why"}`, counted in `report.ignored`, and saved in the state's `repaired_sessions` with `why = "payout_listed_twice"`.
+- `_check_stub`, stocks: a stub record that disagrees with yfinance is not a problem when the third list has an opinion for that date and matches yfinance (the same amount, or both list none). It is counted in `report.stub["outvoted_dividends"]` and leaves with the stub's archive, as today. When the third list matches the stub, the detail line ends `alpaca {amount}: yfinance lacks it`.
+
+- [ ] **Test first:**
+  - `test_a_fund_payout_listed_twice_counts_once`: 0.019 on 2026-01-06 and 2026-01-08; the dividend file holds one row, 2026-01-06; the state mark names both dates.
+  - `test_a_stock_payout_on_two_dates_takes_the_date_alpaca_lists`: the third list has 0.181 on 2026-01-07 only: one row, 2026-01-07. Both dates, neither, or no answer: `action_conflict` as today.
+  - `test_a_pair_before_2016_is_not_voted`.
+  - `test_a_stub_dividend_is_outvoted_when_alpaca_sides_with_yfinance` (loaded; the archive holds the record), `test_it_stands_when_alpaca_sides_with_the_stub`, and `test_it_stands_with_no_third_answer` (today's detail text exactly).
+- [ ] **Acceptance:** the tests pass; no existing test changes.
+- [ ] **Commit.**
+
+### Task Q4.6: funds: a session Schwab lacks in three funds is a gap in the source
+
+Fund report kind 1 (ruling: goes ahead). The threshold of 3 is fitted to the 2026-12-21 run.
+
+**Files:** Modify `QSE:qse/data/lake_agreement.py:109-148`, `:600-690`, `:732-756`; `QSE:qse/data/lake_start.py:793-847`. Tests `test_lake_agreement.py`, `test_lake_start.py` (new tests only).
+
+**Interfaces (produces):** `AgreementRules.shared_gap_funds: int = 3`. `shared_gaps(lacking: Mapping[str, Sequence[str]], at_least: int) -> frozenset[str]`. `schwab_gaps(schwab, run_date) -> list[str]`: the XNYS sessions from Schwab's first bar to the day before the run that Schwab's answer lacks. `fund_cross_check(..., shared: frozenset[str] = frozenset())`; `FundCheck.shared`. The limit counts `taken` plus the unconfirmed sessions not in `shared`. yfinance's bar is stored for a shared session, as today, and the state's `repaired_sessions` records it with `why = "one_source_only"`. `load_symbol(..., shared_gaps: frozenset[str] = frozenset())`.
+
+- [ ] **Test first:**
+  - `test_a_session_three_funds_lack_is_shared`: `shared_gaps({"A": [d1, d2], "B": [d1], "C": [d1, d3]}, 3) == frozenset({d1})`.
+  - `test_shared_gaps_do_not_count_and_own_gaps_do`: `max_replaced=1`; two sessions lacked, both shared: no problem, both marked `one_source_only`. One shared and two of the fund's own: `too_many_replaced` naming the two.
+  - `test_no_shared_set_behaves_as_today`.
+- [ ] **Acceptance:** the tests pass. Held-out check in the PR: the funds freed in the A to L list and in the M to Z list, each run alone, at 2, 3 and 5.
+- [ ] **Commit.**
+
+### Task Q4.7: funds: the history starts where both sources have a session, and after an early break
+
+Fund report kinds 5 and 4. Ruling: no Schwab-only rows before yfinance's first row (FXAIX, FSMAX, VSCSX, VSGAX); a break in the first 10 sessions starts the history after it (PRWCX). The common start is one rule, so it also moves FLCOX, FSPGX, FTIHX, FNILX, FUAMX and VSVNX (gaps of 2 to 4 sessions). FDKVX (one session yfinance lacks mid-history) has no ruling and stays flagged.
+
+**Files:** Modify `QSE:qse/data/lake_start.py:793-847`. Test `QSE:tests/unit/data/test_lake_start.py` (new tests only).
+
+**Interfaces (produces):** in `_validate_fund`, the first stored session is the first one both answers hold; Schwab's earlier sessions are counted in `report.ignored["schwab_sessions_before_common_start"]` and stored nowhere but `flagged/`. When rule 5 finds inconclusive days among the first `offset_window` sessions, the cross-check runs once more from the session after the last of them; `report.facts["start_moved"] = {"from", "to", "sessions"}`. It is moved once: a second early break, or one at the end, refuses as today.
+
+- [ ] **Test first:**
+  - `test_a_fund_starts_at_the_first_session_both_hold`: Schwab from 2026-01-05, yfinance from 2026-01-07; the stored first date is 2026-01-07, `ignored["schwab_sessions_before_common_start"] == 2`, `action == "loaded"`.
+  - `test_an_early_break_moves_the_start_once`: `offset_window=3`; Schwab equals the previous day's 22.98 on the second session where yfinance has 20.64 after a listed payout of 2.36; the stored first date is the third session and `facts["start_moved"]["sessions"] == 2`.
+  - `test_a_break_that_remains_after_the_move_refuses`: `offset_inconclusive`, nothing written.
+- [ ] **Acceptance:** the tests pass; the existing fund tests pass unchanged.
+- [ ] **Commit.**
+
+### Task Q4.8: two rule slots that wait on the owner (PS-QSE-Q30, PS-QSE-Q36)
+
+Each is one setting whose default keeps the symbol flagged. An answer changes the value on the command line, not the code.
+
+**Files:** Modify `QSE:qse/data/lake_agreement.py:109-148`, `:235-266`, `:732-856`; `QSE:qse/data/lake_start.py:557-626`. Tests `test_lake_agreement.py`, `test_lake_start.py` (new tests only).
+
+**Interfaces (produces):**
+- `stale_pattern(day: DisputedDay, tolerance: float) -> str | None`, from the neighbours a `DisputedDay` already holds, in the fund report's order: yfinance's close equals yfinance's previous session or Schwab's previous session gives `YFINANCE_OUTLIER`; else Schwab's close equals yfinance's previous or next session gives `SCHWAB_OUTLIER`; else None. Equal means within `tolerance`. It is computed for every disputed day of every symbol and reported (`pattern`).
+- `AgreementRules.stale_day: str | None = None` (PS-QSE-Q36), allow list `(None, "take_other")`. None: a fund with a day whose pattern names as stale the source the load would keep is refused with the new reason `stale_day_unruled`. `take_other`: such a day takes the pattern's verdict, `decided_by = "pattern"`; the stored bar is the other source's, and `repaired_sessions` holds both values with `why = "stale_day"`; a taken day counts toward the limit. Stocks: reported only, since the rule was checked on funds alone.
+- `AgreementRules.fund_payout: str | None = None` (PS-QSE-Q30), allow list `(None, "yfinance")`. None: today's `stub_dividends_disagree` for a fund. `yfinance`: a stub record whose amount differs from yfinance's on the same date is not a problem; yfinance's whole payout is written. A stub record on a date yfinance lists nothing for still refuses, until yfinance lists it. Holding only the sessions from that date and the price-fall guard change the daily job: not built here; planned when Q30 is answered.
+- Both values are checked in `AgreementRules.problems()` and shown in `as_dict()`.
+
+- [ ] **Test first:**
+  - `test_the_pattern_names_the_stale_source`: the fund report's cases as neighbours: VFFVX 2025-06-24 (yfinance 59.48 and 59.48 the day before, Schwab 60.21) gives `yfinance_outlier`; ABALX 2023-01-30 (Schwab 29.92, yfinance 29.65 and 29.92 the next day) gives `schwab_outlier`; a day matching neither gives None.
+  - `test_by_default_a_fund_with_a_wrongly_kept_day_is_refused`: `reasons == ["stale_day_unruled"]`; with `stale_day="take_other"` the same fund loads, the stored close is Schwab's on yfinance's basis, and the mark holds both values.
+  - `test_by_default_a_fund_payout_difference_refuses`: stub 0.033, yfinance 2.00; with `fund_payout="yfinance"` it loads and the dividend file holds 2.00. `test_a_payout_yfinance_has_not_listed_refuses_under_either_value`.
+  - `test_an_unknown_slot_value_is_refused`: `AgreementRules(stale_day="x").problems()` is not empty.
+- [ ] **Acceptance:** the tests pass; no existing test changes. Until Q36 is answered, every fund with such a day is flagged; the dry run counts them.
+- [ ] **Commit.**
+
+### Task Q4.9: the load asks Alpaca; the command flags, groups and reports
+
+**Files:** Modify `QSE:qse/data/lake_start.py:662-679`, `:955-995`, `:1173-1190`, `:1298-1330`; `QSE:scripts/lake_start.py:1-90`, `:157-203`, `:236-253`, `:459-533`. Tests `test_lake_start.py`, `QSE:tests/scripts/test_lake_start_command.py`.
+
+**Interfaces (produces):**
+- `load_symbol(..., third: ThirdSource | None = None)`: asked once, in the fetch phase, on the Schwab path only (never for `fund` or `yfinance_prices`), from Schwab's first bar to the day before the run; an exception from it is caught and is None. `report.facts["third"]`: `source`, `first_date`, `last_date`, `ties` (counts by `schwab_outlier`, `yfinance_outlier`, `no_side`, `no_close`, `before_first`), `confirmed_sessions`, `sessions_neither_holds` (`date`, `third_has_bar`), `in_yfinance_gap` (`sessions`, `closes_agree_with_schwab`, `dividends`), `splits`; None with no answer. Splits are reported, not voted: Schwab has no split list, and its price level is already compared by rules 3 and 5.
+- Command: `third_source()` returns an `AlpacaSource` when both environment names are set, else None with one log line that names them. `--shared-gap-funds`, `--stale-day`, `--fund-payout`. Funds are asked of Schwab once before any is judged (the answers kept in memory and reused), to form `shared_gaps`. After each load in a run that writes, a `refused`, `flaggable` report goes to `flag_symbol`; the book is saved at once after a load that cleared a flag.
+- Report: `"third_source"`; `counts` gains `flagged`; `"flagged": {reason: {"stock": [...], "fund": [...], "yfinance_priced": [...]}}` over every flaggable refusal (a dry run writes nothing, keeps `refused` in its rows, and fills this map with what a run would flag); `"cleared": [...]`; per row `kind` and `flagged_files`. The log ends with one line per reason, for example `flagged price_offset: 18 stock, 0 fund`.
+
+- [ ] **Test first** (the seams of `_seams`, `test_lake_start_command.py:91-115`, plus `third_source`):
+  - `test_a_tie_alpaca_settles_for_schwab_loads_the_symbol` and `test_the_same_symbol_is_flagged_when_alpaca_is_unreachable`: the second report equals the report of a run with no third source, key for key.
+  - `test_a_fund_and_a_vouched_symbol_never_reach_alpaca`: the source raises when called; the fund loads and the vouched symbol's hashes are unchanged.
+  - `test_the_report_groups_flagged_symbols_by_reason_and_kind`: `report["flagged"] == {"price_mismatch": {"stock": ["BADP"], "fund": [], "yfinance_priced": []}, "schwab_no_data": {"stock": ["UNKN"], "fund": [], "yfinance_priced": []}}` and `counts == {"flagged": 2, "loaded": 1}`.
+  - `test_a_rerun_clears_a_flag_and_names_it`: `report["cleared"] == ["BADP"]`; `_adjusted_through.json` lists it.
+  - `test_a_dry_run_groups_but_writes_nothing`; `test_shared_gaps_are_formed_from_the_funds_of_the_run`; `test_the_keys_are_in_no_log_line_and_no_report`.
+- [ ] **Change:** as above. Two existing pins change (decision 14): `test_lake_start_command.py:176-185` (`UNKN` is `flagged`, `counts == {"flagged": 1, "loaded": 1}`, and the state file names `UNKN`) and `:224-227` (a run where every load fails now writes the state file). Any other pin of `refused` for a failed load in a run that writes changes the same way and is listed in the PR; dry-run pins do not change.
+- [ ] **Acceptance:** the tests pass.
+- [ ] **Commit.**
+
+**Every caller each change reaches.**
+
+- `SymbolState.flagged`: `load_book` (`total_return_lake.py:908-930`), `_state_row` (`:1098-1129`), `HoldState` and `derive_adjusted_through` (`adjusted_through_hold.py:69-73`, `:142`), `unstarted_stub` (`lake_start.py:535`), `build_start` (`:413`), `load_symbol` (`:1271`, `:1427`). The daily job only carries the field (`run_daily_stitch`, `:2349-2599`: a flagged symbol is not loaded).
+- `load_symbol` and `build_start` have one caller each, `scripts/lake_start.py:466`, `:477`. `plan_repairs`, `repair_problems`, `offset_facts` and `judge_disputed_days` are called from `lake_start.py:960-969` and inside `fund_cross_check` (`lake_agreement.py:826-853`); `fund_cross_check` from `lake_start.py:832`; `_check_stub` from `:1019`. Every new argument defaults to today's behavior.
+- `AgreementRules`: built in `scripts/lake_start.py:430-438`; `problems()` and `as_dict()` gain the three settings; the report's `rules` gains three keys.
+- Tests and fixtures: the six test files named above and the recorded Alpaca answers. Config: no new dependency, no new file in `pyproject.toml`.
+- Not reached, on purpose: the daily pipeline, the repair scripts, PortfolioSight's sync (`scripts/sync_lake.py`, no change), and the lake backup, which copies four folders by name (`QSE:scripts/backup_local.sh:996`), so `flagged/` is not backed up (decision 12).
+
+**PR acceptance, on the laptop (owner).** `make ci-local` once. Then, with VFSVX left out of the list (Marshal's call, 2026-12-22; easily undone):
+
+```bash
+cd ~/programming/quant-scenario-engine
+set -a; . ~/.secrets/qse.env; set +a          # Schwab and Alpaca keys; never printed
+ls data/tft/raw/eodhd/datalake_us_core/adj_base | grep -cxFf <(sed 's/$/.parquet/' funds.txt)   # funds already started: expect 0
+grep -vx VFSVX new_symbols_AL.txt > load_AL.txt
+python scripts/lake_start.py --symbols-file load_AL.txt --dry-run --price-tolerance 0.0001 \
+    --funds-file ../portfoliosight/data/universes/funds.json --report-json runs/live/lake_start_dry_q4_AL.json
+# the same for M to Z; read both reports; then the same two commands without --dry-run
+```
+
+`0.0001` is the 2026-12-21 run's tolerance; `funds.txt` is the mutual funds of `funds.json`, one per line. The PR states, for each half: symbols loaded, flagged by reason and kind, Alpaca's ties by outcome, and the funds flagged only by `stale_day_unruled`. Removing VFSVX from PortfolioSight's own lists (`data/universes/portfoliosight.txt:256`, `funds.json:243`, `qse_portfoliosight.txt:546`) is not in this PR: it changes pinned counts and what the site offers, and needs its own word.
+
+---
+
 ## Owner-only steps
 
 None of these blocks writing code. Each gates turning something on. Laptop paths are as the cron lines have them (`$HOME/programming/...`); the QSE path on the laptop was not checked from this machine.
