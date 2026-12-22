@@ -15,6 +15,8 @@ export const SECRET_NAMES = [
   "MAILCHANNELS_API_KEY",
   "MAILCHANNELS_DKIM_PRIVATE_KEY",
   "PS_SHARE_TEST_RECIPIENT",
+  "PS_ACCESS_CLIENT_ID",
+  "PS_ACCESS_CLIENT_SECRET",
 ] as const;
 
 export const REDACTED = "[redacted]";
@@ -27,6 +29,41 @@ export function redact(text: string, env: Record<string, string | undefined> = p
     .sort((a, b) => b.length - a.length);
   for (const value of values) out = out.split(value).join(REDACTED);
   return out.replace(/([?&]k=)[^&#\s"'<>)]*/g, `$1${REDACTED}`);
+}
+
+// ── The headers a request to the site carries (spec 4.7) ─────────────────────
+
+export const GATE_HEADER = "x-ps-gate";
+export const ACCESS_ID_HEADER = "CF-Access-Client-Id";
+export const ACCESS_SECRET_HEADER = "CF-Access-Client-Secret";
+
+/**
+ * The credentials a request to the site's own hosts carries: the gate header, and beside it the
+ * Access service token's two headers when both of its settings are present. `gate: false` leaves
+ * the gate header off, and with it the token (`token` defaults to `gate`): a request that is to
+ * carry no credential carries none. `token: false` leaves the token off and keeps the gate. A
+ * token with only one of its two settings is a misconfiguration and throws, naming the missing
+ * variable and never a value, whatever the call asks for; so does a wanted gate secret that is absent.
+ */
+export function authHeaders(env: Record<string, string | undefined>, options: { gate?: boolean; token?: boolean } = {}): Record<string, string> {
+  const gate = options.gate ?? true;
+  const token = options.token ?? gate;
+  const value = (name: string): string => (env[name] ?? "").trim();
+  const id = value("PS_ACCESS_CLIENT_ID");
+  const secret = value("PS_ACCESS_CLIENT_SECRET");
+  if (id && !secret) throw new Error("PS_ACCESS_CLIENT_SECRET is not set although PS_ACCESS_CLIENT_ID is; set both or neither");
+  if (secret && !id) throw new Error("PS_ACCESS_CLIENT_ID is not set although PS_ACCESS_CLIENT_SECRET is; set both or neither");
+  const out: Record<string, string> = {};
+  if (gate) {
+    const gateSecret = value("PS_GATE_SECRET");
+    if (!gateSecret) throw new Error("PS_GATE_SECRET is not set (scripts/smoke.sh loads it from the settings file)");
+    out[GATE_HEADER] = gateSecret;
+  }
+  if (token && id) {
+    out[ACCESS_ID_HEADER] = id;
+    out[ACCESS_SECRET_HEADER] = secret;
+  }
+  return out;
 }
 
 // ── Universe hash (spec 6, A-PS-29) ──────────────────────────────────────────

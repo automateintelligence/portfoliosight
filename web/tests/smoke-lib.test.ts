@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
-  benchmarkRecords, collapsedPosition, decisionDates, frontAt, isTensorBuildPost, mixStats, pacingDelayMs, parsePercent, parseTensorPostLedger, pickCells, readmeProblems,
+  authHeaders, benchmarkRecords, collapsedPosition, decisionDates, frontAt, isTensorBuildPost, mixStats, pacingDelayMs, parsePercent, parseTensorPostLedger, pickCells, readmeProblems,
   redact, rgbBasis, ruleMaxPct, sliderDomain, stressOf, universeHash, walkableColumn, diversificationText, BACKUP_PATH, LAKE_PATH, TENSOR_POST_LIMIT,
   TENSOR_POST_MARGIN_MS, type TensorLike,
 } from "../e2e/smoke-lib";
@@ -30,6 +30,75 @@ describe("redact", () => {
 
   it("leaves other text alone and ignores values too short to be secrets", () => {
     expect(redact("abc risk=0.4 link=1", env)).toBe("abc risk=0.4 link=1");
+  });
+
+  it("replaces the Access service token's Client ID and secret", () => {
+    const token = { PS_ACCESS_CLIENT_ID: "fake-client-id-0123.access", PS_ACCESS_CLIENT_SECRET: "fake-client-secret-abcdef0123456789" };
+    const sent = `CF-Access-Client-Id: ${token.PS_ACCESS_CLIENT_ID}, CF-Access-Client-Secret: ${token.PS_ACCESS_CLIENT_SECRET}`;
+    expect(redact(sent, token)).toBe("CF-Access-Client-Id: [redacted], CF-Access-Client-Secret: [redacted]");
+    expect(redact(`only the id ${token.PS_ACCESS_CLIENT_ID}`, { PS_ACCESS_CLIENT_ID: token.PS_ACCESS_CLIENT_ID })).toBe("only the id [redacted]");
+  });
+});
+
+describe("authHeaders", () => {
+  const GATE = "fake-gate-secret-0123456789abcdef";
+  const ID = "fake-client-id-0123.access";
+  const SECRET = "fake-client-secret-abcdef0123456789";
+  const refusal = (env: Record<string, string | undefined>, options?: { gate?: boolean; token?: boolean }): string => {
+    try {
+      authHeaders(env, options);
+    } catch (err) {
+      return (err as Error).message;
+    }
+    return "";
+  };
+
+  it("sends the gate header alone when the token names are absent", () => {
+    expect(authHeaders({ PS_GATE_SECRET: GATE })).toEqual({ "x-ps-gate": GATE });
+  });
+
+  it("treats blank token values as absent", () => {
+    expect(authHeaders({ PS_GATE_SECRET: GATE, PS_ACCESS_CLIENT_ID: "", PS_ACCESS_CLIENT_SECRET: "   " })).toEqual({ "x-ps-gate": GATE });
+  });
+
+  it("adds both Access headers beside the gate header when both token names are present", () => {
+    expect(authHeaders({ PS_GATE_SECRET: GATE, PS_ACCESS_CLIENT_ID: ` ${ID}\n`, PS_ACCESS_CLIENT_SECRET: SECRET })).toEqual({
+      "x-ps-gate": GATE,
+      "CF-Access-Client-Id": ID,
+      "CF-Access-Client-Secret": SECRET,
+    });
+  });
+
+  it.each([
+    ["PS_ACCESS_CLIENT_SECRET", { PS_ACCESS_CLIENT_ID: ID }],
+    ["PS_ACCESS_CLIENT_ID", { PS_ACCESS_CLIENT_SECRET: SECRET }],
+    ["PS_ACCESS_CLIENT_SECRET", { PS_ACCESS_CLIENT_ID: ID, PS_ACCESS_CLIENT_SECRET: " " }],
+  ])("throws naming %s when it is the one missing, and never prints a value", (missing, present) => {
+    const message = refusal({ PS_GATE_SECRET: GATE, ...present });
+    expect(message).toContain(missing);
+    for (const value of [GATE, ID, SECRET]) expect(message).not.toContain(value);
+  });
+
+  it("refuses a half-set token whatever the call asks for, so a misconfigured file is never half used", () => {
+    const half = { PS_GATE_SECRET: GATE, PS_ACCESS_CLIENT_ID: ID };
+    expect(refusal(half, { token: false })).toContain("PS_ACCESS_CLIENT_SECRET");
+    expect(refusal(half, { gate: false })).toContain("PS_ACCESS_CLIENT_SECRET");
+  });
+
+  it("leaves the token headers off when the call says token: false", () => {
+    expect(authHeaders({ PS_GATE_SECRET: GATE, PS_ACCESS_CLIENT_ID: ID, PS_ACCESS_CLIENT_SECRET: SECRET }, { token: false })).toEqual({ "x-ps-gate": GATE });
+  });
+
+  it("sends no credential at all when the call says gate: false, unless it also asks for the token", () => {
+    const full = { PS_GATE_SECRET: GATE, PS_ACCESS_CLIENT_ID: ID, PS_ACCESS_CLIENT_SECRET: SECRET };
+    expect(authHeaders(full, { gate: false })).toEqual({});
+    expect(authHeaders(full, { gate: false, token: true })).toEqual({ "CF-Access-Client-Id": ID, "CF-Access-Client-Secret": SECRET });
+    expect(authHeaders({}, { gate: false })).toEqual({});
+  });
+
+  it("throws naming PS_GATE_SECRET when the gate header is wanted and the secret is absent or blank", () => {
+    expect(refusal({})).toContain("PS_GATE_SECRET");
+    expect(refusal({ PS_GATE_SECRET: "  " })).toContain("PS_GATE_SECRET");
   });
 });
 
