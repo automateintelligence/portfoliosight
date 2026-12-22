@@ -242,3 +242,7 @@ Run by Marshal -wsl-22 on QSE main ed5789af. All four lines DIFFERENT, so no rea
 - Top refusals. Funds: too_many_replaced (25 in M-Z, mostly Vanguard target-date and Schwab index funds), coverage_gap, stub_dividends_disagree. Stocks: price_offset, offset_inconclusive, too_many_undecided on foreign ADRs, and session_count_mismatch.
 - Files on the devbox in ~/handoffs/qse-lake-start-2026-12-21/: lake_start_dry_2026-12-21_{AL,MZ}_main.json, compare.txt (every refused symbol), two run logs. The symbol lists were read from ~/programming/qse-pr186/runs/live/ (123 and 153 symbols).
 - Not analysed yet. On resume: find out why the counts fall short of #190's simulated ones (A-L funds most of all: 33 against 53), then take it to the board.
+
+## 2026-12-21 PS-Div-Q14 answered a (recorded during wind-down)
+
+- A-PS-31 may change its setup only: a made-up price-data record that passes the gate, and the nightly called without providers. The claim stays word for word, in its own commit with a gate-change note. To be done on #224 when work resumes. Jeff asked why this needed asking and what No would mean; the answer went to Marshal 5 (No: #224 cannot merge, and P4 is dropped or redesigned).
