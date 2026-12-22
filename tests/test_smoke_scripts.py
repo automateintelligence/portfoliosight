@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -10,6 +12,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef"
+TOKEN = {
+    "PS_ACCESS_CLIENT_ID": "fake-client-id-0123456789.access",
+    "PS_ACCESS_CLIENT_SECRET": "fake-client-secret-abcdef0123456789abcdef0123456789",
+}
 RUNNERS = {
     "smoke.sh": [
         "playwright",
@@ -34,8 +40,12 @@ RUNNERS = {
 }
 
 
-def _run(script: str, tmp_path: Path, settings: str | None, *args: str):
-    """Runs a runner with a fake ``npx`` first on PATH that records its arguments and settings."""
+def _run(script: str, tmp_path: Path, settings: str | None, *args: str, root: Path = ROOT):
+    """Runs a runner with a fake ``npx`` first on PATH that records its arguments and settings.
+
+    ``root`` is the tree the runner is run from (the repository, or a copy built by ``_tree``);
+    the service token it saw goes to ``record.token`` as ``<id>|<secret>``, ``unset`` when absent.
+    """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     record = tmp_path / "record"
@@ -45,6 +55,8 @@ def _run(script: str, tmp_path: Path, settings: str | None, *args: str):
         f'{{ pwd; echo "$PS_SMOKE|${{PS_SMOKE_DRY_RUN-unset}}|$PS_BASE_URL"; '
         f'[ "$PS_GATE_SECRET" = "{SECRET}" ] && echo secret-exported; '
         f'for a in "$@"; do echo "$a"; done; }} > "{record}"\n'
+        f'echo "${{PS_ACCESS_CLIENT_ID-unset}}|${{PS_ACCESS_CLIENT_SECRET-unset}}"'
+        f' > "{record}.token"\n'
     )
     fake.chmod(0o755)
     env_file = tmp_path / "settings.env"
@@ -57,7 +69,7 @@ def _run(script: str, tmp_path: Path, settings: str | None, *args: str):
         "PS_SMOKE_DRY_RUN": "1",
     }
     proc = subprocess.run(
-        [str(ROOT / "scripts" / script), *args],
+        [str(root / "scripts" / script), *args],
         env=env,
         capture_output=True,
         text=True,
@@ -105,3 +117,47 @@ def test_runner_spells_no_host(script):
     text = (ROOT / "scripts" / script).read_text()
     assert "://" not in text
     assert "portfoliosight.ai" not in text
+
+
+def _tree(tmp_path: Path, script: str, login: str) -> Path:
+    """A copy of one runner beside a copy of web/wrangler.jsonc whose PS_LOGIN is ``login``."""
+    root = tmp_path / "tree"
+    (root / "scripts").mkdir(parents=True)
+    (root / "web").mkdir()
+    shutil.copy2(ROOT / "scripts" / script, root / "scripts" / script)
+    config, replaced = re.subn(
+        r'("PS_LOGIN":\s*)"[^"]*"',
+        rf'\1"{login}"',
+        (ROOT / "web" / "wrangler.jsonc").read_text(),
+    )
+    assert replaced == 1, "web/wrangler.jsonc has exactly one PS_LOGIN line"
+    (root / "web" / "wrangler.jsonc").write_text(config)
+    return root
+
+
+@pytest.mark.parametrize("script", sorted(RUNNERS))
+@pytest.mark.parametrize("login", ["off", "access"])
+@pytest.mark.parametrize(
+    "present",
+    [(), ("PS_ACCESS_CLIENT_ID",), ("PS_ACCESS_CLIENT_SECRET",), tuple(TOKEN)],
+    ids=["no-token", "id-only", "secret-only", "both"],
+)
+def test_runner_requires_the_token_only_when_login_is_on(script, login, present, tmp_path):
+    settings = f"PS_BASE_URL=http://site.test\nPS_GATE_SECRET={SECRET}\n" + "".join(
+        f"{name}={TOKEN[name]}\n" for name in present
+    )
+    root = _tree(tmp_path, script, login)
+    proc, seen = _run(script, tmp_path, settings, root=root)
+    missing = [name for name in TOKEN if name not in present]
+    if login == "access" and missing:
+        assert proc.returncode == 3
+        assert seen is None, "Playwright was started without the service token"
+        assert missing[0] in proc.stderr
+    else:
+        assert proc.returncode == 0, proc.stderr
+        assert seen is not None
+        assert seen[0] == str(root / "web")
+        token = (tmp_path / "record.token").read_text().strip()
+        assert token == "|".join(TOKEN[name] if name in present else "unset" for name in TOKEN)
+    printed = proc.stdout + proc.stderr
+    assert all(value not in printed for value in (SECRET, *TOKEN.values()))
