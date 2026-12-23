@@ -80,4 +80,17 @@ The eight test files that changed (and the files that use the changed fakes) wer
 
 ## Before and after, whole suite
 
-(Filled in below after the final full run.)
+Same command, same box, both through the slot queue, both 2542 passed and 1 skipped:
+
+| | pytest time | wall | load average at start / end (1 min) | 1-min load sampled each minute (min / median / mean / max) |
+|--|--:|--:|--|--|
+| before, main 6c64384 | 2408 s | 2426 s | 14.19 / 7.17 | 6.35 / 9.70 / 10.16 / 18.13 |
+| after, this branch 94fa5c7 | 1741 s | 1746 s | 2.40 / 5.84 | 2.40 / 3.95 / 4.13 / 6.89 |
+
+(The branch head differs from 94fa5c7 only in this document.)
+
+The raw difference (667 s, 28 percent) is mostly a quieter box, not the fixes. To separate the two: the 438 test phases above 0.3 s that no fix touches took 1431 s before and 1175 s after, so the box was about 18 percent faster in the second run. Scaling the first run by that gives 1977 s, against 1741 s measured: the fixes saved about 236 s, 12 percent of the suite. That matches the sum of the per-test savings measured one fix at a time under the first run's heavy load (test_range 48 s, test_driver 47 s, test_driver3 57 s, test_nightly 51 s, test_builder 36 s, test_data 6 s).
+
+Per file, before and after the full runs (seconds, phases above 0.3 s): test_range.py 62.7 to 2.2, test_driver.py 233.8 to 165.9, test_driver3.py 176.3 to 103.7, test_data.py 15.9 to 10.8, test_nightly.py 133.6 to 66.8, test_builder.py 124.1 to 69.4. The after numbers include the faster box.
+
+What is left of the 1741 s (setup plus call, phases above 0.3 s): tests/research/fixedrisk 535 s, tests/engine 307 s, tests/research 248 s, tests/deploy 211 s (the docker image tests 198 s of it), tests/jobs 166 s, test_backtest_ranges.py 100 s, tests/api 23 s, everything else under 20 s each. None of it repeats work another test already paid for, except the items listed above.
