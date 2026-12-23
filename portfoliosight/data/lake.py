@@ -19,7 +19,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from portfoliosight.data import manifest as manifest_mod
 from portfoliosight.data import store as store_mod
@@ -32,7 +32,6 @@ DEFAULT_LAKE = "~/tft-quantile-forecaster/data/tft/raw/eodhd/datalake_us_core"
 FUNDAMENTALS_DIR = "fundamentals_full"
 LISTING_FILE = "symbols/US_active.csv"
 
-RELEASED_SOURCE = "seed"
 EOD_COLUMNS = ["date", "close", "adj_close"]
 
 
@@ -135,21 +134,42 @@ class LakeEntry(ManifestEntry):
     """A catalog entry the sync took from the lake, with the digest of the files it came from.
 
     ``withheld`` is set on the entry of a symbol on the owner's withheld list: it is held by the
-    sync, never served, and its dates end at the last trustworthy day.
+    sync, never served, and its dates end at the last trustworthy day. ``record_sha`` is the
+    sha256 of the record bytes the sync stored for it, ``None`` when it stored none it knows of:
+    a stored record with any other bytes is not the lake's and is archived before a rewrite.
     """
 
     digest: str
     withheld: Withheld | None = None
+    record_sha: str | None = None
 
 
 class LakeOverlay(BaseModel):
-    """``meta/lake.json``: the lake run synced (its ``generated_at``) and the entries taken."""
+    """``meta/lake.json``: the lake run synced (its ``generated_at``) and the entries taken.
+
+    ``generated_at``, ``started_at`` and ``vouched_through`` name one lake run and are written
+    together by the sync: ``started_at`` is the UTC ISO start of that run's daily price step,
+    as QSE records it in ``_adjusted_through.json`` (``None`` when the lake gave none), and
+    ``vouched_through`` the latest date (ISO) that run vouches among the symbols the sync took
+    from it. The nightly's publish gate reads those two (``portfoliosight/jobs/publish_gate.py``)
+    and never the entries, which may hold claims or entries kept from earlier runs.
+    ``generated_at`` changes on every save of the lake, price run or not, so it never stands
+    for the time the prices were fetched. A value of either that is not text is kept as its
+    JSON text, for the gate to refuse.
+    """
 
     model_config = ConfigDict(extra="ignore")
 
     generated_at: str | None = None
+    started_at: str | None = None
+    vouched_through: str | None = None
     synced_at: str | None = None
     symbols: dict[str, LakeEntry] = {}
+
+    @field_validator("started_at", "vouched_through", mode="before")
+    @classmethod
+    def _as_text(cls, value: Any) -> Any:
+        return value if value is None or isinstance(value, str) else json.dumps(value)
 
     def to_json(self) -> dict[str, Any]:
         return self.model_dump(mode="json")
@@ -165,17 +185,18 @@ def load_lake(store: store_mod.Store) -> LakeOverlay:
 
 def catalog_entry(entry: LakeEntry) -> ManifestEntry:
     """The manifest entry of an overlay entry (the digest stays in ``meta/lake.json``)."""
-    return ManifestEntry.model_validate(entry.model_dump(exclude={"digest", "withheld"}))
+    return ManifestEntry.model_validate(
+        entry.model_dump(exclude={"digest", "withheld", "record_sha"})
+    )
 
 
 def apply_lake(manifest: Manifest, overlay: LakeOverlay, d_g: date) -> list[str]:
-    """Make ``manifest`` carry ``overlay``; returns the symbols released from the lake.
+    """Make ``manifest`` carry ``overlay``; returns the ``lake`` entries the overlay lacks.
 
     Every overlay entry replaces the manifest's, with its status and reason against ``d_g``; a
-    withheld entry is ``unavailable`` with its withheld reason, whatever its dates. An entry
-    still marked ``lake`` that the overlay no longer holds is released: it becomes a seed
-    (``pending``) whose record is verified through its ``adjusted_through``, so a provider's tail
-    refresh can take it over from there.
+    withheld entry is ``unavailable`` with its withheld reason, whatever its dates. Nothing is
+    released (spec 2026-11-16 section 6): an entry marked ``lake`` that the overlay does not
+    hold is left as it is, the lake's, its status by its dates when a writer restatuses it.
     """
     for symbol, lake_entry in overlay.symbols.items():
         entry = catalog_entry(lake_entry)
@@ -186,15 +207,8 @@ def apply_lake(manifest: Manifest, overlay: LakeOverlay, d_g: date) -> list[str]
             entry.status = manifest_mod.status_for(entry, d_g)
             entry.reason = manifest_mod.reason_for(entry, entry.status, d_g)
         manifest.symbols[symbol] = entry
-    released: list[str] = []
-    for symbol, entry in manifest.symbols.items():
-        if entry.source == LAKE_SOURCE and symbol not in overlay.symbols:
-            entry.source = RELEASED_SOURCE
-            entry.status = manifest_mod.status_for(entry, d_g)
-            entry.reason = (
-                manifest_mod.REASON_UNVERIFIED.format(date=entry.adjusted_through.isoformat())
-                if entry.adjusted_through is not None
-                else manifest_mod.REASON_NO_DATA
-            )
-            released.append(symbol)
-    return sorted(released)
+    return sorted(
+        symbol
+        for symbol, entry in manifest.symbols.items()
+        if entry.source == LAKE_SOURCE and symbol not in overlay.symbols
+    )

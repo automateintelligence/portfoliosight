@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
 
 from portfoliosight.data import store as store_mod
 from portfoliosight.data.calendar import session_back
 from portfoliosight.data.refresh import as_date
 
+logger = logging.getLogger(__name__)
+
 MANIFEST_KEY = "meta/manifest.json"
 SYMBOLS_KEY = "meta/symbols.json"
-SERVED_WITHIN_SESSIONS = 3
+SERVED_WITHIN_SESSIONS = 10  # spec 2026-11-16 section 7.1
 
 # Fixed reason templates of spec 5.6.
 REASON_NO_DATA = "no data"
@@ -33,16 +36,26 @@ class ManifestEntry(BaseModel):
     kind: str  # etf | mutual_fund | stock | tsp
     tier: int
     income: bool = False
-    source: str  # seed | tiingo | tsp | seed+tiingo | lake
+    source: str  # lake | tsp; an older entry keeps its retired label (spec 2026-11-16, 6)
     first_date: date | None = None
     last_date: date | None = None
     adjusted_through: date | None = None
-    status: str  # ok | pending | stale | unavailable
+    status: str  # ok | stale | unavailable (``pending``, from the old rule, is no longer given)
     reason: str | None = None
     fetched_at: str | None = None
     # True when a dividend or split row of the lake record dated after 2026-03-20 came from the
     # Yahoo Finance library (lake symbols only, spec 5.4); reviewed before public launch.
     relies_on_yfinance: bool = False
+    # True when the lake prices this symbol from the Yahoo Finance library because Schwab has
+    # none for it (owner-named, spec 2026-11-16 section 6). Written only when true.
+    prices_from_yfinance: bool = False
+
+    @model_serializer(mode="wrap")
+    def _label_only_when_set(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and not self.prices_from_yfinance:
+            data.pop("prices_from_yfinance", None)
+        return data
 
 
 class Manifest(BaseModel):
@@ -100,14 +113,12 @@ def _field(entry: Any, name: str) -> Any:
 
 
 def status_for(entry: Any, d_g: date) -> str:
-    """The status the entry's source and dates give against ``d_g`` (spec 5.2).
+    """The status the entry's dates give against ``d_g`` (spec 2026-11-16 sections 6 and 7.1).
 
-    ``pending`` for a seed never tail-refreshed; ``ok`` when prices and corporate actions both
-    reach the session three sessions before ``d_g``; ``stale`` when either is older; and
-    ``unavailable`` when the entry has no data at all.
+    ``ok`` when prices and corporate actions both reach the session ``SERVED_WITHIN_SESSIONS``
+    sessions before ``d_g``; ``stale`` when either is older; and ``unavailable`` when the entry
+    has no data at all. The source plays no part: a seed record follows the same rule.
     """
-    if _field(entry, "source") == "seed":
-        return "pending"
     last = as_date(_field(entry, "last_date"))
     adjusted = as_date(_field(entry, "adjusted_through"))
     if last is None or adjusted is None:
@@ -183,6 +194,37 @@ def symbols_view(manifest: Manifest, catalog_at: datetime) -> dict[str, Any]:
             for symbol, entry in served
         ],
     }
+
+
+VIEW_ATTEMPTS = 5
+
+
+def write_symbols_view(store: store_mod.Store, written: Any, catalog_at: datetime) -> None:
+    """Write ``meta/symbols.json`` for ``written``, the manifest document just written, and
+    again from the stored manifest while another writer changed it in between.
+
+    Every writer of the catalog (the laptop sync, the nightly) writes its view this way, so the
+    one that finishes last leaves the view of the manifest as stored then, whichever order their
+    writes interleave in. After ``VIEW_ATTEMPTS`` rewrites the view is written once more from
+    the last manifest read; if the manifest changed again by then, that view may be behind it
+    until the next catalog write, and a warning says so.
+    """
+    for _ in range(VIEW_ATTEMPTS):
+        view = symbols_view(Manifest.model_validate(written), catalog_at)
+        store_mod.put_json(store, SYMBOLS_KEY, view)
+        stored = store_mod.get_json(store, MANIFEST_KEY)
+        if stored == written:
+            return
+        written = stored
+    store_mod.put_json(
+        store, SYMBOLS_KEY, symbols_view(Manifest.model_validate(written), catalog_at)
+    )
+    if store_mod.get_json(store, MANIFEST_KEY) != written:
+        logger.warning(
+            "meta/symbols.json may be behind meta/manifest.json: the manifest changed during "
+            "each of %d view writes; the next catalog write rewrites it",
+            VIEW_ATTEMPTS + 1,
+        )
 
 
 def write_catalog(store: store_mod.Store, manifest: Manifest, catalog_at: datetime) -> None:

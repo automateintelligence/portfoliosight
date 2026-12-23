@@ -21,6 +21,11 @@ Paths are in the PortfolioSight repo unless they start with `QSE:` (the quant-sc
 
 13. **Prices are used internally, not shown publicly (owner ruling, 2026-12-09, decision board PS-Div-Q21).** "We are NOT showing their prices publicly! We are using prices internally." Schwab and yfinance prices feed the lake and the engine's computed results; the site does not publish those providers' price data. Data licensing for these prices is settled by this ruling: do not raise it again. The footer's wording about price sources is a separate open question (PS-Div-Q20).
 
+14. **Load everything, then fix each kind of disagreement once (owner, 2026-12-22).** "You should load ALL the data. Then figure out where the two sources disagree, why they disagree, and then fix it one time." Amends section 5:
+    - Every symbol's files are loaded. A symbol whose checks fail is written but **not vouched**: the lake's state records each failed check, and PortfolioSight does not serve it (the sync takes only vouched symbols). Nothing waits on a forecast count; the runbook's "load only on ALL MATCH" rule is withdrawn.
+    - The disagreements are then grouped by kind, the cause of each kind is found on real examples and written down (`docs/reviews/`), and each kind is fixed once, by one rule. The next run vouches what the rule clears.
+    - **Alpaca is the third source for stocks and ETFs (owner, 2026-12-22, "1y").** Alpaca's market data (free plan: US stocks and ETFs, full-market daily bars and the corporate-actions list, from 2016; no mutual funds; key `ALPACA_API_KEY`/`ALPACA_API_SECRET` in QSE's environment) breaks ties: where Schwab and yfinance disagree on a date, a close, a dividend or a split since 2016, the value two of the three sources agree on is taken. Before 2016, and for mutual funds, there is no third source; those disagreements stay flagged until their kind's rule is decided. Alpaca is a check, never the stored price: stored prices stay Schwab's (decision 2).
+
 Standing facts: EODHD fundamentals is paused until 2027-01-16 (the API returns 403); EODHD options keeps working. Neither touches prices: EODHD's price, dividend and split requests were refused long before the pause (2.4, fact 2).
 
 ## 2. What was checked

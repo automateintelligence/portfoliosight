@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -10,6 +12,15 @@ import pytest
 
 from portfoliosight.data import returns
 
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "provider"
+PRICE_FILES = (
+    "AAPL_2020-08.json",
+    "NVDA_2024-06.json",
+    "USO_2020-04.json",
+    "VTI.json",
+    "VBIAX.json",
+)
+TOL = 1e-5
 N_DAYS = 120
 GAP = range(20, 25)
 C_START = 60
@@ -184,3 +195,47 @@ def test_window_sample_is_the_intersection(three_records, no_filling):
 def test_build_returns_of_nothing_is_empty():
     frame = returns.build_returns({})
     assert frame.empty and frame.index.name == "date"
+
+
+def _frame_from_rows(rows: list[dict]) -> pd.DataFrame:
+    """The provider frame of recorded raw rows (``close, adjClose, divCash, splitFactor``)."""
+    index = pd.DatetimeIndex(pd.to_datetime([r["date"][:10] for r in rows]), name="date")
+    return pd.DataFrame(
+        {
+            "close": [float(r["close"]) for r in rows],
+            "adj_close": [float(r["adjClose"]) for r in rows],
+            "div_cash": [float(r["divCash"]) for r in rows],
+            "split_factor": [float(r["splitFactor"]) for r in rows],
+        },
+        index=index,
+    )
+
+
+def test_basis_rule_is_fixed_by_days_with_a_split_and_a_dividend():
+    """TR's stock dividend and cash dividend share an ex-date: only one rule reproduces adjClose.
+
+    The five fixtures of spec 4.1 hold no such day, so both rules pass on them; this one decides.
+    """
+    for name in PRICE_FILES:
+        rows = json.loads((FIXTURES / name).read_text())
+        assert not [r for r in rows if r["splitFactor"] != 1 and r["divCash"] > 0], name
+    frame = _frame_from_rows(json.loads((FIXTURES / "TR_2024-02.json").read_text()))
+    both = np.nonzero(
+        (frame["split_factor"].to_numpy()[1:] != 1.0) & (frame["div_cash"].to_numpy()[1:] > 0)
+    )[0]
+    assert [str(frame.index[i + 1])[:10] for i in both] == [
+        "2024-03-05",
+        "2025-03-05",
+        "2026-03-05",
+    ]
+    adj = frame["adj_close"].to_numpy()
+    adj_ratio = adj[1:] / adj[:-1]
+    gaps = {}
+    for rule in ("post_split", "pre_split"):
+        tr = returns.build_tr_index(frame, basis_rule=rule).to_numpy()
+        gaps[rule] = np.abs(tr[1:] / tr[:-1] - adj_ratio)
+    assert gaps["post_split"].max() <= TOL
+    assert (gaps["pre_split"][both] > TOL).all()
+    assert returns.BASIS_RULE == "post_split"
+    shipped = returns.build_tr_index(frame).to_numpy()
+    assert np.abs(shipped[1:] / shipped[:-1] - adj_ratio).max() <= TOL

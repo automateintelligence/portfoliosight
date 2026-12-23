@@ -1,7 +1,7 @@
 """A-PS-59 — every served symbol is current and the runbook records the licensing decision.
 
 Claim: every symbol in `/api/symbols` has manifest `status: ok` with `adjusted_through` and
-`last_date` within 3 XNYS trading days of `D_G`, no `pending` or `unavailable` symbol appears,
+`last_date` within 10 XNYS trading days of `D_G`, no `pending` or `unavailable` symbol appears,
 `tiers_served` equals the tiers present, and `docs/plans/2026-10-13-ks001-cloudflare-runbook.md`
 records the spec §9.6 personal-use decision with a date.
 
@@ -158,7 +158,7 @@ def _read_manifest(client) -> dict[str, dict]:
 SITE = "https://portfoliosight.ai"
 RUNBOOK = ROOT / "docs" / "plans" / "2026-10-13-ks001-cloudflare-runbook.md"
 SAMPLE = 20
-MAX_TRADING_DAYS_BEHIND = 3
+MAX_TRADING_DAYS_BEHIND = 10  # spec 2026-11-16 section 7.1
 TSP_IDS = (
     "TSP-G TSP-F TSP-C TSP-S TSP-I TSP-LINC TSP-L2030 TSP-L2035 TSP-L2040 TSP-L2045 "
     "TSP-L2050 TSP-L2055 TSP-L2060 TSP-L2065 TSP-L2070 TSP-L2075"
@@ -214,7 +214,7 @@ def _generation_date() -> date:
 
 
 def _oldest_allowed(d_g: date) -> date:
-    """The XNYS session 3 trading days before D_G (computed here with exchange_calendars)."""
+    """The XNYS session 10 trading days before D_G (computed here with exchange_calendars)."""
     calendar = _need("exchange_calendars").get_calendar("XNYS")
     first = (d_g - timedelta(days=21)).isoformat()
     sessions = [s.date() for s in calendar.sessions_in_range(first, d_g.isoformat())]
@@ -315,7 +315,7 @@ else:
             f"pending/unavailable/stale symbols are listed: {sorted(listed & hidden)[:5]}"
         )
 
-    def test_sampled_symbols_and_all_tsp_funds_are_within_three_trading_days():
+    def test_sampled_symbols_and_all_tsp_funds_are_within_ten_trading_days():
         catalog, manifest = _catalog_and_manifest()
         d_g = _generation_date()
         oldest = _oldest_allowed(d_g)
@@ -348,7 +348,8 @@ else:
                     problems.append(f"{symbol}: {field} is {entry.get(field)!r}")
                 elif value < oldest:
                     problems.append(
-                        f"{symbol}: {field} {value} is older than {oldest} (D_G - 3 sessions)"
+                        f"{symbol}: {field} {value} is older than {oldest} "
+                        f"(D_G - {MAX_TRADING_DAYS_BEHIND} sessions)"
                     )
             if entry.get("tier") != catalog_tier.get(symbol):
                 problems.append(

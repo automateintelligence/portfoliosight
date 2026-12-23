@@ -8,7 +8,7 @@
 # is generated (openssl rand -hex 24) and appended to it first. --ensure-gate-secret stops
 # there: nothing leaves the laptop.
 #
-# Otherwise five keys (TIINGO_API_KEY, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_R2_ACCESS_KEY_ID,
+# Otherwise four keys (CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_R2_ACCESS_KEY_ID,
 # CLOUDFLARE_R2_SECRET_ACCESS_KEY, PS_GATE_SECRET) go to the host as plain KEY=value lines on
 # ssh's stdin, into ~/.secrets/portfoliosight.env with mode 600. The mail keys and the share
 # test recipient must be present on the laptop but are never copied. Only key names are printed.
@@ -17,7 +17,7 @@
 set -euo pipefail
 
 ENV_FILE="${PS_ENV_FILE:-${HOME}/.secrets/portfoliosight.env}"
-HOST_KEYS=(TIINGO_API_KEY CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_R2_ACCESS_KEY_ID
+HOST_KEYS=(CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_R2_ACCESS_KEY_ID
   CLOUDFLARE_R2_SECRET_ACCESS_KEY PS_GATE_SECRET)
 LAPTOP_ONLY_KEYS=(PS_SHARE_TEST_RECIPIENT MAILCHANNELS_API_KEY MAILCHANNELS_DKIM_PRIVATE_KEY)
 
