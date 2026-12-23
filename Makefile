@@ -22,7 +22,12 @@ deploy: deploy-backend deploy-frontend
 deploy-frontend:
 	$(LOAD_ENV); cd web && npm ci --silent && npm run build && npx wrangler deploy
 
+# A commit whose nightly publishes behind the lake gate (#224) deploys only once the live lake
+# record carries started_at and vouched_through, which the laptop's sync writes from #221 on;
+# else every publish is refused and the TSP funds get no prices (scripts/check_lake_gate_ready.py).
 deploy-backend: check-pushed
+	if git cat-file -e "$(SHA):portfoliosight/jobs/publish_gate.py" 2>/dev/null; then \
+	  $(LOAD_ENV); .venv/bin/python scripts/check_lake_gate_ready.py; fi
 	$(LOAD_ENV); bash scripts/deploy_ks001.sh "$(SHA)"
 
 check-pushed:
