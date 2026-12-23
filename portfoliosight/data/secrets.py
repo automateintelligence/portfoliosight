@@ -22,6 +22,11 @@ SECRET_NAMES = (
     "PS_GATE_SECRET",
     "MAILCHANNELS_API_KEY",
     "MAILCHANNELS_DKIM_PRIVATE_KEY",
+    # The lake sync's alert addresses and keys (portfoliosight/data/alerts.py).
+    "PS_SYNC_HC_URL",
+    "PUSHOVER_TOKEN",
+    "PUSHOVER_USER",
+    "PS_PUSHOVER_URL",
 )
 REDACTED = "[redacted]"
 _TOKEN_RE = re.compile(r"(\bToken\s+|\bapi_token\s*[=:]\s*)\S+")

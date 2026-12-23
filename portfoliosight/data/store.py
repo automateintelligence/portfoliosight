@@ -356,6 +356,34 @@ def update_json(
     raise ConcurrentUpdate(f"{key} kept changing during {attempts} conditional writes")
 
 
+def read_tagged(store: Store, key: str) -> tuple[bytes, str] | None:
+    """The value and its tag (``get_tagged``; a sha256 on a store without one), ``None`` when
+    the key is absent."""
+    get_tagged = getattr(store, "get_tagged", None)
+    try:
+        if get_tagged is not None:
+            return get_tagged(key)
+        data = store.get(key)
+    except KeyError:
+        return None
+    return data, hashlib.sha256(data).hexdigest()
+
+
+def put_if(store: Store, key: str, data: bytes, tag: str | None) -> bool:
+    """Write only while ``key`` holds the value tagged ``tag`` (``None``: absent); False when
+    refused. A store without ``put_if`` (a test's proxy) gets a plain write, as ``update_json``."""
+    conditional = getattr(store, "put_if", None)
+    if conditional is None:
+        store.put(key, data)
+        return True
+    return bool(conditional(key, data, tag))
+
+
+def put_if_absent(store: Store, key: str, data: bytes) -> bool:
+    """Write ``key`` only while it is absent; False when it already exists."""
+    return put_if(store, key, data, None)
+
+
 def get_json(store: Store, key: str) -> Any:
     return json.loads(store.get(key))
 

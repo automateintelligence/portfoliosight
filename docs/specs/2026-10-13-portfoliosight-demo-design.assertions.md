@@ -425,23 +425,27 @@ Phase 0 · unit
 
 ### A-PS-07 — served means current
 Phase 0 · unit
-- **Claim.** A symbol's manifest status is `ok` exactly when `last_date ≥ D − 3` and
-  `adjusted_through ≥ D − 3` trading days; seeded symbols are `pending` until their first tail
-  refresh; a served symbol that falls behind becomes `stale` and recovers to `ok` on the next
+- **Claim.** A symbol's manifest status is `ok` exactly when `last_date ≥ D − 10` and
+  `adjusted_through ≥ D − 10` trading days; a seed record follows the same date rule and is never
+  `pending`; a served symbol that falls behind becomes `stale` and recovers to `ok` on the next
   successful refresh; `meta/symbols.json` lists `ok` symbols only with `tiers_served` derived from
-  them; `unavailable` symbols are retried on the first run of each month.
+  them; `unavailable` symbols are retried on the first run of each month. (Changed 2026-12-09 from
+  3 sessions and seed `pending`: owner decision PS-Div-Q2, single price source spec 6 and 7.1;
+  `docs/reviews/2026-12-09_gate-change_a-ps-07-ten-sessions.md`.)
 - **Setup.** `LocalStore`, a fixed `D_G`, the XNYS calendar, a fake provider; manifest with symbols
-  in each state plus one seeded symbol never refreshed and one 404 symbol.
-- **Observation.** Drive the status rule and the refresh over a sequence of fake days:
-  `pending → ok` after the tail refresh; `ok → stale` after `D_G` advances 4 trading days with no
-  fetch; `stale → ok` after one successful fetch (refresh visits it although it is `stale`);
-  `unavailable` stays so and is re-requested only on a run dated the 1st of a month. Boundary:
-  `adjusted_through = D − 3` is `ok`, `D − 4` is not. `meta/symbols.json` after each rewrite
-  contains exactly the `ok` ids (set equality, not subset) and `tiers_served` equals the tiers
-  of those ids. **Must-not-contain:** a `pending`, `stale` or `unavailable` id in
-  `symbols.json`; the never-refreshed seeded symbol in `symbols.json` even when its
-  `last_date` is recent. Fail = any transition or listing differs.
-- **Kind.** property (all four statuses, both boundary days, both tier-list sides).
+  in each state plus two seeded symbols stored `pending` (one with old adjustments, one current)
+  and one 404 symbol.
+- **Observation.** Drive the status rule and the refresh over a sequence of fake days: the seeds
+  take their status by the date rule (old adjustments `stale`, current `ok`), and `stale → ok`
+  after the tail refresh; `ok → stale` when the symbol is 11 trading days behind `D_G` with no
+  new rows (still `ok` at 10); `stale → ok` after one successful fetch (refresh visits it
+  although it is `stale`); `unavailable` stays so and is re-requested only on a run dated the 1st
+  of a month. Boundary: `adjusted_through = D − 10` is `ok`, `D − 11` is not, for every source
+  including `seed`. `meta/symbols.json` after each rewrite contains exactly the `ok` ids (set
+  equality, not subset) and `tiers_served` equals the tiers of those ids. **Must-not-contain:** a
+  `pending` status; a `stale` or `unavailable` id in `symbols.json`. Fail = any transition or
+  listing differs.
+- **Kind.** property (all three statuses, both boundary days, both tier-list sides).
 
 ### A-PS-08 — `D_G` follows the §4.2 calendar rule
 Phase 0 · unit
@@ -1517,13 +1521,15 @@ Phase 4 · live (laptop)
 ### A-PS-59 — every served symbol is current and the runbook records the licensing decision
 Phase 4 · prod + static
 - **Claim.** Every symbol in `/api/symbols` has manifest `status: ok` with `adjusted_through ≥
-  D_G − 3` trading days and `last_date ≥ D_G − 3`, no `pending` or `unavailable` symbol appears,
+  D_G − 10` trading days and `last_date ≥ D_G − 10`, no `pending` or `unavailable` symbol appears,
   `tiers_served` equals the tiers present, and `docs/plans/2026-10-13-ks001-cloudflare-runbook.md`
   records the §9.6 personal-use decision with a date in place of the superseded owner checkbox.
+  (Changed 2026-12-09 from 3 trading days: owner decision PS-Div-Q2, single price source spec
+  7.1; `docs/reviews/2026-12-09_gate-change_a-ps-59-ten-sessions.md`.)
 - **Setup.** Header-bearing client; `meta/manifest.json` read from R2 with the laptop keys; `D_G`
   from `/api/presets`'s generation; the XNYS calendar.
 - **Observation.** For a random sample of 20 symbols (and all 16 TSP ids) the manifest entry
-  is `ok` with both dates within 3 trading days of `D_G`; the set of `/api/symbols` ids equals
+  is `ok` with both dates within 10 trading days of `D_G`; the set of `/api/symbols` ids equals
   the set of manifest ids with `status == "ok"` (set equality, both directions); `tiers_served`
   equals `{tier of s for s in symbols}`; the runbook contains a line matching
   `personal use.*2026-\d{2}-\d{2}` or `2026-\d{2}-\d{2}.*personal use` under §9.5 step 3's

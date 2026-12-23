@@ -11,7 +11,7 @@ from portfoliosight.data import manifest as manifest_mod
 from portfoliosight.data.calendar import session_back
 from portfoliosight.data.store import LocalStore
 
-D = date(2026, 3, 9)  # a Monday: D-3 sessions is Wednesday 2026-03-04
+D = date(2026, 3, 9)  # a Monday: D-10 sessions is Monday 2026-02-23
 ENTRY_KEYS = {
     "name",
     "kind",
@@ -75,7 +75,14 @@ def test_manifest_serializes_to_the_pinned_shape():
 
 @pytest.mark.parametrize(
     ("last_back", "adjusted_back", "expected"),
-    [(0, 0, "ok"), (3, 0, "ok"), (0, 3, "ok"), (3, 3, "ok"), (4, 0, "stale"), (0, 4, "stale")],
+    [
+        (0, 0, "ok"),
+        (10, 0, "ok"),
+        (0, 10, "ok"),
+        (10, 10, "ok"),
+        (11, 0, "stale"),
+        (0, 11, "stale"),
+    ],
 )
 def test_served_rule_boundary(last_back, adjusted_back, expected):
     entry = _entry(
@@ -84,15 +91,38 @@ def test_served_rule_boundary(last_back, adjusted_back, expected):
     assert manifest_mod.status_for(entry, D) == expected
     as_dict = json.loads(json.dumps(entry.model_dump(mode="json")))
     assert manifest_mod.status_for(as_dict, D) == expected
-    assert session_back(D, 3) == date(2026, 3, 4)
+    assert session_back(D, 10) == date(2026, 2, 23)
 
 
-def test_seed_is_pending_and_missing_dates_are_unavailable():
+def test_seed_follows_the_date_rule_and_missing_dates_are_unavailable():
     seed = _entry(source="seed", status="pending", fetched_at=None)
-    assert manifest_mod.status_for(seed, D) == "pending"
+    assert manifest_mod.status_for(seed, D) == "ok"
     assert manifest_mod.status_for(_entry(source="seed+tiingo"), D) == "ok"
     gone = _entry(last_date=None, adjusted_through=None, status="unavailable")
     assert manifest_mod.status_for(gone, D) == "unavailable"
+
+
+def test_a_fund_is_served_for_ten_sessions_across_a_holiday_week():
+    d_g = date(2026, 12, 2)
+    assert session_back(d_g, 10) == date(2026, 11, 17)  # 2026-11-26 (Thanksgiving) is closed
+    for source in ("tiingo", "lake", "seed"):
+        for k in range(11):
+            day = session_back(d_g, k)
+            entry = _entry(source=source, last_date=day, adjusted_through=day)
+            assert manifest_mod.status_for(entry, d_g) == "ok", (source, k)
+        late = session_back(d_g, 11)
+        assert late == date(2026, 11, 16)
+        entry = _entry(source=source, last_date=late, adjusted_through=late)
+        status = manifest_mod.status_for(entry, d_g)
+        assert status == "stale", source
+        assert manifest_mod.reason_for(entry, status, d_g) == "no data since 2026-11-16"
+    # A seed record follows the same date rule and is never pending.
+    seed = _entry(source="seed", status="pending", last_date=d_g, adjusted_through=d_g)
+    assert manifest_mod.status_for(seed, d_g) == "ok"
+    old_seed = seed.model_copy(update={"adjusted_through": date(2026, 11, 16)})
+    assert manifest_mod.status_for(old_seed, d_g) == "stale"
+    expected = "corporate actions not yet verified after 2026-11-16"
+    assert manifest_mod.reason_for(old_seed, "stale", d_g) == expected
 
 
 def test_reasons_use_the_fixed_templates():
@@ -123,7 +153,7 @@ def test_restatus_moves_ok_to_stale_and_keeps_unavailable():
     manifest = manifest_mod.Manifest(
         symbols={
             "OK": _entry(),
-            "LAG": _entry(last_date=session_back(D, 4), adjusted_through=session_back(D, 4)),
+            "LAG": _entry(last_date=session_back(D, 11), adjusted_through=session_back(D, 11)),
             "SEED": _entry(source="seed", status="pending", adjusted_through=date(2026, 2, 27)),
             "GONE": _entry(status="unavailable", reason="no data since 2026-03-09"),
             "FIENX": _entry(
@@ -139,12 +169,13 @@ def test_restatus_moves_ok_to_stale_and_keeps_unavailable():
     assert got == {
         "OK": "ok",
         "LAG": "stale",
-        "SEED": "pending",
+        "SEED": "ok",
         "GONE": "unavailable",
         "FIENX": "stale",
     }
     assert manifest.symbols["FIENX"].reason == "converted to an ETF; no data since 2024-10-30"
-    assert manifest.symbols["LAG"].reason == "no data since 2026-03-03"
+    assert manifest.symbols["LAG"].reason == "no data since 2026-02-20"
+    assert manifest.symbols["SEED"].reason is None
     assert manifest.symbols["GONE"].reason == "no data since 2026-03-09"
     assert manifest.symbols["OK"].reason is None
 

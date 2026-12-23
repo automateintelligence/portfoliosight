@@ -349,12 +349,13 @@ def test_a_catalog_write_keeps_a_name_another_writer_stored(tmp_path):
 
 
 def test_status_transitions_and_the_monthly_retry_of_unavailable(tmp_path):
+    feb11 = date(2026, 2, 11)
     entries = {
-        "OKA": _entry("tiingo", "ok", FEB20, FEB20, tier=1),
+        "OKA": _entry("tiingo", "ok", feb11, feb11, tier=1),
         "GONE": _entry("tiingo", "unavailable", None, None, reason="no data"),
-        "OUT": _entry("tiingo", "ok", FEB20, FEB20, tier=3),
+        "OUT": _entry("tiingo", "ok", feb11, feb11, tier=3),
     }
-    store = _seed_store(tmp_path, entries, {"OKA": (FEB20, FEB20), "OUT": (FEB20, FEB20)})
+    store = _seed_store(tmp_path, entries, {"OKA": (feb11, feb11), "OUT": (feb11, feb11)})
     provider = FakeProvider(gone={"GONE"})
     symbols = ["OKA", "GONE"]
 
@@ -364,23 +365,23 @@ def test_status_transitions_and_the_monthly_retry_of_unavailable(tmp_path):
         assert code == 0
         return calls
 
-    # 02-23 (D_G 02-20): current, nothing fetched; the catalog is written all the same.
-    assert refresh(date(2026, 2, 23), FEB20) == []
+    # 02-12 (D_G 02-11): current, nothing fetched; the catalog is written all the same.
+    assert refresh(date(2026, 2, 12), feb11) == []
     assert sorted(_listed(store)) == ["OKA", "OUT"]
-    # 02-27 (D_G 02-26), the provider stuck at 02-23 = D-3 sessions: fetched, still ok.
-    assert refresh(FEB27, FEB23) == [("daily", "OKA", date(2026, 2, 13))]
+    # 02-27 (D_G 02-26), the provider stuck at 02-11 = D-10 sessions: fetched, still ok.
+    assert refresh(FEB27, feb11) == [("daily", "OKA", date(2026, 2, 4))]
     assert _manifest(store)["OKA"]["status"] == "ok"
-    # 02-28 (D_G 02-27): four sessions behind -> stale, and no longer listed. OUT, outside the
+    # 02-28 (D_G 02-27): eleven sessions behind -> stale, and no longer listed. OUT, outside the
     # configured set, is never fetched but falls out of the served list as well.
-    assert refresh(date(2026, 2, 28), FEB23) == [("daily", "OKA", date(2026, 2, 16))]
+    assert refresh(date(2026, 2, 28), feb11) == [("daily", "OKA", date(2026, 2, 4))]
     now = _manifest(store)
-    assert now["OKA"]["status"] == "stale" and now["OKA"]["reason"] == "no data since 2026-02-23"
+    assert now["OKA"]["status"] == "stale" and now["OKA"]["reason"] == "no data since 2026-02-11"
     assert now["OUT"]["status"] == "stale" and _listed(store) == []
     assert json.loads(store.get("meta/symbols.json"))["tiers_served"] == []
     # 03-01 (D_G 02-27): one successful fetch restores ok; the 1st retries the unavailable one.
     calls = refresh(date(2026, 3, 1), FEB27)
     assert calls == [
-        ("daily", "OKA", date(2026, 2, 16)),
+        ("daily", "OKA", date(2026, 2, 4)),
         ("daily", "GONE", download.FULL_HISTORY_START),
     ]
     now = _manifest(store)

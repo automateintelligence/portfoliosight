@@ -1,16 +1,16 @@
 """A-PS-07 — served means current.
 
-Claim: a symbol's manifest status is ok exactly when last_date >= D - 3 and adjusted_through >= D - 3
-trading days; seeded symbols are pending until their first tail refresh; a served symbol that
-falls behind becomes stale and recovers to ok on the next successful refresh; meta/symbols.json
-lists ok symbols only with tiers_served derived from them; unavailable symbols are retried on the
-first run of each month.
+Claim: a symbol's manifest status is ok exactly when last_date >= D - 10 and adjusted_through >=
+D - 10 trading days; a seed record follows the same date rule and is never pending; a served
+symbol that falls behind becomes stale and recovers to ok on the next successful refresh;
+meta/symbols.json lists ok symbols only with tiers_served derived from them; unavailable symbols
+are retried on the first run of each month.
 
 Pinned interface (the product must provide exactly this):
 - `portfoliosight.data.manifest.status_for(entry, d_g) -> str`: a pure function over one manifest
-  entry (ISO date strings) and `d_g` (`datetime.date`): `"pending"` when `entry["source"] ==
-  "seed"` (never tail-refreshed), else `"ok"` when `last_date` and `adjusted_through` are both on
-  or after the XNYS session three sessions before `d_g`, else `"stale"`.
+  entry (ISO date strings) and `d_g` (`datetime.date`): `"ok"` when `last_date` and
+  `adjusted_through` are both on or after the XNYS session ten sessions before `d_g`, else
+  `"stale"`, whatever the entry's `source` (`"seed"` included); never `"pending"`.
 - `portfoliosight.data.download.run(mode, *, store, providers, clock, sleep, symbols=None,
   tiers=None) -> int` (see A-PS-03/A-PS-06): `refresh` visits every symbol of `symbols` whatever
   its status, except that an `unavailable` symbol is requested only when the run's date is the
@@ -72,6 +72,7 @@ def _need(module: str):
 
 
 RECORD_START = date(2025, 11, 3)
+SERVED_WITHIN = 10  # XNYS sessions (spec 2026-11-16 section 7.1)
 NOT_SERVED = ("pending", "stale", "unavailable")
 _SESSIONS: list[date] = []
 
@@ -296,14 +297,19 @@ else:
         sessions = _sessions()
         days = [d for d in sessions if date(2026, 1, 12) <= d <= date(2026, 12, 4)][::4]
         assert len(days) >= 50
+        n = SERVED_WITHIN
         cases = 0
         for d_g in days:
-            assert _back(d_g, 3) < d_g and _back(d_g, 4) < _back(d_g, 3)
-            for a in range(0, 7):  # last_date is a sessions behind D
-                for b in range(0, 7):  # adjusted_through is b sessions behind D
-                    for source, prior in (("tiingo", "ok"), ("seed+tiingo", "stale")):
+            assert _back(d_g, n) < d_g and _back(d_g, n + 1) < _back(d_g, n)
+            for a in range(0, n + 3):  # last_date is a sessions behind D
+                for b in range(0, n + 3):  # adjusted_through is b sessions behind D
+                    for source, prior in (
+                        ("tiingo", "ok"),
+                        ("seed+tiingo", "stale"),
+                        ("seed", "pending"),
+                    ):
                         entry = _entry("F", "etf", 2, source, prior, _back(d_g, a), _back(d_g, b))
-                        want = "ok" if a <= 3 and b <= 3 else "stale"
+                        want = "ok" if a <= n and b <= n else "stale"
                         try:
                             got = manifest.status_for(entry, d_g)
                         except Exception as exc:
@@ -314,37 +320,47 @@ else:
                         )
                         cases += 1
             # The two boundary days by name.
-            at3 = _entry("F", "etf", 2, "tiingo", "ok", d_g, _back(d_g, 3))
-            at4 = _entry("F", "etf", 2, "tiingo", "ok", d_g, _back(d_g, 4))
-            assert manifest.status_for(at3, d_g) == "ok"
-            assert manifest.status_for(at4, d_g) != "ok", (
-                f"adjusted_through = D-4 served at D={d_g}"
+            at10 = _entry("F", "etf", 2, "tiingo", "ok", d_g, _back(d_g, n))
+            at11 = _entry("F", "etf", 2, "tiingo", "ok", d_g, _back(d_g, n + 1))
+            assert manifest.status_for(at10, d_g) == "ok"
+            assert manifest.status_for(at11, d_g) != "ok", (
+                f"adjusted_through = D-11 served at D={d_g}"
             )
-            late = _entry("F", "etf", 2, "tiingo", "ok", _back(d_g, 4), d_g)
-            assert manifest.status_for(late, d_g) != "ok", f"last_date = D-4 served at D={d_g}"
-            # A seed that was never tail-refreshed is pending however recent its prices are.
+            late = _entry("F", "etf", 2, "tiingo", "ok", _back(d_g, n + 1), d_g)
+            assert manifest.status_for(late, d_g) != "ok", f"last_date = D-11 served at D={d_g}"
+            # A seed record follows the same date rule and is never pending.
             seed = _entry("F", "stock", 3, "seed", "pending", d_g, _back(d_g, 40))
-            assert manifest.status_for(seed, d_g) == "pending"
+            assert manifest.status_for(seed, d_g) == "stale", "an old seed record is not stale"
             fresh_seed = _entry("F", "stock", 3, "seed", "pending", d_g, d_g)
-            assert manifest.status_for(fresh_seed, d_g) != "ok", "an unrefreshed seed was served"
-        assert cases == len(days) * 98, f"{cases} boundary cases checked"
-        # Trading days, not calendar days: over a weekend D-3 sessions is five calendar days back.
-        monday = date(2026, 3, 9)
-        assert _back(monday, 3) == date(2026, 3, 4)
-        weekend = _entry("F", "etf", 1, "tiingo", "ok", date(2026, 3, 4), date(2026, 3, 4))
-        assert manifest.status_for(weekend, monday) == "ok", "D-3 must count XNYS sessions"
+            assert manifest.status_for(fresh_seed, d_g) == "ok", "a current seed record not served"
+            edge_seed = _entry("F", "stock", 3, "seed", "pending", _back(d_g, n), _back(d_g, n))
+            assert manifest.status_for(edge_seed, d_g) == "ok"
+        assert cases == len(days) * (n + 3) * (n + 3) * 3, f"{cases} boundary cases checked"
+        # Trading days, not calendar days: across Thanksgiving week D-10 sessions is 15 calendar
+        # days back (2026-11-26 is not a session).
+        d_g = date(2026, 12, 2)
+        assert _back(d_g, n) == date(2026, 11, 17) and _back(d_g, n + 1) == date(2026, 11, 16)
+        edge = _entry("F", "etf", 1, "tiingo", "ok", date(2026, 11, 17), date(2026, 11, 17))
+        assert manifest.status_for(edge, d_g) == "ok", "D-10 must count XNYS sessions"
+        over = _entry("F", "etf", 1, "tiingo", "ok", date(2026, 11, 16), date(2026, 11, 16))
+        assert manifest.status_for(over, d_g) == "stale", "D-11 must not be served"
 
     def test_statuses_and_catalog_over_a_sequence_of_days(tmp_path):
         store = _need("portfoliosight.data.store").LocalStore(tmp_path / "store")
         download = _need("portfoliosight.data.download")
-        feb20, feb23, feb26, feb27 = (date(2026, 2, d) for d in (20, 23, 26, 27))
-        # Independent calendar facts the sequence relies on.
-        assert _back(feb26, 3) == feb23 and _back(feb27, 4) == feb23 and _back(feb27, 3) != feb23
+        feb4, feb11, feb20, feb23, feb26, feb27 = (
+            date(2026, 2, d) for d in (4, 11, 20, 23, 26, 27)
+        )
+        # Independent calendar facts the sequence relies on (2026-02-16 is not a session).
+        assert _back(feb20, 11) == feb4 and _back(feb23, 10) < feb11
+        assert _back(feb26, 10) == feb11 and _back(feb27, 11) == feb11 and _back(feb27, 10) != feb11
+        assert _back(feb20, 10) > date(2026, 1, 30)
 
         _put_record(store, "OKA", feb20, feb20)
-        _put_record(store, "STL", date(2026, 2, 6), date(2026, 2, 6))
+        _put_record(store, "STL", feb4, feb4)
         _put_record(store, "SEED", feb20, date(2026, 1, 30))
         _put_record(store, "SEED2", feb20, feb20)  # seeded today: prices and adjustments recent
+        # The two seeds are stored "pending", as the old rule wrote them; a run recomputes them.
         entries = {
             "OKA": _entry("Oka ETF", "etf", 1, "tiingo", "ok", feb20, feb20),
             "STL": _entry(
@@ -353,8 +369,8 @@ else:
                 2,
                 "tiingo",
                 "stale",
-                date(2026, 2, 6),
-                date(2026, 2, 6),
+                feb4,
+                feb4,
             ),
             "SEED": _entry("Seeded Co", "stock", 3, "seed", "pending", feb20, date(2026, 1, 30)),
             "SEED2": _entry("Seeded Two", "stock", 3, "seed", "pending", feb20, feb20),
@@ -391,17 +407,19 @@ else:
         full = ["OKA", "GONE", "STL", "SEED"]
 
         # Monday 02-23 (D_G = Fri 02-20): the seeds are outside the set; STL's provider is behind.
+        # The seeds follow the date rule, never pending: SEED's adjustments end 01-30, more than
+        # ten sessions back, so it is stale; SEED2's prices and adjustments are recent, so it is ok.
         calls = run(
             date(2026, 2, 23),
             ["OKA", "GONE", "STL"],
             feb20,
-            {"OKA": feb20, "STL": date(2026, 2, 6)},
+            {"OKA": feb20, "STL": feb4},
         )
         want = {
             "OKA": "ok",
             "STL": "stale",
-            "SEED": "pending",
-            "SEED2": "pending",
+            "SEED": "stale",
+            "SEED2": "ok",
             "GONE": "unavailable",
         }
         now = _check_catalog(store, want, "02-23")
@@ -412,40 +430,42 @@ else:
         assert touched(calls, "GONE") == 0, "an unavailable symbol was requested on the 23rd"
         assert touched(calls, "SEED") == 0 and touched(calls, "SEED2") == 0
 
-        # Tuesday 02-24 (D_G = 02-23): pending -> ok after the tail refresh; stale -> ok.
-        everyone = {"OKA": feb23, "STL": feb23, "SEED": feb23}
+        # Tuesday 02-24 (D_G = 02-23): stale -> ok after the tail refresh, for SEED and for STL,
+        # whose provider reaches 02-11 only (inside the ten sessions).
+        everyone = {"OKA": feb23, "STL": feb11, "SEED": feb23}
         calls = run(date(2026, 2, 24), full, feb23, everyone)
-        want = {"OKA": "ok", "STL": "ok", "SEED": "ok", "SEED2": "pending", "GONE": "unavailable"}
+        want = {"OKA": "ok", "STL": "ok", "SEED": "ok", "SEED2": "ok", "GONE": "unavailable"}
         now = _check_catalog(store, want, "02-24")
         assert touched(calls, "SEED") >= 1 and touched(calls, "STL") >= 1
+        assert now["STL"]["last_date"] == feb11.isoformat()
         assert now["SEED"]["source"] == "seed+tiingo", f"SEED source {now['SEED']['source']!r}"
         assert now["SEED"]["adjusted_through"] == feb23.isoformat()
         assert now["SEED2"]["source"] == "seed" and now["SEED2"]["adjusted_through"] == "2026-02-20"
         assert touched(calls, "GONE") == 0 and touched(calls, "SEED2") == 0
 
-        # Friday 02-27 (D_G = 02-26): STL's provider stays at 02-23 = D-3 sessions: still ok.
+        # Friday 02-27 (D_G = 02-26): STL's provider stays at 02-11 = D-10 sessions: still ok.
         calls = run(date(2026, 2, 27), full, feb26, {"OKA": feb26, "SEED": feb26})
         now = _check_catalog(store, want, "02-27")
-        assert now["STL"]["last_date"] == feb23.isoformat() == now["STL"]["adjusted_through"]
+        assert now["STL"]["last_date"] == feb11.isoformat() == now["STL"]["adjusted_through"]
         assert touched(calls, "GONE") == 0
 
-        # Saturday 02-28 (D_G = 02-27): STL is now four sessions behind: ok -> stale.
+        # Saturday 02-28 (D_G = 02-27): STL is now eleven sessions behind: ok -> stale.
         calls = run(date(2026, 2, 28), full, feb27, {"OKA": feb27, "SEED": feb27})
         want = {
             "OKA": "ok",
             "STL": "stale",
             "SEED": "ok",
-            "SEED2": "pending",
+            "SEED2": "ok",
             "GONE": "unavailable",
         }
         now = _check_catalog(store, want, "02-28")
-        assert now["STL"]["status"] != "ok" and now["STL"]["last_date"] == feb23.isoformat()
+        assert now["STL"]["status"] != "ok" and now["STL"]["last_date"] == feb11.isoformat()
         assert touched(calls, "STL") >= 1, "refresh must keep visiting the lagging symbol"
         assert touched(calls, "GONE") == 0
 
         # Sunday 03-01 (D_G = 02-27): one successful fetch restores STL; the 1st retries GONE.
         calls = run(date(2026, 3, 1), full, feb27, {"STL": feb27})
-        want = {"OKA": "ok", "STL": "ok", "SEED": "ok", "SEED2": "pending", "GONE": "unavailable"}
+        want = {"OKA": "ok", "STL": "ok", "SEED": "ok", "SEED2": "ok", "GONE": "unavailable"}
         now = _check_catalog(store, want, "03-01")
         assert touched(calls, "STL") >= 1, "the stale symbol was not refetched"
         assert now["STL"]["last_date"] == feb27.isoformat()
