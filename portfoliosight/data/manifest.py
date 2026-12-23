@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Mapping
 from datetime import date, datetime
@@ -12,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model
 from portfoliosight.data import store as store_mod
 from portfoliosight.data.calendar import session_back
 from portfoliosight.data.refresh import as_date
+
+logger = logging.getLogger(__name__)
 
 MANIFEST_KEY = "meta/manifest.json"
 SYMBOLS_KEY = "meta/symbols.json"
@@ -191,6 +194,37 @@ def symbols_view(manifest: Manifest, catalog_at: datetime) -> dict[str, Any]:
             for symbol, entry in served
         ],
     }
+
+
+VIEW_ATTEMPTS = 5
+
+
+def write_symbols_view(store: store_mod.Store, written: Any, catalog_at: datetime) -> None:
+    """Write ``meta/symbols.json`` for ``written``, the manifest document just written, and
+    again from the stored manifest while another writer changed it in between.
+
+    Every writer of the catalog (the laptop sync, the nightly) writes its view this way, so the
+    one that finishes last leaves the view of the manifest as stored then, whichever order their
+    writes interleave in. After ``VIEW_ATTEMPTS`` rewrites the view is written once more from
+    the last manifest read; if the manifest changed again by then, that view may be behind it
+    until the next catalog write, and a warning says so.
+    """
+    for _ in range(VIEW_ATTEMPTS):
+        view = symbols_view(Manifest.model_validate(written), catalog_at)
+        store_mod.put_json(store, SYMBOLS_KEY, view)
+        stored = store_mod.get_json(store, MANIFEST_KEY)
+        if stored == written:
+            return
+        written = stored
+    store_mod.put_json(
+        store, SYMBOLS_KEY, symbols_view(Manifest.model_validate(written), catalog_at)
+    )
+    if store_mod.get_json(store, MANIFEST_KEY) != written:
+        logger.warning(
+            "meta/symbols.json may be behind meta/manifest.json: the manifest changed during "
+            "each of %d view writes; the next catalog write rewrites it",
+            VIEW_ATTEMPTS + 1,
+        )
 
 
 def write_catalog(store: store_mod.Store, manifest: Manifest, catalog_at: datetime) -> None:

@@ -27,8 +27,11 @@ from the Yahoo Finance library (a state file that is missing or not what QSE wri
 sync before anything is written). A
 name-only change rewrites the entry, not the record. Entries other writers keep that have no
 name get the lake's name when it has one. The entries go to ``meta/lake.json`` (written by
-this job only), then into ``meta/manifest.json`` by a conditional read-modify-write (never over
-a write it did not read), then ``meta/symbols.json``. Nothing is released: a symbol that was
+this job only, with the run's ``generated_at``, ``started_at`` (the start of QSE's daily
+price run; a run without one records none) and ``vouched_through`` (the latest date it vouches
+among the symbols taken): the nightly's publish gate reads the last two), then
+into ``meta/manifest.json`` by a conditional read-modify-write (never over a write it did not
+read), then ``meta/symbols.json``. Nothing is released: a symbol that was
 taken and no longer qualifies keeps its entry and record, its status by the date rule. A
 symbol on the owner's withheld list (``data/universes/withheld.json``, checked whole first;
 a malformed list stops the sync before anything is written) is not taken: its entry is held
@@ -118,7 +121,7 @@ STATE_FILE = "_corporate_actions_state.json"
 YAHOO_PRICED = "y" + "finance"
 # The keys QSE's ``save_book`` writes (``total_return_lake.py``: ``_state_row``); a key outside
 # them refuses the state file, so a misspelled ``price_source`` cannot pass as absent.
-STATE_KEYS = frozenset({"generated_at", "symbols"})
+STATE_KEYS = frozenset({"generated_at", "started_at", "symbols"})
 STATE_ROW_KEYS = frozenset(
     {
         "last_capture",
@@ -206,6 +209,14 @@ class LakeRun:
     generated_at: datetime
     vouched: dict[str, date]
     yfinance_priced: frozenset[str] = frozenset()
+    # The start of the lake's last daily price run (QSE's ``started_at``, UTC), ``None`` when
+    # the lake records none. It goes into ``meta/lake.json`` with ``generated_at``.
+    started_at: datetime | None = None
+
+    def stamp(self) -> tuple[str, str | None]:
+        """``(generated_at, started_at)`` as ``meta/lake.json`` records this run."""
+        started = self.started_at.isoformat() if self.started_at is not None else None
+        return self.generated_at.isoformat(), started
 
 
 @dataclass(frozen=True)
@@ -243,8 +254,25 @@ class StoreFailure:
     text: str
 
 
+def _aware_time(value: Any) -> datetime | None:
+    """An ISO time with a UTC offset, as QSE writes ``started_at``; ``None`` for anything else."""
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
 def read_lake_run(lake: Path) -> LakeRun:
-    """``generated_at`` (timezone-aware) and the vouched date per symbol of the lake's run."""
+    """``generated_at`` (timezone-aware), ``started_at`` and the vouched date per symbol of the
+    lake's run.
+
+    ``started_at`` is optional (a lake that has not run QSE's daily price step since it began
+    recording it has none); when present it must be a time with a UTC offset no later than the
+    run's own ``generated_at``, else the run is refused.
+    """
     path = lake / ADJUSTED_FILE
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
@@ -257,7 +285,25 @@ def read_lake_run(lake: Path) -> LakeRun:
         raise LakeUnreadable(f"cannot read {path}: {type(exc).__name__}: {exc}") from exc
     if generated_at.tzinfo is None:
         raise LakeUnreadable(f"{path}: generated_at {generated_at} carries no UTC offset")
-    return LakeRun(generated_at, vouched, read_price_sources(lake, generated_at))
+    started_at = None
+    if "started_at" in doc:
+        started_at = _aware_time(doc["started_at"])
+        if started_at is None:
+            raise LakeUnreadable(
+                f"{path}: started_at {doc['started_at']!r} is not a time with a UTC offset"
+            )
+        if started_at > generated_at:
+            raise LakeUnreadable(
+                f"{path}: started_at {started_at.isoformat()} is after the run's own "
+                f"generated_at {generated_at.isoformat()}"
+            )
+        started_at = started_at.astimezone(UTC)
+    return LakeRun(
+        generated_at,
+        vouched,
+        read_price_sources(lake, generated_at),
+        started_at=started_at,
+    )
 
 
 _STATE_DAYS = frozenset(
@@ -336,6 +382,10 @@ def read_price_sources(lake: Path, generated_at: datetime) -> frozenset[str]:
     unknown = sorted(set(doc) - STATE_KEYS)
     if unknown:
         raise LakeUnreadable(f"{path}: unknown key(s) {', '.join(unknown)}")
+    if "started_at" in doc and _aware_time(doc["started_at"]) is None:
+        raise LakeUnreadable(
+            f"{path}: started_at {doc['started_at']!r} is not a time with a UTC offset"
+        )
     try:
         stamped = datetime.fromisoformat(str(doc.get("generated_at")))
         same_run = stamped == generated_at
@@ -953,8 +1003,10 @@ def run_sync(
     strays = {
         s for s, e in base.symbols.items() if e.source == "lake" and s not in previous.symbols
     }
-    synced = previous.generated_at is not None and (
-        datetime.fromisoformat(previous.generated_at) == run.generated_at
+    synced = (
+        previous.generated_at is not None
+        and datetime.fromisoformat(previous.generated_at) == run.generated_at
+        and previous.started_at == run.stamp()[1]
     )
     held_before = {s: e.withheld for s, e in previous.symbols.items() if e.withheld is not None}
     relisted = held_before != withheld
@@ -1034,13 +1086,36 @@ def run_sync(
     if dry_run:
         emit("dry run: nothing written")
         return SyncResult(0, synced=False)
-    if read_lake_run(lake).generated_at != run.generated_at:
+    if read_lake_run(lake).stamp() != run.stamp():
         emit("ALERT sync_lake: the lake changed during the sync; catalog not updated, rerun")
         return SyncResult(1, synced=False)
 
-    def publish_overlay(symbols: dict[str, LakeEntry], generated_at: str | None) -> LakeOverlay:
+    # The latest date this run vouches among the symbols taken from it (written or unchanged).
+    vouched_days = [
+        o.entry.adjusted_through
+        for o in outcomes
+        if o.action in ("written", "unchanged")
+        and o.entry is not None
+        and o.entry.adjusted_through is not None
+    ]
+    this_vouched = max(vouched_days).isoformat() if vouched_days else None
+
+    def publish_overlay(symbols: dict[str, LakeEntry], this_run: bool) -> LakeOverlay:
+        """Write ``meta/lake.json``. Its ``generated_at``, ``started_at`` and
+        ``vouched_through`` name one lake run: this one once it is synced (``this_run``), else
+        the run the previous overlay named, whatever entries it holds meanwhile."""
+        if this_run:
+            generated_at, started_at = run.stamp()
+            vouched_through = this_vouched
+        else:
+            generated_at, started_at = previous.generated_at, previous.started_at
+            vouched_through = previous.vouched_through
         overlay = LakeOverlay(
-            generated_at=generated_at, synced_at=now.astimezone(UTC).isoformat(), symbols=symbols
+            generated_at=generated_at,
+            started_at=started_at,
+            vouched_through=vouched_through,
+            synced_at=now.astimezone(UTC).isoformat(),
+            symbols=symbols,
         )
         store_mod.put_json(store, lake_mod.LAKE_KEY, overlay.to_json())
         return overlay
@@ -1085,7 +1160,7 @@ def run_sync(
         kept = {o.symbol: o.entry for o in outcomes if o.action != "written" and o.entry}
         kept.update(retained)
         held = {s: previous.symbols[s] for s in unarchived if s in previous.symbols}
-        publish_overlay({**kept, **held, **claimed}, previous.generated_at)
+        publish_overlay({**kept, **held, **claimed}, this_run=False)
     # 3. Store the records. One that cannot be stored keeps its claim (its old record); one
     #    that changed after it was archived is not replaced, and its claim is withdrawn.
     with ThreadPoolExecutor(THREADS) as pool:
@@ -1119,9 +1194,7 @@ def run_sync(
     # 5. The overlay of this run, then the catalog. A run with failures is not recorded as
     #    synced, so the next poll stores what is missing (the rest is unchanged by digest).
     problems = bool(failed or changed or unarchived or handed_back)
-    overlay = publish_overlay(
-        taken, previous.generated_at if problems else run.generated_at.isoformat()
-    )
+    overlay = publish_overlay(taken, this_run=not problems)
 
     def change(document: Any) -> dict[str, Any]:
         manifest = Manifest.model_validate(document or {})
@@ -1141,14 +1214,8 @@ def run_sync(
         manifest_mod.fill_names(manifest, fills)
         return manifest.to_json()
 
-    written = Manifest.model_validate(
-        store_mod.update_json(store, manifest_mod.MANIFEST_KEY, change)
-    )
-    store_mod.put_json(
-        store,
-        manifest_mod.SYMBOLS_KEY,
-        manifest_mod.symbols_view(written, now.astimezone(UTC)),
-    )
+    written = store_mod.update_json(store, manifest_mod.MANIFEST_KEY, change)
+    manifest_mod.write_symbols_view(store, written, now.astimezone(UTC))
     redact = RedactingFilter().redact
 
     def sample(found: dict[str, str]) -> str:

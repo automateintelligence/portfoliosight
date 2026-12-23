@@ -214,6 +214,33 @@ def test_symbols_view_lists_exactly_the_ok_symbols(tmp_path):
     assert manifest_mod.load_manifest(store) == manifest
 
 
+def test_a_view_left_behind_by_a_manifest_that_keeps_changing_is_reported(tmp_path, caplog):
+    """Another writer changes the manifest after every view write: the view is rewritten up to
+    the limit, then once more, and a view that may still be behind is logged, not hidden."""
+    at = datetime(2026, 3, 10, 9, 0, tzinfo=UTC)
+    first = manifest_mod.Manifest(symbols={"VTI": _entry(tier=1)})
+
+    class KeepsChanging(LocalStore):
+        writes = 0
+
+        def put(self, key, data):
+            super().put(key, data)
+            if key == manifest_mod.SYMBOLS_KEY:
+                self.writes += 1
+                changed = first.to_json()
+                changed["symbols"][f"F{self.writes}"] = _entry(tier=2).model_dump(mode="json")
+                super().put(manifest_mod.MANIFEST_KEY, json.dumps(changed).encode())
+
+    store = KeepsChanging(tmp_path)
+    with caplog.at_level("WARNING"):
+        manifest_mod.write_symbols_view(store, first.to_json(), at)
+    assert store.writes == manifest_mod.VIEW_ATTEMPTS + 1
+    assert "meta/symbols.json may be behind meta/manifest.json" in caplog.text
+    # The last view is the manifest read before the last write.
+    listed = [row["id"] for row in json.loads(store.get(manifest_mod.SYMBOLS_KEY))["symbols"]]
+    assert listed == [f"F{manifest_mod.VIEW_ATTEMPTS}", "VTI"]
+
+
 def _named(name: str) -> manifest_mod.ManifestEntry:
     return manifest_mod.ManifestEntry(name=name, kind="stock", tier=3, source="tiingo", status="ok")
 

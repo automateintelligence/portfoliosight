@@ -1,20 +1,24 @@
-"""The nightly run (spec 5.4): refresh, build the preset tensors, publish, prune.
+"""The nightly run (spec 5.4; single price source spec 2026-11-16, section 3.1): build the preset
+tensors from the store, publish behind the gate, prune.
 
     python -m portfoliosight.jobs.nightly
 
-Steps: (1) ``D_G`` and ``G``; a generation already published skips to step 4. (2) Refresh
-tier 1. (3) Write ``meta/{G}/generation.json`` if absent, build every preset tensor whose key is
-missing, and only when all of them exist (every preset in ``data/presets.json`` at each of the
-six lookbacks) write ``meta/{G}/presets.json`` and switch ``meta/current.json``. A preset fund
-the catalog does not serve (say ``stale``) does not stop a build: the tensor lists it as set
-aside. (4) Refresh tiers 2 and 3 within the provider budget, stopping between symbols at the
-deadline, by default 30 minutes before the next scheduled start
-(``PS_NIGHTLY_DEADLINE_MINUTES_BEFORE_NEXT``), so that start is never skipped; ``status.json``
-records ``deadline`` and ``stopped``, and the walk resumes on the next run. (5) Delete every
-generation older than the previous one (its metadata, tensors and models), except those
-``meta/pinned.json`` names. (6) Write
-``meta/status.json``. (7) Evict the scratch cache. A rerun after an interruption resumes at the
-first missing tensor; nothing under ``meta/{G}/`` is ever rewritten.
+It fetches no prices. The laptop keeps every record (``scripts/sync_lake.py``, which also
+fetches TSP) and records the lake run it synced in ``meta/lake.json``; this job reads the store
+only. Steps: (1) ``D_G`` and ``G``; apply the lake overlay, recompute every status against
+``D_G`` and write the catalog. A generation already published skips to step 3. (2) Ask the
+publish gate (``portfoliosight/jobs/publish_gate.py``): unless the lake run started after the
+close of ``D_G``'s session and vouches ``D_G`` or later, nothing is built or published, the
+reason is recorded in ``meta/status.json`` (step ``publish``), ``meta/current.json`` stays as it
+is and the entry point exits 1. Otherwise write ``meta/{G}/generation.json`` if absent, build
+every preset tensor whose key is missing, and only when all of them exist (every preset in
+``data/presets.json`` at each of the six lookbacks) write ``meta/{G}/presets.json`` and switch
+``meta/current.json``. A preset fund the catalog does not serve (say ``stale``) does not stop a
+build: the tensor lists it as set aside. (3) Delete every generation older than the previous
+one (its metadata, tensors and models; never a record under ``prices/`` or ``archive/``),
+except those ``meta/pinned.json`` names. (4) Write ``meta/status.json``. (5) Evict the scratch
+cache. A rerun after an interruption resumes at the first missing tensor; nothing under
+``meta/{G}/`` is ever rewritten.
 
 "The previous one" is the generation ``meta/current.json`` pointed at before the last switch,
 which visitors may still hold. ``meta/previous.json`` records it just before each switch;
@@ -28,7 +32,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -43,15 +47,18 @@ from portfoliosight.api.presets import (
 from portfoliosight.api.queue import BUILD_FAILED, build_job
 from portfoliosight.api.settings import EngineSettings, SettingsError
 from portfoliosight.data import cache as cache_mod
-from portfoliosight.data import download
+from portfoliosight.data import lake as lake_mod
+from portfoliosight.data import manifest as manifest_mod
 from portfoliosight.data import store as store_mod
-from portfoliosight.data.calendar import generation_date, generation_id, refresh_deadline
+from portfoliosight.data.calendar import generation_date, generation_id
+from portfoliosight.data.manifest import Manifest
 from portfoliosight.data.secrets import RedactingFilter, install_redaction, redacted_traceback
 from portfoliosight.engine import ENGINE_VERSION
 from portfoliosight.engine.caps import RULE
 from portfoliosight.engine.stats import EW_HALFLIFE_DAYS
 from portfoliosight.engine.windows import LOOKBACK_ROWS
 from portfoliosight.jobs.build import BuildRefused, generation_key
+from portfoliosight.jobs.publish_gate import publish_allowed
 
 logger = logging.getLogger(__name__)
 install_redaction([logger.name])
@@ -60,17 +67,15 @@ CURRENT_KEY = "meta/current.json"
 STATUS_KEY = "meta/status.json"
 PREVIOUS_KEY = "meta/previous.json"
 PINNED_KEY = "meta/pinned.json"
-PROVIDERS_ENV = "PS_NIGHTLY_PROVIDERS"
-FIXTURE_DIR_ENV = "PS_FIXTURE_DIR"
 FIXED_NOW_ENV = "PS_FIXED_NOW"
-DEADLINE_MINUTES_ENV = "PS_NIGHTLY_DEADLINE_MINUTES_BEFORE_NEXT"
-DEFAULT_DEADLINE_MINUTES = 30
 MAX_STATUS_ERRORS = 200
+MAX_ERROR_CHARS = 300
 _GENERATION_RE = re.compile(r"(\d{4}-\d{2}-\d{2})-([0-9.]+)")
 # Where a generation keeps its keys: metadata, tensors, and the volatility model's files.
 GENERATION_PREFIXES = ("meta/", "tensors/", "models/")
 
 BuildFn = Callable[..., object]
+Clock = Callable[[], datetime]
 
 
 def presets_key(generation: str) -> str:
@@ -180,7 +185,29 @@ def _generation_meta(generation: str, d_g: date, created_at: datetime) -> dict[s
 
 
 def _error_text(exc: BaseException) -> str:
-    return RedactingFilter().redact(f"{type(exc).__name__}: {exc}")[: download.MAX_ERROR_CHARS]
+    return RedactingFilter().redact(f"{type(exc).__name__}: {exc}")[:MAX_ERROR_CHARS]
+
+
+def write_catalog(store: store_mod.Store, d_g: date, catalog_at: datetime) -> None:
+    """Apply the lake overlay to the stored catalog, restatus every entry against ``d_g`` and
+    write it back with its symbols view (the laptop sync writes both the same way).
+
+    The manifest is rewritten by a conditional read-modify-write from the stored bytes, never
+    from a copy held during the run, so an entry the sync wrote meanwhile is kept; the view is
+    written by ``manifest.write_symbols_view``, which rewrites it while the manifest changed
+    under it. A store with no catalog yet is left without one.
+    """
+    if not store.exists(manifest_mod.MANIFEST_KEY):
+        return
+
+    def change(stored: Any) -> dict[str, Any]:
+        manifest = Manifest.model_validate(stored or {})
+        lake_mod.apply_lake(manifest, lake_mod.load_lake(store), d_g)
+        manifest_mod.restatus(manifest, d_g)
+        return manifest.to_json()
+
+    written = store_mod.update_json(store, manifest_mod.MANIFEST_KEY, change)
+    manifest_mod.write_symbols_view(store, written, catalog_at)
 
 
 def _build_presets(
@@ -236,70 +263,43 @@ def run(
     *,
     store: store_mod.Store,
     now: datetime,
-    providers: Mapping[str, Any],
     build_fn: BuildFn | None = None,
-    clock: download.Clock | None = None,
-    deadline_minutes_before_next: int = DEFAULT_DEADLINE_MINUTES,
+    clock: Clock | None = None,
 ) -> dict[str, Any]:
     """One nightly run against ``store``; returns what it wrote to ``meta/status.json``.
 
-    ``now`` is the timezone-aware start of the run; ``D_G``, ``G`` and the deadline of the
-    tier 2 and 3 walk (``deadline_minutes_before_next`` before the next scheduled start) derive
-    from it. ``providers`` maps ``"tiingo"`` and ``"tsp"`` to price providers. ``build_fn``
+    ``now`` is the timezone-aware start of the run; ``D_G`` and ``G`` derive from it. ``build_fn``
     builds and writes one tensor (default ``portfoliosight.api.queue.build_job``). ``clock`` is
     the time during the run (default ``now`` plus the monotonic time elapsed since the call).
+    No price is fetched: the run reads the store only. ``gate`` in the status is the publish
+    gate's reason (``None`` when the generation was already published).
     """
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
     build = build_fn if build_fn is not None else build_job
-    deadline = refresh_deadline(now, deadline_minutes_before_next)
     begun = time.monotonic()
 
     def elapsed() -> datetime:
         return (now + timedelta(seconds=time.monotonic() - begun)).astimezone(UTC)
 
-    tick: download.Clock = clock if clock is not None else elapsed
+    tick: Clock = clock if clock is not None else elapsed
 
     d_g = generation_date(now)
     generation = generation_id(d_g, ENGINE_VERSION)
     errors: list[dict[str, str]] = []
-    refreshed: dict[str, int] = {}
     status: dict[str, Any] = {
         "started": now.astimezone(UTC).isoformat(),
         "finished": None,
         "D_G": d_g.isoformat(),
         "generation": generation,
         "published": _current(store) == generation,
-        "refreshed_per_tier": refreshed,
+        "gate": None,
         "preset_build_seconds": {},
         "preset_tensors_built": {},
         "pruned": [],
-        "deadline": deadline.isoformat(),
-        "stopped": None,
         "errors": errors,
         "error_count": 0,
     }
-
-    def refresh(tiers: tuple[int, ...], until: datetime | None = None) -> None:
-        report = download.RunReport()
-        download.run(
-            "refresh",
-            store=store,
-            providers=providers,
-            clock=tick,
-            sleep=time.sleep,
-            tiers=tiers,
-            report=report,
-            deadline=until,
-        )
-        for tier, count in report.refreshed.items():
-            refreshed[str(tier)] = refreshed.get(str(tier), 0) + count
-        errors.extend({"step": "refresh", **error} for error in report.errors)
-        if report.stopped == download.DEADLINE_REACHED:
-            # Planned, not a failure: the rest of the walk is the next run's.
-            status["stopped"] = report.stopped
-        elif report.stopped:
-            errors.append({"step": "refresh", "error": report.stopped})
 
     def write_status() -> None:
         status["error_count"] = len(errors)
@@ -307,6 +307,7 @@ def run(
         store_mod.put_json(store, STATUS_KEY, status)
 
     try:
+        write_catalog(store, d_g, tick().astimezone(UTC))
         if not status["published"]:
             if store.exists(generation_key(generation)):
                 meta = store_mod.get_json(store, generation_key(generation))
@@ -317,31 +318,13 @@ def run(
                         f"generation {generation} records preset engines {meta.get('engines')!r}; "
                         f"PS_ENGINES requests {engines!r}; resume with the original policy",
                     )
-            refresh((1,))
-            if not store.exists(generation_key(generation)):
-                store_mod.put_json(
-                    store, generation_key(generation), _generation_meta(generation, d_g, tick())
-                )
-            seconds, built, complete = _build_presets(store, generation, build, errors)
-            status["preset_build_seconds"] = seconds
-            status["preset_tensors_built"] = built
-            if complete:
-                if not store.exists(presets_key(generation)):
-                    body = presets_body(generation, d_g.isoformat(), store)
-                    store_mod.put_json(store, presets_key(generation), body)
-                # Recorded before the switch: once the pointer moves, what it left is known.
-                outgoing = {"current": generation, "previous": _current(store)}
-                store_mod.put_json(store, PREVIOUS_KEY, outgoing)
-                pointer = {"generation": generation, "published_at": tick().isoformat()}
-                store_mod.put_json(store, CURRENT_KEY, pointer)
-                status["published"] = True
-                logger.info("published generation %s", generation)
+            allowed, reason = publish_allowed(lake_mod.load_lake(store), d_g)
+            status["gate"] = reason
+            if not allowed:
+                errors.append({"step": "publish", "error": reason})
+                logger.error("generation %s not published: %s", generation, reason)
             else:
-                errors.append(
-                    {"step": "publish", "error": "not every preset tensor exists; not published"}
-                )
-                logger.error("generation %s is incomplete and was not published", generation)
-        refresh((2, 3), deadline)
+                _build_and_publish(store, generation, d_g, build, tick, status, errors)
         current = _current(store)
         if current is not None:
             status["pruned"] = prune_generations(store, current)
@@ -355,20 +338,38 @@ def run(
     return status
 
 
-def _providers_from_env() -> dict[str, Any]:
-    """The real providers, or the offline one when ``PS_NIGHTLY_PROVIDERS=fixture``."""
-    kind = os.environ.get(PROVIDERS_ENV, "").strip().lower()
-    if kind == "fixture":
-        from portfoliosight.data.providers.fixture import FixtureProvider
-
-        offline = FixtureProvider(os.environ.get(FIXTURE_DIR_ENV) or "")
-        return {download.BUDGETED_PROVIDER: offline, download.TSP_PROVIDER: offline}
-    if kind:
-        raise ValueError(f"{PROVIDERS_ENV} must be 'fixture' or unset, not {kind!r}")
-    from portfoliosight.data.providers.tiingo import TiingoProvider
-    from portfoliosight.data.providers.tsp import TspProvider
-
-    return {download.BUDGETED_PROVIDER: TiingoProvider(), download.TSP_PROVIDER: TspProvider()}
+def _build_and_publish(
+    store: store_mod.Store,
+    generation: str,
+    d_g: date,
+    build: BuildFn,
+    tick: Clock,
+    status: dict[str, Any],
+    errors: list[dict[str, str]],
+) -> None:
+    """Write ``generation.json`` if absent, build the missing preset tensors, and switch the
+    pointer only when every one of them exists."""
+    if not store.exists(generation_key(generation)):
+        store_mod.put_json(
+            store, generation_key(generation), _generation_meta(generation, d_g, tick())
+        )
+    seconds, built, complete = _build_presets(store, generation, build, errors)
+    status["preset_build_seconds"] = seconds
+    status["preset_tensors_built"] = built
+    if not complete:
+        errors.append({"step": "publish", "error": "not every preset tensor exists; not published"})
+        logger.error("generation %s is incomplete and was not published", generation)
+        return
+    if not store.exists(presets_key(generation)):
+        body = presets_body(generation, d_g.isoformat(), store)
+        store_mod.put_json(store, presets_key(generation), body)
+    # Recorded before the switch: once the pointer moves, what it left is known.
+    outgoing = {"current": generation, "previous": _current(store)}
+    store_mod.put_json(store, PREVIOUS_KEY, outgoing)
+    pointer = {"generation": generation, "published_at": tick().isoformat()}
+    store_mod.put_json(store, CURRENT_KEY, pointer)
+    status["published"] = True
+    logger.info("published generation %s", generation)
 
 
 def _now_from_env() -> datetime:
@@ -382,42 +383,19 @@ def _now_from_env() -> datetime:
     return moment
 
 
-def _deadline_minutes_from_env() -> int:
-    """Minutes before the next scheduled start at which the tier 2 and 3 walk stops."""
-    raw = os.environ.get(DEADLINE_MINUTES_ENV, "").strip()
-    if not raw:
-        return DEFAULT_DEADLINE_MINUTES
-    try:
-        minutes = int(raw)
-    except ValueError:
-        minutes = -1
-    if not 0 <= minutes < 24 * 60:
-        raise ValueError(f"{DEADLINE_MINUTES_ENV} must be an integer in [0, 1440), not {raw!r}")
-    return minutes
-
-
 def main() -> int:
-    """The container entry point: 0 when the run's generation is published, else 1."""
+    """The container entry point: 0 when the run's generation is published, else 1 (a run the
+    publish gate refused included)."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     try:
         store = store_mod.store_from_env()
-        providers = _providers_from_env()
         now = _now_from_env()
-        minutes = _deadline_minutes_from_env()
         EngineSettings.from_env()  # every build of the run reads it: refused before the first
-    except (
-        store_mod.StoreConfigError,
-        download.ProviderError,
-        SettingsError,
-        ValueError,
-        OSError,
-    ) as exc:
+    except (store_mod.StoreConfigError, SettingsError, ValueError, OSError) as exc:
         print(f"nightly not run: {exc}", file=sys.stderr)
         return 2
     try:
-        status = run(
-            store=store, now=now, providers=providers, deadline_minutes_before_next=minutes
-        )
+        status = run(store=store, now=now)
     except Exception as exc:
         # Logged here, redacted: the interpreter's own traceback would print an error text,
         # and any credential in it, as it is.

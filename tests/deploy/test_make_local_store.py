@@ -5,11 +5,15 @@ from __future__ import annotations
 import stat
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
+from portfoliosight.data import lake as lake_mod
 from portfoliosight.data import manifest as manifest_mod
+from portfoliosight.data.calendar import generation_date
 from portfoliosight.data.store import LocalStore
 from portfoliosight.jobs.fixture_store import TSP_CORE, fixture_asof
+from portfoliosight.jobs.publish_gate import publish_allowed
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "make_local_store.py"
@@ -63,3 +67,20 @@ def test_store_is_seeded_unpublished_and_open_to_the_container_uid(tmp_path):
         assert stat.S_IMODE(path.stat().st_mode) & 0o777 == 0o777, path
     for path in (target / "prices" / "VTI.parquet", target / "meta" / "manifest.json"):
         assert stat.S_IMODE(path.stat().st_mode) & 0o666 == 0o666, path
+
+
+def test_the_local_nightly_may_publish_the_fixture_day(tmp_path):
+    """The local container run (PS_FIXED_NOW 2026-10-13 02:00 PDT, so D_G is the fixture's
+    last day) must pass the publish gate: the store carries a synthetic lake record of a run
+    that started after that day's close and vouches it, and no lake entry that would change
+    the catalog."""
+    target = tmp_path / "local-store"
+    assert _run(target).returncode == 0
+    store = LocalStore(target)
+    overlay = lake_mod.load_lake(store)
+    allowed, reason = publish_allowed(overlay, fixture_asof())
+    assert allowed, reason
+    assert overlay.symbols == {}
+    assert generation_date(datetime.fromisoformat("2026-10-13T02:00:00-07:00")) == fixture_asof()
+    lake_json = target / "meta" / "lake.json"
+    assert stat.S_IMODE(lake_json.stat().st_mode) & 0o666 == 0o666

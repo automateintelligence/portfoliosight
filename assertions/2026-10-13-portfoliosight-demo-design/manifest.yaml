@@ -235,7 +235,7 @@ assertions:
     level: spec
     kind: property
   - id: A-PS-30
-    claim: "The nightly writes meta/G/generation.json once, builds each missing preset tensor with D_G, switches meta/current.json only after all 18 keys exist, resumes an interrupted run without rewriting anything under meta/G/, skips building when current.json already points at G, deletes generations older than the previous one, and marks TSP stale (not failed) when the tsp.gov fetch breaks."
+    claim: "The nightly writes meta/G/generation.json once, builds each missing preset tensor with D_G, switches meta/current.json only after all 18 keys exist, resumes an interrupted run without rewriting anything under meta/G/, skips building when current.json already points at G, deletes generations older than the previous one, fetches no prices (no provider, no network), and publishes only when the lake record allows it (the lake run started after D_G's session closed and vouches D_G or later); with no lake record, an earlier start or an older vouched date it publishes nothing and current.json stays as it was."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_30_generation_publish_atomic.py"
     setup: ""
     teardown: ""
