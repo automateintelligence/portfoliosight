@@ -258,3 +258,13 @@ Run by Marshal -wsl-22 on QSE main ed5789af. All four lines DIFFERENT, so no rea
 - PS #223 merged as a120229 under Jeff's 2026-12-14 self-merge ruling (state/decisions.md:159); its locked-check change was approved as PS-Div-Q7 a. Pre-merge at 5babb65 (main merged in): full pytest 2448 passed, 5 skipped; ruff, format, pyright clean; 0 threads. PS-Div-Q17 is settled. Worktree and branch removed.
 - Still waiting: #225 on PS-Div-Q15; #221 and #224 on PS-Div-Q16 and Q18; #228 after them (needs an e2e run). Real lake load on PS-Div-Q22.
 - PS-Div-Q16 answered a (Marshal's call, not Jeff's word; Jeff may overrule): #224's overlap limit accepted as stated; the fix is issue #233 (pin every build to one sync), a separate small PR. PS-Div-Q17 withdrawn. #224 waits only on PS-Div-Q18. #228's e2e full run needs no ask; start it through suite-slot when #228 is next.
+
+## 2026-12-22 evening
+
+- Merged under the self-merge ruling: #235 (6c53e4f), #221 (f6a433b), #224 (6bfee39; full suite on 4105e93: 2633 passed, 5 skipped; ruff, format, pyright clean; 0 threads). Follow-up for #224: issue #233.
+- QSE #210 merged (80f96ff8): no bar dated the run day is stored. QSE main is protected from today: every QSE change, docs included, goes through a PR with the ready-to-merge label.
+- #225: A-PS-65's pytest leg ran past 3000 s again (3000.16 s, load 3.5 to 8.6 on 12 cores); the other legs passed. Waits on PS-Div-Q23 (rec a: 4500 s).
+- #228: main merged with aedf0e7 as the merge base (only smoke.sh and .frozen conflicted), README at 60 lines, A-PS-02/03/04/07/10/48 refrozen, A-PS-06 and A-PS-14 dropped, gate intact. Full suite and e2e running.
+- QSE #211 (load everything, Alpaca as third source) stays draft until Jeff's go. Dry run of 275 symbols with the recommended fund rules: 150 load, 83 flagged, 42 already in the lake. Fund rules: PS-QSE-Q30, Q36.
+- QSE PR #217: the 61 flagged stocks and ETFs by cause. Schwab subtracts special dividends as a fixed dollar amount (HSBC $1.05 to the cent, 2006 to 2024; RIO; BHP); yfinance scales earlier prices by a fixed factor for corporate actions (BHP 1.1210); thin ETFs' early days missing from Schwab; launch days; recent dividends yfinance lacks; four ADRs a session apart in 2007. Board: PS-Div-Q24 to Q27; up to 36 of 61 clear if all four are a. Open: code traces for JNK/TIP's double-listed dividend and NTSX/SCHA/MTSUY's expected start.
+- QSE laptop daily job has crashed since Dec 21 (QSE #199's exchange_calendars import, missing from the cron's Python); fix is board q33 with Jeff.
