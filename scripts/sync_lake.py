@@ -365,10 +365,34 @@ def _state_value_ok(key: str, value: Any) -> bool:
             _state_value_ok("last_capture", day) and isinstance(bar, dict)
             for day, bar in value.items()
         )
-    if key == "flagged":  # written only while flagged, always with its reasons
-        reasons = value.get("reasons") if isinstance(value, dict) else None
-        return isinstance(reasons, list) and all(isinstance(r, str) for r in reasons)
+    if key == "flagged":  # written only while flagged (QSE lake_start.py: flag_symbol)
+        return _flag_ok(value)
     return False
+
+
+def _texts(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _flag_ok(value: Any) -> bool:
+    """A flag record of exactly the shape QSE writes: since, kind, reasons, checks (reason ->
+    lines), third_source (text or null) and files."""
+    if not isinstance(value, dict) or set(value) != _FLAG_KEYS:
+        return False
+    checks = value["checks"]
+    return (
+        _state_value_ok("last_capture", value["since"])
+        and value["since"] is not None
+        and isinstance(value["kind"], str)
+        and _texts(value["reasons"])
+        and isinstance(checks, dict)
+        and all(isinstance(k, str) and _texts(v) for k, v in checks.items())
+        and (value["third_source"] is None or isinstance(value["third_source"], str))
+        and _texts(value["files"])
+    )
+
+
+_FLAG_KEYS = frozenset({"since", "kind", "reasons", "checks", "third_source", "files"})
 
 
 def _state_top_ok(key: str, value: Any) -> bool:

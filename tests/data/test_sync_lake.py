@@ -2078,6 +2078,22 @@ def test_a_new_format_top_level_value_qse_does_not_write_is_refused(tmp_path, to
         sync_lake.read_lake_run(lake)
 
 
+# STB's flag as QSE #211 writes it (tests/fixtures/qse_state/new).
+FLAG = {
+    "since": "2026-10-12",
+    "kind": "stock",
+    "reasons": ["coverage_gap"],
+    "checks": {"coverage_gap": ["sessions missing"]},
+    "third_source": None,
+    "files": ["flagged/schwab/STB.parquet"],
+}
+
+
+def test_flag_matches_the_fixture():
+    doc = json.loads((QSE_STATE / "new" / "_corporate_actions_state.json").read_text())
+    assert doc["symbols"]["STB"]["flagged"] == FLAG
+
+
 @pytest.mark.parametrize(
     "row",
     [
@@ -2086,6 +2102,13 @@ def test_a_new_format_top_level_value_qse_does_not_write_is_refused(tmp_path, to
         {"flagged": None},
         {"flagged": "coverage_gap"},
         {"flagged": {"reasons": "coverage_gap"}},
+        {"flagged": {"reasons": ["coverage_gap"]}},
+        {"flagged": {**FLAG, "since": 42}},
+        {"flagged": {**FLAG, "kind": None}},
+        {"flagged": {**FLAG, "checks": {"coverage_gap": "x"}}},
+        {"flagged": {**FLAG, "third_source": 3}},
+        {"flagged": {**FLAG, "files": "flagged/schwab/STB.parquet"}},
+        {"flagged": {**FLAG, "extra": 1}},
         {"refused_bars": []},
         {"refused_bars": {"2026-10-09": 111.5}},
         {"refused_bars": {"Oct 9": {"stored_close": 1.0}}},
