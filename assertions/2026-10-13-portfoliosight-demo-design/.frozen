@@ -385,9 +385,9 @@
       }
     },
     "A-PS-65": {
-      "entry": "93a4b526f26023b599d248fbeb2bf34f71097bc5152830e9b51026af0f0775aa",
+      "entry": "738a6d0299488f4f93aac2c9af1170cc2de30de9fb6e6822deb287fb206977b0",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_65_quality_gates_docs.py": "12b85aab6bc9fc169ba1d1add1d1489dcea02e3dc7b3631247abd0f344dffbcd"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_65_quality_gates_docs.py": "631af893ed8968997c2f70f60a3ca6833d16d78b7927c05ada7bc5c8cf3158ee"
       }
     },
     "A-PS-66": {
