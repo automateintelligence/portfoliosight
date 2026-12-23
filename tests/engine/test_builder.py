@@ -171,9 +171,17 @@ def test_schema_accepts_the_build_and_is_not_permissive(fixture_tensor):
     assert schema["additionalProperties"] is False
     assert set(schema["required"]) == set(schema["properties"]) == set(fixture_tensor)
     validate_tensor(fixture_tensor)
+    # Each defect below is a change at one place in the document, rejected (or allowed) by the
+    # schema's rule for that place whatever the size of the arrays around it; walking the full
+    # 48 x 32 document for every one of them took most of a minute. The defects are applied to a
+    # build on a small grid, which has every field, and which must itself be valid. (The two
+    # documents give the same validation errors, path by path, for every defect and every
+    # allowed change here.)
+    small = build_tensor(fixture_inputs("5y", **SMALL_BOTH))
+    validate_tensor(small)
 
     def broken(change) -> dict:
-        doc = copy.deepcopy(fixture_tensor)
+        doc = copy.deepcopy(small)
         change(doc)
         return doc
 

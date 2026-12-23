@@ -31,12 +31,39 @@ class _Counting:
         return attribute
 
 
+@pytest.fixture(scope="module")
+def build_record() -> dict:
+    """What the module's one real build wrote: ``store`` and ``cache`` map a file's path under the
+    store's and the scratch cache's directory to its bytes. Empty until the first ``built``."""
+    return {}
+
+
 @pytest.fixture
-def built(store, generation, api_env) -> dict:
-    """A real tensor of the three-fund portfolio, written to the store the client reads."""
+def built(store, generation, api_env, build_record, tmp_path) -> dict:
+    """A real tensor of the three-fund portfolio, written to the store the client reads.
+
+    The first test of the module runs the build. A build is a pure function of the fixture store,
+    so every other test is given the files that build wrote (the tensor, the volatility model, and
+    what it left in the scratch cache) in its own store and cache, as a build of its own would.
+    """
     funds = [{"id": fund, "min": None, "max": None} for fund in MENU]
     uhash = universe_hash(funds)
-    build_job(store, generation, uhash, "1y", funds)
+    cache = tmp_path / "cache"
+    if not build_record:
+        before = set(store.list())
+        build_job(store, generation, uhash, "1y", funds)
+        build_record["store"] = {key: store.get(key) for key in set(store.list()) - before}
+        build_record["cache"] = {
+            path.relative_to(cache).as_posix(): path.read_bytes()
+            for path in cache.rglob("*")
+            if path.is_file()
+        }
+    else:
+        for key, data in build_record["store"].items():
+            store.put(key, data)
+        for name, data in build_record["cache"].items():
+            (cache / name).parent.mkdir(parents=True, exist_ok=True)
+            (cache / name).write_bytes(data)
     return json.loads(store.get(tensor_key(generation, uhash, "1y")))
 
 

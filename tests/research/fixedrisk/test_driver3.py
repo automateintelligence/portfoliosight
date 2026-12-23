@@ -166,10 +166,25 @@ def test_v3_parent_digest_and_settings(inputs, tmp_path):
     assert all(t.protocol == 3 and t.calls == CALLS and not t.stability for t in tasks)
 
 
-def test_v3_job_runs_and_resumes_and_refuses_mismatched_settings(inputs, tmp_path):
+def test_v3_job_runs_and_resumes_and_refuses_mismatched_settings(inputs, tmp_path, monkeypatch):
     months = data.schedule(inputs, fakes.ALPHA)[-1:]
     parent = make_parent_v3(inputs, tmp_path, months)
     kw: dict[str, Any] = dict(workers=0, snapshot_dir="/snap", inputs_loader=LOADER, poll=0.0)
+    # A task is deterministic (seeded banks, no clock in its output), so the rerun of the same task
+    # is handed the output of the first run: the job still calls the task a second time, which is
+    # counted, and writes its files again; the search is not paid for twice.
+    real_run_task = driver3.run_task
+    outputs: dict[tuple[str, str, str], Any] = {}
+    runs: list[tuple[str, str, str]] = []
+
+    def run_task_once(task_inputs, spec, task_hooks):
+        key = (spec.menu, spec.month, spec.engine)
+        if key not in outputs:
+            outputs[key] = real_run_task(task_inputs, spec, task_hooks)
+        runs.append(key)
+        return outputs[key]
+
+    monkeypatch.setattr(driver3, "run_task", run_task_once)
     result = driver.run_job(tmp_path, "research2003", "replay", **kw)
     assert result.status == "complete" and result.tasks_done == 1
     job = tmp_path / "research2003_replay"
@@ -182,6 +197,7 @@ def test_v3_job_runs_and_resumes_and_refuses_mismatched_settings(inputs, tmp_pat
     restamp(columns, "an-earlier-digest")
     rerun = driver.run_job(tmp_path, "research2003", "replay", **kw)
     assert rerun.status == "complete"
+    assert runs == [("research2003", months[0], "replay")] * 2  # the task ran, then ran again
     starts = [ln for ln in (job / "progress.log").read_text().splitlines() if " start: " in ln]
     assert "0 already done, 1 to run" in starts[-1]
     assert pq.read_schema(columns).metadata[driver3.DIGEST_KEY] == parent["digest"].encode()
