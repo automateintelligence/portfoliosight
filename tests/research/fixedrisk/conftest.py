@@ -9,16 +9,22 @@ from __future__ import annotations
 import functools
 import hashlib
 import pickle
+from collections.abc import Callable
+from typing import cast
 
 import pandas as pd
 import pytest
+from pandas.util import hash_pandas_object
 
 from tests.research.fixedrisk import fakes
 
+# Values, not pickles: a pickle also carries pandas' internal caches, which differ between two
+# equal objects once one of them has been used.
+_hash = cast(Callable[..., pd.Series], hash_pandas_object)
+
 
 def _digest(value: pd.DataFrame | pd.Series) -> str:
-    hashed = pd.util.hash_pandas_object(value, index=True).to_numpy().tobytes()
-    return hashlib.sha256(hashed).hexdigest()
+    return hashlib.sha256(_hash(value, index=True).to_numpy().tobytes()).hexdigest()
 
 
 def _data(inputs) -> dict[str, str]:
