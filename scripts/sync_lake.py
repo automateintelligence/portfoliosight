@@ -120,8 +120,12 @@ STATE_FILE = "_corporate_actions_state.json"
 # the code may not name that library as a word (tests/test_hygiene.py).
 YAHOO_PRICED = "y" + "finance"
 # The keys QSE's ``save_book`` writes (``total_return_lake.py``: ``_state_row``); a key outside
-# them refuses the state file, so a misspelled ``price_source`` cannot pass as absent.
-STATE_KEYS = frozenset({"generated_at", "started_at", "symbols"})
+# them refuses the state file, so a misspelled ``price_source`` cannot pass as absent. Both
+# formats are read: before QSE #205 (vouched dates only in ``_adjusted_through.json``) and from
+# #205 on (``vouched_in_state``, ``revision`` and each row's own ``adjusted_through``; #211 adds
+# ``flagged``). The vouched dates are still taken only from ``_adjusted_through.json``, the
+# published file, so a date the state holds but QSE withholds (a flag, a hold) is never served.
+STATE_KEYS = frozenset({"generated_at", "started_at", "symbols", "vouched_in_state", "revision"})
 STATE_ROW_KEYS = frozenset(
     {
         "last_capture",
@@ -143,6 +147,10 @@ STATE_ROW_KEYS = frozenset(
         "history_unverified",
         "historical_splits_source",
         "uncounted_actions",
+        "repaired_sessions",
+        "refused_bars",
+        "flagged",
+        "adjusted_through",
     }
 )
 # The sync windows (America/Los_Angeles, weekdays): each starts when a QSE lake run starts and
@@ -348,8 +356,27 @@ def _state_value_ok(key: str, value: Any) -> bool:
         return value is None or isinstance(value, bool)
     if key == "conflict_attempts":
         return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-    if key == "uncounted_actions":
+    if key in ("uncounted_actions", "repaired_sessions"):
         return isinstance(value, list) and all(isinstance(item, dict) for item in value)
+    if key == "adjusted_through":  # written only for a vouched symbol, so never null
+        return value is not None and _state_value_ok("last_capture", value)
+    if key == "refused_bars":  # session -> what was refused that day
+        return isinstance(value, dict) and all(
+            _state_value_ok("last_capture", day) and isinstance(bar, dict)
+            for day, bar in value.items()
+        )
+    if key == "flagged":  # written only while flagged, always with its reasons
+        reasons = value.get("reasons") if isinstance(value, dict) else None
+        return isinstance(reasons, list) and all(isinstance(r, str) for r in reasons)
+    return False
+
+
+def _state_top_ok(key: str, value: Any) -> bool:
+    """A top-level state value of the type QSE's ``save_book`` writes (from #205)."""
+    if key == "revision":
+        return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    if key == "vouched_in_state":
+        return value is True
     return False
 
 
@@ -382,6 +409,9 @@ def read_price_sources(lake: Path, generated_at: datetime) -> frozenset[str]:
     unknown = sorted(set(doc) - STATE_KEYS)
     if unknown:
         raise LakeUnreadable(f"{path}: unknown key(s) {', '.join(unknown)}")
+    for key in ("revision", "vouched_in_state"):
+        if key in doc and not _state_top_ok(key, doc[key]):
+            raise LakeUnreadable(f"{path}: {key} {doc[key]!r} is not what QSE writes")
     if "started_at" in doc and _aware_time(doc["started_at"]) is None:
         raise LakeUnreadable(
             f"{path}: started_at {doc['started_at']!r} is not a time with a UTC offset"

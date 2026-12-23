@@ -1,0 +1,75 @@
+{
+ "generated_at": "2026-12-23T16:16:43.588987+00:00",
+ "symbols": {
+  "BLK": {
+   "blocked": "adj_base_gap",
+   "conflict": null,
+   "conflict_attempts": 0,
+   "conflict_origin": null,
+   "expects_dividends": null,
+   "frozen": false,
+   "gaps_accepted_through": null,
+   "last_capture": null,
+   "last_reconcile": null,
+   "last_reconcile_failed": null,
+   "needs_repair": null,
+   "provisional_hold_logged": null,
+   "retired_after": null,
+   "retry_after": null,
+   "schwab_lower_logged": null
+  },
+  "FUNDX": {
+   "blocked": null,
+   "conflict": null,
+   "conflict_attempts": 0,
+   "conflict_origin": null,
+   "expects_dividends": null,
+   "frozen": false,
+   "gaps_accepted_through": null,
+   "historical_splits_source": "yfinance",
+   "history_unverified": "yfinance prices with no independent history, owner-accepted",
+   "last_capture": null,
+   "last_reconcile": null,
+   "last_reconcile_failed": null,
+   "needs_repair": null,
+   "price_source": "yfinance",
+   "provisional_hold_logged": null,
+   "repaired_sessions": [
+    {
+     "date": "2024-05-01",
+     "schwab": null,
+     "source": "yfinance",
+     "why": "schwab_gap",
+     "yfinance": 10.5
+    }
+   ],
+   "retired_after": null,
+   "retry_after": null,
+   "schwab_lower_logged": null,
+   "uncounted_actions": [
+    {
+     "date": "2019-04-09",
+     "ratio": 1.0431,
+     "source": "yfinance"
+    }
+   ]
+  },
+  "VTI": {
+   "blocked": null,
+   "conflict": null,
+   "conflict_attempts": 0,
+   "conflict_origin": null,
+   "expects_dividends": true,
+   "frozen": false,
+   "gaps_accepted_through": null,
+   "last_capture": "2026-10-09",
+   "last_reconcile": null,
+   "last_reconcile_failed": null,
+   "needs_repair": null,
+   "provisional_hold_logged": null,
+   "retired_after": null,
+   "retry_after": null,
+   "schwab_lower_logged": null
+  }
+ }
+}
