@@ -104,3 +104,5 @@ def test_the_checked_in_file_is_valid_for_the_symbols_the_lake_sync_covers():
     covered = {symbol for symbol in load_tiers().info() if not is_tsp(symbol)}
     got = withheld_mod.load_withheld(withheld_mod.WITHHELD_FILE, covered)
     assert got["CTVA"].reason() == "price error under repair; no data since 2026-03-20"
+    assert got["HYD"].reason() == "price error under repair; no data since 2018-12-28"
+    assert got["KR"].reason() == "price error under repair; no data since 2022-10-20"

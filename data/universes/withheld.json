@@ -9,6 +9,16 @@
     "good_through": "2026-05-06",
     "since": "2026-11-26"
   },
+  "HYD": {
+    "note": "price error under repair",
+    "good_through": "2018-12-28",
+    "since": "2026-12-23"
+  },
+  "KR": {
+    "note": "price error under repair",
+    "good_through": "2022-10-20",
+    "since": "2026-12-23"
+  },
   "STNE": {
     "note": "price error under repair",
     "good_through": "2026-03-24",
