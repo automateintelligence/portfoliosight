@@ -5,20 +5,23 @@
 FROM python:3.12-slim AS build
 WORKDIR /src
 COPY pyproject.toml uv.lock README.md ./
-COPY portfoliosight ./portfoliosight
 COPY qse ./qse
 # The dependencies of `.[api]` go to /install, at the versions and hashes in uv.lock: `uv export
 # --locked` fails the build when the lock is out of date with pyproject.toml, and pip refuses any
-# file whose hash is not in the lock. Change a version with `uv lock`, never here. The package
-# itself runs from /app, next to the repository's data files it reads by relative path, so its
-# installed copy is dropped here; `qse` stays in /install (it runs from site-packages, with its
-# lock file as package data).
+# file whose hash is not in the lock. Change a version with `uv lock`, never here. They are
+# installed before `portfoliosight` is copied, so this layer is rebuilt only when the lock, the
+# project metadata or the pulled `qse` files change, not on every commit (issue #240).
 RUN pip install --no-cache-dir uv==0.8.12 \
     && uv export --locked --no-dev --extra api --no-emit-project --output-file /tmp/requirements.txt \
     && pip install --no-cache-dir --require-hashes --no-deps --prefix=/install \
         -r /tmp/requirements.txt \
-    && pip install --no-cache-dir --no-deps --prefix=/install . \
-    && rm -rf /install/lib/python3.12/site-packages/portfoliosight /tmp/requirements.txt
+    && rm /tmp/requirements.txt
+# The package itself runs from /app, next to the repository's data files it reads by relative
+# path, so its installed copy is dropped here; `qse` stays in /install (it runs from
+# site-packages, with its lock file as package data).
+COPY portfoliosight ./portfoliosight
+RUN pip install --no-cache-dir --no-deps --prefix=/install . \
+    && rm -rf /install/lib/python3.12/site-packages/portfoliosight
 
 FROM python:3.12-slim
 RUN groupadd --gid 10001 app \
