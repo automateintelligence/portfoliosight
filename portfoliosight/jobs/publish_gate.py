@@ -18,7 +18,7 @@ from portfoliosight.data.calendar import session_close
 from portfoliosight.data.lake import LakeOverlay
 
 
-def _started(raw: str) -> datetime | None:
+def started_instant(raw: str) -> datetime | None:
     """The run's start as an aware UTC instant, ``None`` when ``raw`` is not one."""
     try:
         moment = datetime.fromisoformat(raw)
@@ -27,7 +27,7 @@ def _started(raw: str) -> datetime | None:
     return moment.astimezone(UTC) if moment.tzinfo is not None else None
 
 
-def _day(raw: str | None) -> date | None:
+def vouched_day(raw: str | None) -> date | None:
     """An ISO date, ``None`` when ``raw`` is not one."""
     if raw is None:
         return None
@@ -46,7 +46,7 @@ def publish_allowed(overlay: LakeOverlay, d_g: date) -> tuple[bool, str]:
             "the lake record has no started_at (the start of its last price run): "
             "nothing is published"
         )
-    started = _started(overlay.started_at)
+    started = started_instant(overlay.started_at)
     if started is None:
         return False, (
             f"the lake record's started_at {overlay.started_at!r} is not a time with a UTC "
@@ -58,7 +58,7 @@ def publish_allowed(overlay: LakeOverlay, d_g: date) -> tuple[bool, str]:
             f"the lake run started at {started.isoformat()}, not after the close of "
             f"{d_g.isoformat()} at {close.isoformat()}: nothing is published"
         )
-    latest = _day(overlay.vouched_through)
+    latest = vouched_day(overlay.vouched_through)
     if latest is None:
         return False, (
             f"the lake record's vouched_through {overlay.vouched_through!r} is not a date: "

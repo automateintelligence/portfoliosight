@@ -1062,7 +1062,7 @@ bash scripts/install_sync_lake_cron.sh                      # one line, both win
 
 Check that `meta/migration.json` exists and read the count of served entries that still have an old source.
 
-**O7. The build (P4).** After D3 and the P4 merge: `make deploy-backend`. The next morning: `curl -s https://portfoliosight.ai/api/health` shows `asof` equal to the previous session; the KS-001 log shows no outside price request; then remove the Tiingo key from the KS-001 secrets file.
+**O7. The build (P4).** After D3 and the P4 merge, and only once the laptop's lake sync runs #221 or later: `make deploy-backend`. A backend with the publish gate refuses every publish while `meta/lake.json` lacks `started_at` and `vouched_through`, which only the sync from #221 on writes, and the TSP funds then get no prices; `make deploy-backend` stops with the reason when they are missing (`scripts/check_lake_gate_ready.py`). On 2026-12-23 the laptop ran 1d101e5c and the live record had neither. The next morning: `curl -s https://portfoliosight.ai/api/health` shows `asof` equal to the previous session; the KS-001 log shows no outside price request; then remove the Tiingo key from the KS-001 secrets file.
 
 **O8. Decide D3,** and if yes, order the gate change for the named checks.
 
