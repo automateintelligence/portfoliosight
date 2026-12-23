@@ -15,7 +15,7 @@ PS_ENV_FILE ?= $(HOME)/.secrets/portfoliosight.env
 SHA ?= $(shell git rev-parse HEAD)
 LOAD_ENV = set -a; . "$(PS_ENV_FILE)"; set +a
 
-.PHONY: deploy deploy-frontend deploy-backend smoke check-pushed
+.PHONY: deploy deploy-frontend deploy-backend smoke check-pushed check-lake-gate
 
 deploy: deploy-backend deploy-frontend
 
@@ -25,10 +25,12 @@ deploy-frontend:
 # A commit whose nightly publishes behind the lake gate (#224) deploys only once the live lake
 # record carries started_at and vouched_through, which the laptop's sync writes from #221 on;
 # else every publish is refused and the TSP funds get no prices (scripts/check_lake_gate_ready.py).
-deploy-backend: check-pushed
+deploy-backend: check-pushed check-lake-gate
+	$(LOAD_ENV); bash scripts/deploy_ks001.sh "$(SHA)"
+
+check-lake-gate:
 	if git cat-file -e "$(SHA):portfoliosight/jobs/publish_gate.py" 2>/dev/null; then \
 	  $(LOAD_ENV); .venv/bin/python scripts/check_lake_gate_ready.py; fi
-	$(LOAD_ENV); bash scripts/deploy_ks001.sh "$(SHA)"
 
 check-pushed:
 	@git fetch -q github
