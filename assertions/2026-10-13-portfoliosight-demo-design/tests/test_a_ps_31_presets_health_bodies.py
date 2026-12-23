@@ -10,9 +10,12 @@ Pinned interface (the product must provide exactly this):
 - `portfoliosight.api.app.create_app(*, store, clock, build_fn, start_worker)` (shared pin);
   `PS_GATE_SECRET` from the environment; requests carry `x-ps-gate` and `CF-Connecting-IP`.
 - The published generation is produced here by the product's own nightly,
-  `portfoliosight.jobs.nightly.run(*, store, now, providers, build_fn=None)` (pinned in A-PS-30),
-  over 28 synthetic canonical records, with a fast `build_fn` that writes placeholder tensors
-  (this assertion reads presets and health only). `now` = 2026-10-08 02:00 America/Los_Angeles,
+  `portfoliosight.jobs.nightly.run(*, store, now, build_fn=None)` (pinned in A-PS-30: no price
+  provider, publishes only behind the lake gate), over 28 synthetic canonical records and a
+  made-up lake record `meta/lake.json` that passes the gate, with a fast `build_fn` that writes
+  placeholder tensors (this assertion reads presets and health only). Setup changed 2026-12-21
+  (owner decision PS-Div-Q14; docs/reviews/2026-12-21_gate-change_a-ps-31-lake-setup.md); the
+  claim is unchanged. `now` = 2026-10-08 02:00 America/Los_Angeles,
   so G = "2026-10-07-" + `portfoliosight.engine.ENGINE_VERSION`.
 - `data/presets.json`: JSON whose preset objects (a top-level list, or a list under `presets`)
   carry `id` and `name`.
@@ -425,79 +428,42 @@ class _Builder:
         return None
 
 
-class _FakeProvider:
-    """A PriceProvider (spec §5.1) that replays the seeded records, or fails on demand."""
-
-    def __init__(self, name, frames, *, fail=False):
-        self.name, self._frames, self._fail = name, frames, fail
-        self.calls: list[str] = []
-
-    def fetch_daily(self, symbol, start, end=None):
-        pd = _need("pandas")
-        self.calls.append(symbol)
-        if self._fail:
-            raise RuntimeError(f"gate fault: {self.name} fetch failed (HTTP 503)")
-        cols = ["close", "adj_close", "div_cash", "split_factor"]
-        if symbol not in self._frames:
-            return pd.DataFrame(columns=cols, index=pd.DatetimeIndex([], name="date"), dtype=float)
-        df = self._frames[symbol]
-        out = pd.DataFrame({"close": df["close"].to_numpy()}, index=pd.DatetimeIndex(df["date"]))
-        out["adj_close"] = out["close"]
-        out["div_cash"] = 0.0
-        out["split_factor"] = 1.0
-        out.index.name = "date"
-        out = out[out.index >= pd.Timestamp(start)]
-        return out if end is None else out[out.index <= pd.Timestamp(end)]
-
-    def fetch_meta(self, symbol):
-        self.calls.append(symbol)
-        if self._fail:
-            raise RuntimeError(f"gate fault: {self.name} fetch failed (HTTP 503)")
-        if symbol not in self._frames:
-            return None
-        df = self._frames[symbol]
-        fields = {"name": f"{symbol} gate fund", "kind": "tsp" if self.name == "tsp" else "etf"}
-        fields |= {"first_date": df["date"].iloc[0].date(), "last_date": df["date"].iloc[-1].date()}
-        try:
-            meta_cls = importlib.import_module("portfoliosight.data.providers.base").SymbolMeta
-            return meta_cls(**fields)
-        except Exception:
-            return types.SimpleNamespace(**fields)
+# The XNYS session of D_G (Wednesday 2026-10-07) closed at 16:00 EDT, 20:00 UTC.
+LAKE_STARTED_AFTER_CLOSE = "2026-10-08T01:05:00+00:00"  # 18:05 PT, the evening run
+LAKE_SAVED = "2026-10-08T01:40:00+00:00"
 
 
-def _providers(frames, *, tsp_fails=False) -> dict:
-    tiingo = {s: f for s, f in frames.items() if not s.startswith("TSP-")}
-    tsp = {s: f for s, f in frames.items() if s.startswith("TSP-")}
-    return {
-        "tiingo": _FakeProvider("tiingo", tiingo),
-        "tsp": _FakeProvider("tsp", tsp, fail=tsp_fails),
-    }
+def _lake_record(store):
+    """Write `meta/lake.json` as the laptop sync does (the A-PS-30 pin): every non-TSP catalog
+    entry, taken from the lake (`source: lake`) and vouched through its last date, by a run that
+    started after D_G's close, so the nightly's lake gate lets G publish."""
+    symbols = {}
+    for sym, entry in _manifest_symbols(store).items():
+        if sym.startswith("TSP-"):
+            continue
+        through = entry["last_date"]
+        symbols[sym] = entry | {"source": "lake", "adjusted_through": through, "digest": "gate"}
+    record = {"generated_at": LAKE_SAVED, "synced_at": LAKE_SAVED, "symbols": symbols}
+    record["vouched_through"] = max(e["adjusted_through"] for e in symbols.values())
+    record["started_at"] = LAKE_STARTED_AFTER_CLOSE
+    store.put("meta/lake.json", json.dumps(record).encode())
 
 
 def _nightly_env(store, monkeypatch, tmp_path):
-    """Scratch cache, a dummy provider key, and a provider budget that never makes the job sleep."""
+    """Scratch cache and no price provider setting."""
     monkeypatch.setenv("PS_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setenv("PS_CACHE_MAX_MB", "300")
-    monkeypatch.setenv("TIINGO_API_KEY", "gate-not-a-real-key")
-    monkeypatch.setenv("PS_PROVIDER_REQ_PER_HOUR", "9000")
-    monkeypatch.setenv("PS_PROVIDER_REQ_PER_DAY", "90000")
-    monkeypatch.setenv("PS_PROVIDER_SYMBOLS_PER_MONTH", "100000")
-    limits = {"provider": "tiingo", "tier": "power", "req_per_hour": 9000, "req_per_day": 90000}
-    limits |= {
-        "unique_symbols_per_month": 100000,
-        "measured_on": "2026-10-07",
-        "method": "documented",
-    }
-    store.put("meta/provider_limits.json", json.dumps(limits).encode())
+    for name in ("TIINGO_API_KEY", "PS_NIGHTLY_PROVIDERS", "PS_FIXTURE_DIR"):
+        monkeypatch.delenv(name, raising=False)
 
 
-def _run_nightly(store, providers, build_fn, *, interrupted=False):
+def _run_nightly(store, build_fn, *, interrupted=False):
     """Call the pinned nightly entry point; an `_Interrupt` is the only tolerated exception."""
     run = getattr(_need("portfoliosight.jobs.nightly"), "run", None)
     if run is None:
         pytest.fail("A-PS-31 red: portfoliosight.jobs.nightly.run is missing")
     try:
-        run(store=store, now=NOW, providers=providers, build_fn=build_fn)
+        run(store=store, now=NOW, build_fn=build_fn)
     except _Interrupt:
         if not interrupted:
             raise
@@ -524,9 +490,10 @@ def _published_app(tmp_path, monkeypatch):
     g = _generation_id()
     store = _new_store(tmp_path)
     _nightly_env(store, monkeypatch, tmp_path)
-    frames = _seed_catalog(store, _guide_ids() + TSP_CORE, _sessions(D_G, N_ROWS))
+    _seed_catalog(store, _guide_ids() + TSP_CORE, _sessions(D_G, N_ROWS))
+    _lake_record(store)
     builder = _Builder(store, g, D_G)
-    _run_nightly(store, _providers(frames), builder)
+    _run_nightly(store, builder)
     assert not builder.unreadable, (
         f"build_fn arguments carry no hash/lookback: {builder.unreadable[:2]}"
     )

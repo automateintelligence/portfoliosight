@@ -7,21 +7,21 @@
       }
     },
     "A-PS-02": {
-      "entry": "e7ba34879f1f5ea23b3b494d61216bd76db5b33307c4f8221e1464dc9e2891f2",
+      "entry": "300f2aadeb0c92580106bc46cef6a01643daa0db68ad08cde008d502905cfabd",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_02_tr_index_from_actions.py": "8849a52f4218f8e4bd35bb83e0793de42a11165e4e3cca00aaad55a511764442"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_02_tr_index_from_actions.py": "212ba86bc17da38a2267057483f998182ef2020986c92ccd51bbbb2ea4202726"
       }
     },
     "A-PS-03": {
-      "entry": "aa63cdf28436062e79d7a54e020bfbb6a9b5439f984923a4c2de9896f117ac9c",
+      "entry": "c27bd1f057cb0e32f598543ec9c5e436291b7ade7dd215e2d7320d7f96adf777",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_03_splice_without_seam.py": "4d2fe505620a5b320a0620146f014c4544d08182b5b711bd9307dbec7659fa74"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_03_splice_without_seam.py": "294f7bedf674d4a74ce8e83cecd3532e58f60abf996542f7130f09f578d6eed1"
       }
     },
     "A-PS-04": {
-      "entry": "c6967fb1043d1a1688ece8cf9eebdc2dffa5be2713f0d81eee4d4e3734b852b5",
+      "entry": "09d4ea15a939e1681e570701b43d629948ff96e28f14331061bbbc4ca0f22bfb",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_04_seed_from_lake.py": "b8ccdf2e1800ac4eedd6f77f752053bfb1293319d87a6ae9dd8812ad39d537f8"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_04_seed_from_lake.py": "2593bd4e1ef44563d50fadeaebfdec3bfa0cd7677531cecb9800311871fda0fa"
       }
     },
     "A-PS-05": {
@@ -30,10 +30,16 @@
         "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_05_missing_stays_missing.py": "7633df7e8e23055cf6623236db6c60140f253c64d32f5f12cfcaadaee60eec08"
       }
     },
-    "A-PS-07": {
-      "entry": "71786761b9f218615dacabcc37de832a825c401620b99a8c3b71d8684ec7f0f3",
+    "A-PS-06": {
+      "entry": "40ff86b46b7a57474d85cfda7e2d965e599e36b5557fcae5b0739e4e2d54d550",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_07_served_means_current.py": "421742b61455d56794011f8420a366383215df2f27af60a4c43f6e5ff22846ce"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_06_budget_ledger.py": "eb70cba0cc4b5eb6246b2136bb112032ebde2dfadc79b7a0f6c3b0f9b8cb34ae"
+      }
+    },
+    "A-PS-07": {
+      "entry": "81b77fdd0fc74ff15f45f0114a6f5f22f1cb95bd91bc995751d717bb5118d9d7",
+      "files": {
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_07_served_means_current.py": "7cc04fc5184e5cc9d860094f1afc5a6e452c52e26cce5c920e66cc40e99a6270"
       }
     },
     "A-PS-08": {
@@ -49,9 +55,9 @@
       }
     },
     "A-PS-10": {
-      "entry": "6159ccca907c527c4604246fa2aac4c7c53587c6be20b542f3c768fd60c7a82f",
+      "entry": "11fd01b79fd7e267ad88d243f475c6c18b54c8df9e25bf0e0171f59f1fde7d98",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_10_allowed_hosts_and_redaction.py": "9e50442da297515af7201c0524125dbf8427124c2b54410cb67651dfed721cad"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_10_allowed_hosts_and_redaction.py": "249e6906fdcf5c81966cc36ead4acf8a0f0179d491d630743aa29c1fa2e82e3f"
       }
     },
     "A-PS-11": {
@@ -70,6 +76,12 @@
       "entry": "b38c94e8683ebf79c8463c709164642871292b08aad2aa20fc85c51c7a785481",
       "files": {
         "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_13_r2_store_verify_live.py": "1bee5f2dee5d48bce961e2b1ffc4ae5133d8fe0f05a700b62d35479beb7bb039"
+      }
+    },
+    "A-PS-14": {
+      "entry": "4a736e625d29c83560d3984bb17457d3c88c328601d902f3c6f17a9a03b2535b",
+      "files": {
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_14_tiingo_live_and_measure_limits.py": "f3f64560dec396876871d33f2d523254b70bcffc836a91dd1eff8662dd6fc89f"
       }
     },
     "A-PS-15": {
@@ -169,9 +181,9 @@
       }
     },
     "A-PS-31": {
-      "entry": "37f8953ee3e55dc351ebdb3395e04fa8c0b7f6f65dc2e4c7bb505c10ff3ba810",
+      "entry": "cf4273f45d673e077626fdc9eca1dce7b3f8c1afb1ab6504d501c5fbfa7b4c3f",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_31_presets_health_bodies.py": "7bca606f48f42b36295cb65b9356bbf2979248846b7354ebfb10c5c580939031"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_31_presets_health_bodies.py": "feaaab0fd01b9ad44e146b5320df509593d73b0955fe65d5b5d186c1f0b48322"
       }
     },
     "A-PS-32": {
@@ -195,13 +207,13 @@
     "A-PS-35": {
       "entry": "822f7421de64c86bc2afac6b7bce855a15b8504ee68fa76362ae2b5f7c5d3b0f",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_35_amounts_weights_trades.py": "01051edde17e6c6f0dd6be72be3e5e1163dc756ae39c9218efa4f971c1f395ac"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_35_amounts_weights_trades.py": "ec4fd46a36df818af4aaebeb97dc62a188097946ded3f6a301191716981c9c81"
       }
     },
     "A-PS-36": {
       "entry": "2b2425ff76389030cf46c7fa6fe22570d3f48f47516247b3abfc87243558f391",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_36_url_codec_roundtrip.py": "9f1eee13eca889beb23f7f411f1f0632ebe41ae03e339c31f61d62299e0e0ab5"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_36_url_codec_roundtrip.py": "4835471c26bab0c4b825c899fbd140cb06864de5bf4c7657e2aaf4a15cbfe77c"
       }
     },
     "A-PS-37": {
@@ -265,15 +277,15 @@
       }
     },
     "A-PS-47": {
-      "entry": "86ba8b8201e7505e7795e143e25268d0c01909aabce7c5b16a0e763823b4489c",
+      "entry": "964f18ae56581669d7ec256af0b496142bb9c29ab819f0f6aa09846767ab0266",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_47_diversification_word.py": "4041aa385fc26c630f761e603768dea70d10a9d1006fd1d7d6121b585310a520"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_47_diversification_word.py": "f449d04f9bccbac78b0bfb8ea94c33a2c777bcf22a0e07320d8e23bdfd2932c7"
       }
     },
     "A-PS-48": {
-      "entry": "592d50d9d27d9b042dce0d928a54c89450ea50aa94be4f86fb57c8a9203eabc7",
+      "entry": "d64b28f742541610e0bdfe077cfabd077963d237d715e0f53d6f4954aa5c0c7e",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_48_plain_language_disclaimer.py": "b18a2c05c5e27312f4ba9d1a88f6c473926f219f897a23ad6679d10327ef9e32"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_48_plain_language_disclaimer.py": "846082b793422a818d4dc95522371b135158994c13418471eef4f0502df04843"
       }
     },
     "A-PS-49": {
@@ -291,7 +303,7 @@
     "A-PS-51": {
       "entry": "299a46c91a999c852c409a1011b726e7b41cbfbcbc7bfd1dfb723abecc3fb777",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_51_url_reproduces_view.py": "135cd6b3315be600c1a35e8020122ed91307e5e56ed63a54040ad6339a861fa6"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_51_url_reproduces_view.py": "7e60f66c42f459b719d7b04653f1612d1eb9bdfd93130480851fd8c0a4b2e500"
       }
     },
     "A-PS-52": {
@@ -303,7 +315,7 @@
     "A-PS-53": {
       "entry": "797235b6d349863ea7d8833162fac64402dfe2344516d2cf61f1452871725ca8",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_53_caps_inline_validation.py": "77bdcc0ff23d6ed2f2cf11eea1d933a830ac4fcf79199142d055e044d7c15640"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_53_caps_inline_validation.py": "b115cfc0253d8c9144bec1e9351bbab3d4d5c8f9bfedf4278b56443b4152aa23"
       }
     },
     "A-PS-54": {
@@ -319,15 +331,15 @@
       }
     },
     "A-PS-56": {
-      "entry": "17dfdf0754510b0a69ece611a83906f7f8614b9a6ee9a6e4b320c3a26d473ec9",
+      "entry": "0e303047fa9ecf4b2c0f0e0982c48238e5648ea15e409e6242f208a56a7eabeb",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_56_presets_tensors_from_r2.py": "73b5b0dbcc3791a5cfff5f02b595194df0364ae98fe90f950e399879d2107e7f"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_56_presets_tensors_from_r2.py": "fd052baa58e249ca78689d6f263dadd56ee87c1d54ed48aefe4c611a76add887"
       }
     },
     "A-PS-57": {
-      "entry": "0ad426c8b56ea9fb66894fc57c488f0255ffb084c1431eff0092dc8a3366bdef",
+      "entry": "2b7c36f73ecff7b6d80e2df8b886ceff17ff8c3f4104423b0f6c1443858b404b",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_57_nightly_fresh.py": "036cde28f3ab1da4fce5b5622e9819790a9f42ae05ff73ed4f7c44669fa988a1"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_57_nightly_fresh.py": "d9eff3f36cff4627bfdc5c20d25b7889e4c2beed821ee8ced6364c63a924d3b7"
       }
     },
     "A-PS-58": {
@@ -337,9 +349,9 @@
       }
     },
     "A-PS-59": {
-      "entry": "460c54c5a39b4c39bf9f9cf632335172f2d197c5a0d3a89cadf3bf351827d8ab",
+      "entry": "a4e601d5e6d28b79a45e0ba441451a9215ecf013b8e149bcbb93b31a66d42e1f",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_59_served_symbols_current.py": "b520d3e5e0d6115b82e3d50e34cc38c23ab5e91b242c78ec4afdd75461f3b43b"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_59_served_symbols_current.py": "610d703562be1754e776845e3ac6500d0af95158de25640f548845f63b5714fe"
       }
     },
     "A-PS-60": {
@@ -357,7 +369,7 @@
     "A-PS-62": {
       "entry": "77559955018c0a750e2c2e3155f7302716f69030b4c9a8ab3836b1c30cee29d9",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_62_tsp_and_custom_menu_prod.py": "f5b22c7b9f9d1a5d1f273656b3b321960d2d597848b0d17c97682733c498f83b"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_62_tsp_and_custom_menu_prod.py": "2842cc7946ca999c66cc052b53021012225063fa84047a0faa9801c93adf7541"
       }
     },
     "A-PS-63": {
@@ -398,7 +410,7 @@
     }
   },
   "sources": {
-    "docs/specs/2026-10-13-portfoliosight-demo-design.assertions.md": "4c5a9a4bf43274003bbdf02d08567f75fb4918f8a56fc2b082f369b3acf8e179"
+    "docs/specs/2026-10-13-portfoliosight-demo-design.assertions.md": "33c5cf1eb67d7c785bdff0a788e5060fe7dbe8aa4fbb9b05a2dcb585a4f2589b"
   },
   "sources_via": "gate",
   "version": 1

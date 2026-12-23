@@ -276,4 +276,17 @@ describe("admin link and tier", () => {
     expect((await share(31, adminCookie)).status).toBe(202);
     expect((await share(101, adminCookie)).status).toBe(400);
   });
+
+  it("GET /api/tier has no login field while the tester login is off or unset", async () => {
+    const worker = await loadWorker();
+    for (const login of [undefined, "off", "1"]) {
+      const e = makeEnv({ PS_LOGIN: login });
+      for (const headers of [{}, { cookie: adminCookie }] as Array<Record<string, string>>) {
+        const res = await call(worker, e.env, `${SITE}/api/tier`, { headers });
+        const text = await res.text();
+        expect(Object.keys(JSON.parse(text) as object), String(login)).toEqual(["tier", "menu_max"]);
+        expect(text).not.toContain("login");
+      }
+    }
+  });
 });
