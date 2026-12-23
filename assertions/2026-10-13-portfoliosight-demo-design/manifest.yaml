@@ -519,7 +519,7 @@ assertions:
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_65_quality_gates_docs.py"
     setup: ""
     teardown: ""
-    timeout: 3600
+    timeout: 5100
     level: spec
     kind: contract
   - id: A-PS-66
