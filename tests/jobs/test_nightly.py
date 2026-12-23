@@ -757,6 +757,9 @@ def test_a_preset_fund_the_catalog_does_not_serve_is_set_aside_and_the_run_still
     generation after it is served must use it (a published generation is never rewritten)."""
     store = unpublished
     _only_the_research_preset(monkeypatch)
+    # Which funds a tensor holds does not depend on the engines; the entry-point test below builds
+    # both for every preset.
+    monkeypatch.setenv("PS_ENGINES", "replay")
     research = {p.id: p for p in preset_definitions()}["research2003"]
     uhash = universe_hash(preset_funds(research))
     _set_wmt(store, served=False)
@@ -807,12 +810,14 @@ def test_a_preset_fund_the_catalog_does_not_serve_is_set_aside_and_the_run_still
 
 
 def test_every_preset_tensor_ends_on_the_generation_day_with_each_served_funds_close(
-    unpublished, generation, d_g
+    unpublished, generation, d_g, monkeypatch
 ):
     """The store holds the D_G session of every preset fund. The tensors are built from it,
     whatever tier the universe files put a fund in; WMT, not served (its stale seed record)
     and set aside, is not checked."""
     store = unpublished
+    # The day a tensor ends on does not depend on the engines; the entry-point test builds both.
+    monkeypatch.setenv("PS_ENGINES", "replay")
     _set_wmt(store, served=False)
     funds = list(dict.fromkeys(fund for preset in preset_definitions() for fund in preset.funds))
     ends = {store_mod.get_record(store, fund)["date"].iloc[-1].date() for fund in funds}
