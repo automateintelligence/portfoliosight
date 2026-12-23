@@ -175,15 +175,15 @@
       }
     },
     "A-PS-30": {
-      "entry": "ca3e2ac360382b70e606155056e86c5b951eba411a438dfafe6f64388501ec96",
+      "entry": "e1231677e3316e15d3db410842bbffa24fb96937e354c1a939fba4c01ae21a23",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_30_generation_publish_atomic.py": "b2a59be3f234e9175a05b72e8b24d204cfe254ec5a1106521c260f1ae4a8b80e"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_30_generation_publish_atomic.py": "b639e756707417f40fdf06739a01308a30f3190d5bccaa1244b3404b6f93d592"
       }
     },
     "A-PS-31": {
       "entry": "cf4273f45d673e077626fdc9eca1dce7b3f8c1afb1ab6504d501c5fbfa7b4c3f",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_31_presets_health_bodies.py": "e1e93205795d388af7dd51905a37201f73d9b492a27a7094009cd50e32fa9f8f"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_31_presets_health_bodies.py": "feaaab0fd01b9ad44e146b5320df509593d73b0955fe65d5b5d186c1f0b48322"
       }
     },
     "A-PS-32": {
@@ -410,7 +410,7 @@
     }
   },
   "sources": {
-    "docs/specs/2026-10-13-portfoliosight-demo-design.assertions.md": "7eec3196ecbb2d76f83d758a5743e84ac4268ce42b09ab61b8107c0006dbbe13"
+    "docs/specs/2026-10-13-portfoliosight-demo-design.assertions.md": "33c5cf1eb67d7c785bdff0a788e5060fe7dbe8aa4fbb9b05a2dcb585a4f2589b"
   },
   "sources_via": "gate",
   "version": 1
