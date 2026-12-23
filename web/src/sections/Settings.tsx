@@ -19,6 +19,8 @@ type Props = {
   problem: string | null;
   /** Set in admin mode (engines spec 6.2): the menu limit it allows. */
   adminMenuMax: number | null;
+  /** The tester login's state from `/api/tier` (otp-login spec 4.4, 4.8): "Sign out" only when "access". */
+  login?: "off" | "access";
   onLookback: (lookback: LookbackId) => void;
   onGhost: (lookback: LookbackId) => void;
   onCaps: (caps: Cap[]) => void;
@@ -60,7 +62,7 @@ export function validateCaps(ids: string[], draft: Draft, defaultMaxPct: number)
   return errors;
 }
 
-export function Settings({ tensor, lookback, ghosts, caps, unavailable, details, showNoLimits, busy, problem, adminMenuMax, onLookback, onGhost, onCaps, onNoLimitsLine, onShare }: Props) {
+export function Settings({ tensor, lookback, ghosts, caps, unavailable, details, showNoLimits, busy, problem, adminMenuMax, login = "off", onLookback, onGhost, onCaps, onNoLimitsLine, onShare }: Props) {
   const uid = useId();
   const funds = tensor.universe.funds;
   const ids = funds.map((f) => f.id);
@@ -158,6 +160,12 @@ export function Settings({ tensor, lookback, ghosts, caps, unavailable, details,
           <Share2 size={15} aria-hidden="true" />
           <span>Copy or email the link</span>
         </button>
+        {login === "access" && (
+          <p style={{ marginTop: 18 }}>
+            {/* Cloudflare serves this path at the edge: it ends the Access session and shows its login */}
+            <a href="/cdn-cgi/access/logout">{plain.signOut}</a>
+          </p>
+        )}
       </div>
       <div className="set-block" style={{ gridColumn: "1 / -1" }}>
         <h3 className="heading">Limits per fund</h3>
