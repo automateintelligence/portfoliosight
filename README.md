@@ -27,10 +27,8 @@ assertions/             the frozen done-gate for the spec (never edited)
 
 ```
 uv sync --locked --python 3.12 --extra api --extra dev      # installs exactly uv.lock into .venv
-# research scripts: their own environment (the tests require yfinance to be absent from this one):
-#   UV_PROJECT_ENVIRONMENT=/tmp/ps-research uv sync --locked --python 3.12 --extra research
-# Change a version: uv lock --upgrade-package NAME, then regenerate the byte-exact fixtures
-# (scripts/make_fixtures.py, scripts/build_tensor.py) if they differ.
+# research scripts (yfinance, kept out of .venv): UV_PROJECT_ENVIRONMENT=/tmp/ps-research uv sync --locked --python 3.12 --extra research
+# Change a version: uv lock --upgrade-package NAME; regenerate fixtures (scripts/make_fixtures.py, build_tensor.py) if they differ
 source .venv/bin/activate        # every command below is run from the repository root
 ruff check . && ruff format --check . && pyright .
 pytest --cov=portfoliosight --cov-report=term-missing      # live tests need PS_LIVE_TESTS=1
@@ -47,21 +45,16 @@ scripts/deploy_ks001.sh <sha>    # build and start the service on KS-001; same c
   the catalog and every tensor. KS-001 keeps nothing but a 300 MB scratch cache.
 - `/mnt/d/portfoliosight-data` on the laptop is the backup of the bucket (`scripts/r2_backup.sh`,
   nightly from cron; `--restore` copies it back). With the drive unmounted the backup stops and says so.
-- The lake is QSE's price store, the WSL working copy
-  `~/tft-quantile-forecaster/data/tft/raw/eodhd/datalake_us_core/`; `/mnt/d/tft-quantile-forecaster` is only
-  QSE's mirror of it, and nothing here writes to either.
-- Prices come from the lake (Schwab prices, yfinance dividends and splits, checked by QSE), copied to the
-  bucket by `scripts/sync_lake.py` (weekday laptop cron: a morning window, and an evening one once QSE's
-  evening run is on), which also fetches the TSP funds
-  from tsp.gov. The nightly job on KS-001 fetches no prices: it rebuilds the three ready-made menus
-  (`data/presets.json`) for six lookbacks and publishes a generation only when the lake's run is as new as
-  the generation date and every tensor exists. Rules: spec §5.2, §5.4, §5.6, amended by
-  `docs/specs/2026-11-16-single-price-source-design.md`.
+- The lake is QSE's price store, the WSL working copy `~/tft-quantile-forecaster/data/tft/raw/eodhd/datalake_us_core/`;
+  `/mnt/d/tft-quantile-forecaster` is only QSE's mirror of it, and nothing here writes to either.
+- Prices come from the lake (Schwab prices, yfinance dividends and splits, checked by QSE); `scripts/sync_lake.py` copies them
+  and the tsp.gov TSP funds to the bucket (weekday laptop cron: a morning window, an evening one once QSE's evening run is on).
+  The nightly job on KS-001 fetches no prices: it rebuilds the three ready-made menus (`data/presets.json`) for six lookbacks and
+  publishes only when the lake's run is as new as the generation date and every tensor exists. Rules: spec §5.2, §5.4, §5.6,
+  amended by `docs/specs/2026-11-16-single-price-source-design.md`.
 
 ## Deployment
 
-- A Cloudflare Worker (`web/worker`, `web/wrangler.jsonc`) serves the page, reads tensors from R2,
-  forwards builds and sends the share email. The only human check is Cloudflare's own; while
-  `PS_PRIVATE_PREVIEW` is `"1"` the Worker also requires the gate secret.
-- The build service runs on KS-001 in one container (`deploy/docker-compose.yml`, 4 CPUs,
-  1536 MB) behind a cloudflared tunnel; a systemd timer runs the nightly job.
+- A Cloudflare Worker (`web/worker`, `web/wrangler.jsonc`) serves the page, reads tensors from R2, forwards
+  builds and sends the share email; besides Cloudflare's own check, `PS_PRIVATE_PREVIEW="1"` requires the gate secret.
+- The build service: one KS-001 container (`deploy/docker-compose.yml`, 4 CPUs, 1536 MB) behind a cloudflared tunnel; a systemd timer runs the nightly job.
