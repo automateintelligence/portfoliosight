@@ -272,3 +272,10 @@ Run by Marshal -wsl-22 on QSE main ed5789af. All four lines DIFFERENT, so no rea
 - Before the devbox reboot: #225 at cadd2ae has 4500 s / outer 5100 s, note `docs/reviews/2026-12-22_gate-change_a-ps-65-timeout-4500.md`, A-PS-65 refrozen; A-PS-65 run still to do, then merge. #228 at ff42f5e (web/tests/copy.test.ts:141 drops the retired sentence); Python suite green on 55f3d83 (2542 passed, 1 skipped), web tests + build + e2e rerun to confirm after reboot, then merge. Q26 check run on the devbox: 2,367 of 2,974 Schwab-missing days are zero-volume same-close days in yfinance; thin ETFs yes, 2007 ADRs no (`~/inventory/qse-pr211-dry-run-2026-12-22/no_trade_check*.{py,txt}`; refreeze.py copied there too).
 - Next after reboot: #228 web checks and merge; A-PS-65 on #225 and merge; Q24-Q27 into QSE #211; suite profiling PR.
 - #228 merged as d73c349 (Tiingo retired): vitest 822 passed, e2e:local 144 passed on ff42f5e; 0 threads. #225 needs main merged in (README and .frozen will overlap) before its A-PS-65 run.
+
+## 2026-12-23 night
+
+- #225 merged as af4cab4: A-PS-65 4500 s (PS-Div-Q23 a), 10 passed in 3551 s at load 10-12 with the three single-thread variables set; without them 26 research tests fail on their guard. PS-Div-Q28: put the variables into the check's command.
+- QSE #211: PS-Div-Q24 to Q27 built (Tasks Q4.10 to Q4.13), Codex three rounds plus a focused check on the NVS shape commit, blank-Yahoo-row fix, frozen at 039db486. Laptop dry run at da34177c (run date 2026-12-22): 178 load, 55 flagged, 42 kept with the fund recommendations; stocks and ETFs 77 load, 33 flagged. Rerun at 039db486 pending (only NVS and BHP should change); then the ready label; merge on Jeff's go.
+- Follow-up QSE branch feat/lake-followups: stray Schwab rows before a year-long gap (NTSX, SCHA; Marshal tier 1). PS-Div-Q29 (payout listed on two dates: JNK, TIP, CWB, VGK) open. DB, LYG, BHP before 2015, ASML stay flagged (Marshal tier 1).
+- Slow-test profiling: agent running, separate PR.
