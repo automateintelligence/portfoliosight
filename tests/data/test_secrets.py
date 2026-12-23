@@ -67,7 +67,7 @@ def test_filter_rewrites_tokens_and_configured_values(msg, args, expected):
 
 
 def test_filter_reads_named_secrets_from_the_environment(monkeypatch):
-    monkeypatch.setenv("TIINGO_API_KEY", "ZZ-SENTINEL-KEY-ZZ")
+    monkeypatch.setenv("PUSHOVER_TOKEN", "ZZ-SENTINEL-KEY-ZZ")
     record = _record("fetching with ZZ-SENTINEL-KEY-ZZ")
     secrets.RedactingFilter().filter(record)
     assert record.getMessage() == "fetching with [redacted]"
@@ -86,14 +86,14 @@ def test_install_redaction_is_idempotent(caplog):
 
 
 def test_redacted_traceback_keeps_the_trace_and_drops_the_secret(monkeypatch):
-    monkeypatch.setenv("TIINGO_API_KEY", "tiingo-key-abcdef123456")
+    monkeypatch.setenv("PUSHOVER_TOKEN", "pushover-key-abcdef123456")
 
     def failing():
-        raise RuntimeError("GET failed with Authorization: Token tiingo-key-abcdef123456")
+        raise RuntimeError("POST failed with Authorization: Token pushover-key-abcdef123456")
 
     with pytest.raises(RuntimeError) as caught:
         failing()
     text = secrets.redacted_traceback(caught.value)
     assert text.startswith("Traceback (most recent call last):")
     assert "in failing" in text and text.endswith("Token [redacted]")
-    assert "tiingo-key-abcdef123456" not in text
+    assert "pushover-key-abcdef123456" not in text

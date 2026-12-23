@@ -14,7 +14,6 @@ SECRETS_SCRIPT = ROOT / "scripts" / "ks001_secrets.sh"
 INGRESS_SCRIPT = ROOT / "scripts" / "cloudflared_ingress.sh"
 
 HOST_KEYS = [
-    "TIINGO_API_KEY",
     "CLOUDFLARE_ACCOUNT_ID",
     "CLOUDFLARE_R2_ACCESS_KEY_ID",
     "CLOUDFLARE_R2_SECRET_ACCESS_KEY",
@@ -26,7 +25,6 @@ LAPTOP_ONLY_KEYS = [
     "MAILCHANNELS_DKIM_PRIVATE_KEY",
 ]
 VALUES = {
-    "TIINGO_API_KEY": "tiingo-value-1",
     "CLOUDFLARE_ACCOUNT_ID": "account-value-2",
     "CLOUDFLARE_R2_ACCESS_KEY_ID": "r2-id-value-3",
     "CLOUDFLARE_R2_SECRET_ACCESS_KEY": "r2-secret-value-4",
@@ -104,7 +102,7 @@ def _no_value(text: str) -> bool:
     return not any(value in text for value in (*VALUES.values(), GENERATED))
 
 
-def test_secrets_sends_only_the_five_host_keys_as_plain_lines(tmp_path):
+def test_secrets_sends_only_the_four_host_keys_as_plain_lines(tmp_path):
     box = SecretsBox(tmp_path)
     done = box.run()
     assert done.returncode == 0, done.stderr
@@ -159,7 +157,7 @@ def test_secrets_appends_on_a_new_line_when_the_file_has_no_final_newline(tmp_pa
 
 
 def test_ensure_gate_secret_is_local_only(tmp_path):
-    box = SecretsBox(tmp_path, drop=("PS_GATE_SECRET", "TIINGO_API_KEY"))
+    box = SecretsBox(tmp_path, drop=("PS_GATE_SECRET",))
     done = box.run("--ensure-gate-secret")
     assert done.returncode == 0, done.stderr
     assert not box.called()

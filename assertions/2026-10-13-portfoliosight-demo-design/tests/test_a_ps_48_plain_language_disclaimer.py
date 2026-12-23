@@ -355,7 +355,7 @@ const TECHNICAL = [
 ];
 const ADVICE_LINE = "Historical math, not investment advice.";
 const DISCLAIMER =
-  "PortfolioSight is an educational tool. All figures are mathematical results computed from historical prices and are hypothetical; past performance does not predict future results. Nothing here is investment, tax or legal advice, and no output is a recommendation to buy or sell anything. PortfolioSight is not registered with the SEC, FINRA or any other regulator. You remain solely responsible for your decisions. Price data: Tiingo and tsp.gov.";
+  "PortfolioSight is an educational tool. All figures are mathematical results computed from historical prices and are hypothetical; past performance does not predict future results. Nothing here is investment, tax or legal advice, and no output is a recommendation to buy or sell anything. PortfolioSight is not registered with the SEC, FINRA or any other regulator. You remain solely responsible for your decisions.";
 const CTA_URLS = ["https://option-spread-scanner.ingage-bd0.workers.dev", "https://automateintelligence.ai", "https://securitysight.ai"];
 const PRESETS = ["guide2017", "tsp"] as const;
 

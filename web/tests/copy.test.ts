@@ -138,7 +138,7 @@ describe("copy (spec 3.6, 3.7)", () => {
 
   it("carries the compliance copy verbatim", () => {
     expect(copy.disclaimer).toBe(
-      "PortfolioSight is an educational tool. All figures are mathematical results computed from historical prices and are hypothetical; past performance does not predict future results. Nothing here is investment, tax or legal advice, and no output is a recommendation to buy or sell anything. PortfolioSight is not registered with the SEC, FINRA or any other regulator. You remain solely responsible for your decisions. Price data: Tiingo and tsp.gov.",
+      "PortfolioSight is an educational tool. All figures are mathematical results computed from historical prices and are hypothetical; past performance does not predict future results. Nothing here is investment, tax or legal advice, and no output is a recommendation to buy or sell anything. PortfolioSight is not registered with the SEC, FINRA or any other regulator. You remain solely responsible for your decisions.",
     );
     expect(copy.family.links.map((l) => l.href)).toEqual([
       "https://option-spread-scanner.ingage-bd0.workers.dev",

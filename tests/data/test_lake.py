@@ -1,25 +1,22 @@
-"""The lake as a source: its status rule, its overlay, and the provider walk that skips it."""
+"""The lake as a source: its status rule, its overlay, and the stores it is written through."""
 
 from __future__ import annotations
 
 import json
 from datetime import UTC, date, datetime, time
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from botocore.exceptions import ClientError
 
-from portfoliosight.data import download, refresh
 from portfoliosight.data import lake as lake_mod
 from portfoliosight.data import manifest as manifest_mod
 from portfoliosight.data import store as store_mod
 from portfoliosight.data import withheld as withheld_mod
 from portfoliosight.data.calendar import session_back
 from portfoliosight.data.store import LocalStore, R2Store
-from portfoliosight.data.universe import Tiers, parse_universe_lines
-from tests.data.test_download import RECORD_START, Clock, FakeProvider, _put_record
 
+RECORD_START = date(2025, 11, 3)
 D = date(2026, 3, 9)  # a Monday: D-10 sessions is Monday 2026-02-23
 
 
@@ -90,92 +87,6 @@ def test_apply_lake_replaces_restatuses_and_keeps_what_it_does_not_hold():
     assert (msft.source, msft.status) == ("lake", "ok")
     assert msft.reason is None
     assert msft.relies_on_yfinance is True  # its record still holds the lake's history
-
-
-def test_plan_refresh_leaves_lake_symbols_out():
-    d_g = date(2026, 3, 13)
-    behind = date(2026, 3, 2)
-    entries = {
-        "LAKE": {"source": "lake", "last_date": behind, "adjusted_through": behind},
-        "SEED": {"source": "seed", "last_date": behind, "adjusted_through": behind},
-    }
-    assert refresh.plan_refresh(entries, ["LAKE", "SEED"], d_g) == [("SEED", date(2026, 2, 23))]
-
-
-FEB27 = date(2026, 2, 27)
-
-
-def test_the_provider_walk_spends_nothing_on_lake_symbols_and_keeps_their_entries(tmp_path):
-    store = LocalStore(tmp_path / "store")
-    behind = date(2026, 2, 20)
-    for symbol in ("LAKE", "TIIN"):
-        _put_record(store, symbol, behind, behind)
-    base = {
-        symbol: {
-            "name": f"{symbol} Corp",  # named: no meta request
-            "kind": "stock",
-            "tier": 3,
-            "income": False,
-            "source": "seed+tiingo",
-            "first_date": RECORD_START.isoformat(),
-            "last_date": behind.isoformat(),
-            "adjusted_through": behind.isoformat(),
-            "status": "stale",
-            "reason": None,
-            "fetched_at": "2026-02-21T10:00:00+00:00",
-        }
-        for symbol in ("LAKE", "TIIN")
-    }
-    store_mod.put_json(store, manifest_mod.MANIFEST_KEY, {"symbols": base})
-    overlay = lake_mod.LakeOverlay(symbols={"LAKE": _lake_entry("LAKE", date(2026, 2, 26))})
-    store_mod.put_json(store, lake_mod.LAKE_KEY, overlay.to_json())
-
-    provider = FakeProvider(default_available=FEB27)
-    clock = Clock(FEB27, 13)
-    code = download.run(
-        "refresh",
-        store=store,
-        providers={"tiingo": provider},
-        clock=clock,
-        sleep=clock.sleep,
-        symbols=["LAKE", "TIIN"],
-    )
-    assert code == 0
-    assert [call[1] for call in provider.calls] == ["TIIN"]
-    entries = store_mod.get_json(store, manifest_mod.MANIFEST_KEY)["symbols"]
-    assert entries["LAKE"]["source"] == "lake" and entries["LAKE"]["status"] == "ok"
-    assert entries["TIIN"]["status"] == "ok"
-    listed = {
-        row["id"]: row["kind"]
-        for row in store_mod.get_json(store, manifest_mod.SYMBOLS_KEY)["symbols"]
-    }
-    assert listed == {"LAKE": "stock", "TIIN": "stock"}
-
-
-def test_a_catalog_write_carries_an_entry_the_sync_took_during_the_walk(tmp_path):
-    """The walk loaded the overlay before the sync wrote; its catalog write still carries it."""
-    store = LocalStore(tmp_path / "store")
-    store_mod.put_json(store, manifest_mod.MANIFEST_KEY, {"symbols": {}})
-
-    class Provider(FakeProvider):
-        def fetch_daily(self, symbol, start, end=None):
-            # The sync runs while the walk fetches.
-            overlay = lake_mod.LakeOverlay(symbols={"AAPL": _lake_entry("AAPL", FEB27)})
-            store_mod.put_json(store, lake_mod.LAKE_KEY, overlay.to_json())
-            return super().fetch_daily(symbol, start, end)
-
-    provider = Provider(default_available=FEB27)
-    clock = Clock(FEB27, 13)
-    download.run(
-        "catch-up",
-        store=store,
-        providers={"tiingo": provider},
-        clock=clock,
-        sleep=clock.sleep,
-        symbols=["NEWF"],
-    )
-    entries = store_mod.get_json(store, manifest_mod.MANIFEST_KEY)["symbols"]
-    assert entries["AAPL"]["source"] == "lake" and "NEWF" in entries
 
 
 def test_update_json_rereads_when_another_writer_got_in_first(tmp_path):
@@ -288,103 +199,6 @@ def test_started_at_round_trips_and_a_record_without_it_reads_as_none(tmp_path):
     assert (loaded.started_at, loaded.vouched_through) == ("5", "[]")
 
 
-def _stale_entries(symbols, behind: date) -> dict[str, dict]:
-    return {
-        symbol: {
-            "name": symbol,
-            "kind": "stock",
-            "tier": 3,
-            "income": False,
-            "source": "seed+tiingo",
-            "first_date": RECORD_START.isoformat(),
-            "last_date": behind.isoformat(),
-            "adjusted_through": behind.isoformat(),
-            "status": "stale",
-            "reason": None,
-            "fetched_at": "2026-02-21T10:00:00+00:00",
-        }
-        for symbol in symbols
-    }
-
-
-def test_a_symbol_the_sync_takes_mid_walk_is_neither_fetched_nor_written_over(tmp_path):
-    """The sync takes LAKE while the walk fetches FIRST, and SAME while the walk fetches SAME."""
-    store = LocalStore(tmp_path / "store")
-    behind = date(2026, 2, 20)
-    for symbol in ("FIRST", "LAKE", "SAME"):
-        _put_record(store, symbol, behind, behind)
-    store_mod.put_json(
-        store,
-        manifest_mod.MANIFEST_KEY,
-        {"symbols": _stale_entries(["FIRST", "LAKE", "SAME"], behind)},
-    )
-    lake_record = b"the lake's record"
-
-    class Provider(FakeProvider):
-        def fetch_daily(self, symbol, start, end=None):
-            taken = {"FIRST": "LAKE", "SAME": "SAME"}.get(symbol)
-            if taken is not None:  # the sync stores the record, then its overlay
-                store.put(store_mod.record_key(taken), lake_record)
-                overlay = lake_mod.load_lake(store)
-                overlay.symbols[taken] = _lake_entry(taken, date(2026, 2, 26))
-                store_mod.put_json(store, lake_mod.LAKE_KEY, overlay.to_json())
-            return super().fetch_daily(symbol, start, end)
-
-    provider = Provider(default_available=FEB27)
-    clock = Clock(FEB27, 13)
-    code = download.run(
-        "refresh",
-        store=store,
-        providers={"tiingo": provider},
-        clock=clock,
-        sleep=clock.sleep,
-        symbols=["FIRST", "LAKE", "SAME"],
-    )
-    assert code == 0
-    # LAKE never fetched; FIRST, which has no name, also gets its meta request, SAME does not.
-    assert provider.calls == [
-        ("daily", "FIRST", date(2026, 2, 13)),
-        ("meta", "FIRST", None),
-        ("daily", "SAME", date(2026, 2, 13)),
-    ]
-    assert store.get("prices/LAKE.parquet") == lake_record
-    assert store.get("prices/SAME.parquet") == lake_record  # the fetched tail was not written
-    entries = store_mod.get_json(store, manifest_mod.MANIFEST_KEY)["symbols"]
-    assert entries["LAKE"]["source"] == entries["SAME"]["source"] == "lake"
-    assert entries["FIRST"]["status"] == "ok"
-
-
-def test_a_missing_record_whose_refetch_cannot_be_stored_keeps_its_entry(tmp_path):
-    store = LocalStore(tmp_path / "store")
-    behind = date(2026, 2, 20)
-    store_mod.put_json(
-        store, manifest_mod.MANIFEST_KEY, {"symbols": _stale_entries(["GONE"], behind)}
-    )
-
-    class Refusing(LocalStore):
-        def put(self, key: str, data: bytes) -> None:
-            if key.startswith("prices/"):
-                raise OSError("disk full")
-            super().put(key, data)
-
-    refusing = Refusing(store.root)
-    provider = FakeProvider(default_available=FEB27)
-    clock = Clock(FEB27, 13)
-    report = download.RunReport()
-    download.run(
-        "refresh",
-        store=refusing,
-        providers={"tiingo": provider},
-        clock=clock,
-        sleep=clock.sleep,
-        symbols=["GONE"],
-        report=report,
-    )
-    assert report.exit_code == 1 and report.errors[0]["provider"] == "store"
-    entry = store_mod.get_json(store, manifest_mod.MANIFEST_KEY)["symbols"]["GONE"]
-    assert entry["last_date"] == entry["adjusted_through"] == behind.isoformat()
-
-
 def _write_fundamentals(lake, files: dict[str, str]) -> None:
     folder = lake / lake_mod.FUNDAMENTALS_DIR
     folder.mkdir(parents=True, exist_ok=True)
@@ -432,56 +246,6 @@ def test_lake_names_without_a_symbol_list_use_the_fundamentals_only(tmp_path):
     names = lake_mod.LakeNames(lake)
     assert names.listing == {}
     assert names.name("C") == "Citigroup Inc." and names.name("AAPL") is None
-
-
-def test_the_default_walk_spends_nothing_on_the_added_stocks_the_lake_keeps(tmp_path, monkeypatch):
-    """The QSE PortfolioSight list is in tier 3, so the nightly's own universe walk reaches it;
-    a stock the lake keeps costs no request there, and one it does not keep is fetched."""
-    behind = date(2026, 2, 20)
-    path = Path(__file__).resolve().parents[2] / "data" / "universes" / "qse_portfoliosight.txt"
-    added = [s for s, _ in parse_universe_lines(path.read_text(encoding="utf-8"))]
-    kept, unvouched = added[:2], added[2]
-    store = LocalStore(tmp_path / "store")
-    entries = {}
-    for symbol in (*kept, unvouched):
-        _put_record(store, symbol, behind, behind)
-        entries[symbol] = {
-            "name": f"{symbol} Corp",
-            "kind": "stock",
-            "tier": 3,
-            "income": False,
-            "source": "seed",
-            "first_date": RECORD_START.isoformat(),
-            "last_date": behind.isoformat(),
-            "adjusted_through": behind.isoformat(),
-            "status": "pending",
-            "reason": None,
-            "fetched_at": None,
-        }
-    store_mod.put_json(store, manifest_mod.MANIFEST_KEY, {"symbols": entries})
-    overlay = lake_mod.LakeOverlay(
-        symbols={symbol: _lake_entry(symbol, date(2026, 2, 26)) for symbol in kept}
-    )
-    store_mod.put_json(store, lake_mod.LAKE_KEY, overlay.to_json())
-    only_added = Tiers(
-        tier1=(), tier2=(), tier3=tuple(added[:3]), income=frozenset(), starter_slice=130
-    )
-    monkeypatch.setattr(download, "load_tiers", lambda: only_added)
-
-    provider = FakeProvider(default_available=FEB27)
-    clock = Clock(FEB27, 13)
-    code = download.run(
-        "refresh",
-        store=store,
-        providers={"tiingo": provider},
-        clock=clock,
-        sleep=clock.sleep,
-        tiers=(3,),
-    )
-    assert code == 0
-    assert [call[1] for call in provider.calls] == [unvouched]
-    now = store_mod.get_json(store, manifest_mod.MANIFEST_KEY)["symbols"]
-    assert {s: now[s]["source"] for s in kept} == dict.fromkeys(kept, "lake")
 
 
 HELD_THROUGH = date(2026, 2, 20)
@@ -561,71 +325,6 @@ def test_a_writer_that_ignores_the_withheld_mark_still_does_not_serve_it(good_th
     manifest = manifest_mod.Manifest(symbols={"CTVA": _served_ctva()})
     lake_mod.apply_lake(manifest, lake_mod.LakeOverlay.model_validate(overlay), D)
     assert manifest.symbols["CTVA"].status != "ok"
-
-
-def test_the_nightly_neither_fetches_nor_serves_a_withheld_symbol(tmp_path):
-    store = LocalStore(tmp_path / "store")
-    april1 = date(2026, 4, 1)  # the first run of a month retries unavailable symbols
-    behind = date(2026, 3, 20)
-    for symbol in ("CTVA", "TIIN"):
-        _put_record(store, symbol, behind, behind)
-    stored = store.get("prices/CTVA.parquet")
-    entries = _stale_entries(["TIIN"], behind)
-    entries["CTVA"] = {
-        **_served_ctva().model_dump(mode="json"),
-        "status": "unavailable",
-        "reason": HELD_REASON,
-    }
-    store_mod.put_json(store, manifest_mod.MANIFEST_KEY, {"symbols": entries})
-    overlay = lake_mod.LakeOverlay(symbols={"CTVA": _held_entry()})
-    store_mod.put_json(store, lake_mod.LAKE_KEY, overlay.to_json())
-
-    provider = FakeProvider(default_available=date(2026, 3, 31))
-    clock = Clock(april1, 10)
-    code = download.run(
-        "refresh",
-        store=store,
-        providers={"tiingo": provider},
-        clock=clock,
-        sleep=clock.sleep,
-        symbols=["CTVA", "TIIN"],
-    )
-    assert code == 0
-    assert {call[1] for call in provider.calls} == {"TIIN"}
-    assert store.get("prices/CTVA.parquet") == stored
-    ctva = store_mod.get_json(store, manifest_mod.MANIFEST_KEY)["symbols"]["CTVA"]
-    assert (ctva["source"], ctva["status"], ctva["reason"]) == ("lake", "unavailable", HELD_REASON)
-    listed = {row["id"] for row in store_mod.get_json(store, manifest_mod.SYMBOLS_KEY)["symbols"]}
-    assert "CTVA" not in listed
-
-
-def test_a_full_fetch_does_not_store_over_a_record_the_sync_held_during_the_fetch(tmp_path):
-    """The walk starts a full fetch of a symbol with no catalog dates; the sync holds it (the
-    owner withheld it) before the fetch returns: the fetched history is not stored."""
-    store = LocalStore(tmp_path / "store")
-    store_mod.put_json(store, manifest_mod.MANIFEST_KEY, {"symbols": {}})
-    held_record = b"the record the owner withheld"
-    store.put(store_mod.record_key("CTVA"), held_record)
-
-    class Provider(FakeProvider):
-        def fetch_daily(self, symbol, start, end=None):
-            overlay = lake_mod.LakeOverlay(symbols={"CTVA": _held_entry()})
-            store_mod.put_json(store, lake_mod.LAKE_KEY, overlay.to_json())
-            return super().fetch_daily(symbol, start, end)
-
-    provider = Provider(default_available=FEB27)
-    clock = Clock(FEB27, 13)
-    download.run(
-        "catch-up",
-        store=store,
-        providers={"tiingo": provider},
-        clock=clock,
-        sleep=clock.sleep,
-        symbols=["CTVA"],
-    )
-    assert store.get(store_mod.record_key("CTVA")) == held_record
-    ctva = store_mod.get_json(store, manifest_mod.MANIFEST_KEY)["symbols"]["CTVA"]
-    assert (ctva["source"], ctva["status"], ctva["reason"]) == ("lake", "unavailable", HELD_REASON)
 
 
 def test_apply_lake_keeps_a_lake_entry_the_overlay_no_longer_holds():

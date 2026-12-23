@@ -28,6 +28,11 @@ Inputs frozen:
   (years differing by more than 50 bp are flagged). Reconciliation of flagged years is a human
   decision recorded in the report, not done by this script.
 
+Since 2026-12-09 the script has no live Tiingo fetch (the provider is retired: single price source
+spec 2026-11-16, P5; owner decision PS-Div-Q19). A re-run takes the Tiingo frames from
+`--tiingo-cache DIR`, the pickles the original run kept (`<SYMBOL>_<D*>.pkl`), and stops with exit
+code 3 when one is missing. The FRED download is unchanged.
+
 Exit codes as the v1 script: 0 done, 2 bad argument or unsafe destination, 3 missing/invalid
 input or dirty repository, 4 hash mismatch while copying, 5 existing snapshot with other
 contents, 6 verification failure.
@@ -42,7 +47,6 @@ import io
 import json
 import os
 import platform
-import re
 import sys
 import uuid
 from collections.abc import Callable
@@ -109,27 +113,14 @@ FredFetch = Callable[[str], bytes]
 # ----------------------------------------------------------------------------- live fetchers
 
 
-def _tiingo_key() -> str:
-    key = os.environ.get("TIINGO_API_KEY", "")
-    if key:
-        return key
-    secrets = Path.home() / ".secrets" / "portfoliosight.env"
-    if secrets.is_file():
-        for line in secrets.read_text().splitlines():
-            found = re.match(r"\s*(?:export\s+)?TIINGO_API_KEY=(.*)", line)
-            if found:
-                return found.group(1).strip().strip("\"'")
-    raise FreezeError("TIINGO_API_KEY is not set (environment or ~/.secrets/portfoliosight.env)", 3)
-
-
-def tiingo_fetch(symbol: str, start: date, end: date) -> pd.DataFrame:
-    from portfoliosight.data.providers.tiingo import TiingoProvider
-
-    provider = TiingoProvider(api_key=_tiingo_key())
-    frame = provider.fetch_daily(symbol, start, end)
-    if frame.empty:
-        raise FreezeError(f"Tiingo returned no rows for {symbol} {start}..{end}", 3)
-    return frame
+def no_live_fetch(symbol: str, start: date, end: date) -> pd.DataFrame:
+    """The Tiingo provider is retired (single price source spec 2026-11-16, P5; owner decision
+    PS-Div-Q19): a run takes its provider frames from ``--tiingo-cache`` or stops here."""
+    raise FreezeError(
+        f"no saved Tiingo response for {symbol} through {end} in --tiingo-cache; "
+        "the live fetch is retired, so a re-run needs the pickles of the original run",
+        3,
+    )
 
 
 def fred_fetch(series: str) -> bytes:
@@ -619,7 +610,7 @@ def freeze(
     repo: Path = REPO,
     d_star: date = D_STAR,
     calendar_end: date = MIN_CALENDAR_END,
-    tiingo: TiingoFetch = tiingo_fetch,
+    tiingo: TiingoFetch = no_live_fetch,
     fred: FredFetch = fred_fetch,
     tiingo_cache: Path | None = None,
 ) -> Path:
@@ -695,7 +686,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mirror", type=Path, default=DEFAULT_MIRROR)
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     parser.add_argument("--repo", type=Path, default=REPO)
-    parser.add_argument("--tiingo-cache", type=Path, help="keep Tiingo responses between runs")
+    parser.add_argument(
+        "--tiingo-cache",
+        type=Path,
+        help="the saved Tiingo responses (`<SYMBOL>_<D*>.pkl`); a re-run needs them: no live fetch",
+    )
     parser.add_argument("--d-star", type=_iso_date, default=D_STAR)
     parser.add_argument("--calendar-end", type=_iso_date, default=MIN_CALENDAR_END)
     args = parser.parse_args(argv)

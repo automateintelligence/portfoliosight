@@ -15,7 +15,6 @@ from pathlib import Path
 
 DEFAULT_ENV_FILE = Path("~/.secrets/portfoliosight.env")
 SECRET_NAMES = (
-    "TIINGO_API_KEY",
     "CLOUDFLARE_API_TOKEN",
     "CLOUDFLARE_R2_ACCESS_KEY_ID",
     "CLOUDFLARE_R2_SECRET_ACCESS_KEY",

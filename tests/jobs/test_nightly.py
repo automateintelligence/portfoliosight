@@ -15,12 +15,10 @@ import pytest
 from portfoliosight.api import presets as presets_mod
 from portfoliosight.api.hashing import universe_hash
 from portfoliosight.api.presets import LOOKBACKS, preset_definitions, preset_funds, tensor_key
-from portfoliosight.data import download
 from portfoliosight.data import lake as lake_mod
 from portfoliosight.data import manifest as manifest_mod
 from portfoliosight.data import store as store_mod
 from portfoliosight.data.calendar import session_back
-from portfoliosight.data.providers.base import empty_frame
 from portfoliosight.engine import ENGINE_VERSION
 from portfoliosight.engine.tensor import validate_tensor
 from portfoliosight.jobs import nightly
@@ -32,26 +30,6 @@ TSP_CORE = ["TSP-G", "TSP-F", "TSP-C", "TSP-S", "TSP-I"]
 
 class _Interrupt(BaseException):
     """The process dying mid-run."""
-
-
-class _NoData:
-    """A provider with nothing: every symbol the store does not already hold stays empty."""
-
-    def __init__(self, name: str, error: Exception | None = None):
-        self.name, self.error = name, error
-        self.calls: list[str] = []
-
-    def fetch_daily(self, symbol, start, end=None):
-        self.calls.append(symbol)
-        if self.error is not None:
-            raise self.error
-        return empty_frame()
-
-    def fetch_meta(self, symbol):
-        self.calls.append(symbol)
-        if self.error is not None:
-            raise self.error
-        return None
 
 
 class _Recording:
@@ -870,62 +848,6 @@ def test_entry_point_refuses_a_bad_environment(unpublished, monkeypatch, capsys,
     assert nightly.main() == 2
     assert "nightly not run" in capsys.readouterr().err
     assert not unpublished.exists("meta/status.json")
-
-
-class _FailingPuts(_Recording):
-    """R2 answering 500 InternalError, retries spent, on the chosen keys."""
-
-    def __init__(self, inner, keys: set[str]):
-        super().__init__(inner)
-        self.failing = keys
-
-    def put(self, key, data):
-        if key in self.failing:
-            from botocore.exceptions import ClientError
-
-            raise ClientError(
-                {
-                    "Error": {"Code": "InternalError", "Message": "Please try again."},
-                    "ResponseMetadata": {"HTTPStatusCode": 500},
-                },
-                "PutObject",
-            )
-        return super().put(key, data)
-
-
-class _Tail(_NoData):
-    """One new session of prices for the chosen symbols, nothing for the rest."""
-
-    def __init__(self, name: str, rows: dict[str, tuple[Any, float]]):
-        super().__init__(name)
-        self.rows = rows
-
-    def fetch_daily(self, symbol, start, end=None):
-        self.calls.append(symbol)
-        if symbol not in self.rows:
-            return empty_frame()
-        day, close = self.rows[symbol]
-        return pd.DataFrame(
-            {"close": [close], "adj_close": [close], "div_cash": [0.0], "split_factor": [1.0]},
-            index=pd.DatetimeIndex([day], name="date"),
-        )
-
-
-def test_a_new_symbol_whose_record_write_fails_gets_no_entry(unpublished):
-    store: Any = _FailingPuts(unpublished._inner, {"prices/NEWF.parquet"})
-    rows = {"NEWF": (pd.Timestamp("2026-10-12"), 10.0)}
-    report = download.RunReport()
-    download.run(
-        "catch-up",
-        store=store,
-        providers={"tiingo": _Tail("tiingo", rows)},
-        clock=lambda: NOW,
-        sleep=lambda seconds: None,
-        symbols=["NEWF"],
-        report=report,
-    )
-    assert report.exit_code == 1 and report.errors[0]["symbol"] == "NEWF"
-    assert "NEWF" not in manifest_mod.load_manifest(store).symbols
 
 
 def test_the_generation_records_the_engines_its_presets_compute(
