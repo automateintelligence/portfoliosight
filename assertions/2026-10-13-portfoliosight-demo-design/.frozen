@@ -133,9 +133,9 @@
       }
     },
     "A-PS-25": {
-      "entry": "0c683d84725cd16653794464273768739c2ab96b76cb028a9730fc56b55469fd",
+      "entry": "9b728ba509f87cffba2c70232282192d9bd3a0c0f44334bafa40dfeba49a69b0",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_25_engine_pure_covered.py": "c0e5761ecee2c6f6b147b9b5d8c20efb60525c01062c97c11fcb84879b960d33"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_25_engine_pure_covered.py": "81b96e7a96a2d84ac1811ab9589400b422225a61744c64b4b73a16ad9034352d"
       }
     },
     "A-PS-26": {
@@ -373,9 +373,9 @@
       }
     },
     "A-PS-65": {
-      "entry": "222414373e57cca132d63dfa8517ce6fc814a6256babf1dd73fcef79738866e1",
+      "entry": "738a6d0299488f4f93aac2c9af1170cc2de30de9fb6e6822deb287fb206977b0",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_65_quality_gates_docs.py": "9804b870a44a84f7795f30940e569123f17a229afa6539c474206460baee2389"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_65_quality_gates_docs.py": "631af893ed8968997c2f70f60a3ca6833d16d78b7927c05ada7bc5c8cf3158ee"
       }
     },
     "A-PS-66": {
@@ -398,7 +398,7 @@
     }
   },
   "sources": {
-    "docs/specs/2026-10-13-portfoliosight-demo-design.assertions.md": "6d9f08468cfe8d1a28e878f654ab1c33ea3edc683239e6b2dbb2317739909e63"
+    "docs/specs/2026-10-13-portfoliosight-demo-design.assertions.md": "9b54febcb03d51c28250f4a763ad58737f9fae67f9911c5803ae4d19f25f26f4"
   },
   "sources_via": "gate",
   "version": 1
