@@ -14,6 +14,7 @@ reports that cell's arms as `not_found` rows;
 
 from __future__ import annotations
 
+import functools
 import os
 import time
 import zlib
@@ -218,11 +219,24 @@ def sessions_index() -> pd.DatetimeIndex:
     )
 
 
-def synthetic_inputs(**kwargs) -> data.ResearchInputs:
+def _build_inputs(**kwargs) -> data.ResearchInputs:
     return data.build_inputs(
         synthetic_records(**kwargs), sessions_index(), D_STAR, menus=TEST_MENUS,
         manifest_sha256="f" * 64,
     )  # fmt: skip
+
+
+@functools.cache
+def _default_inputs() -> data.ResearchInputs:
+    return _build_inputs()
+
+
+def synthetic_inputs(**kwargs) -> data.ResearchInputs:
+    """The seeded synthetic inputs. Called with no arguments it returns one object per process:
+    its records are never changed by a test, and its ledgers (a pure function of them, built
+    lazily and kept on it) are then built once, not once per test and per job a test runs. Any
+    argument builds a private copy."""
+    return _build_inputs(**kwargs) if kwargs else _default_inputs()
 
 
 def load_inputs(snapshot_dir: str) -> data.ResearchInputs:
