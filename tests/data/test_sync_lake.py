@@ -2025,3 +2025,102 @@ def test_a_nightly_catalog_write_during_the_syncs_write_keeps_the_symbols_view_c
     assert code == 0 and racing.landed, lines
     listed = {row["id"] for row in store_mod.get_json(store, manifest_mod.SYMBOLS_KEY)["symbols"]}
     assert "NEWF" in listed and "NEWF" in _manifest(store)
+
+
+# The two files of a lake run as each QSE version writes them, made by that version's own code
+# (tests/fixtures/qse_state/make_old.py at ed5789af, make_new.py at #211 / 024aeaa6).
+QSE_STATE = Path(__file__).resolve().parents[1] / "fixtures" / "qse_state"
+
+
+def _qse_lake(tmp_path: Path, version: str) -> Path:
+    lake = tmp_path / version
+    lake.mkdir()
+    for name in ("_adjusted_through.json", "_corporate_actions_state.json"):
+        (lake / name).write_bytes((QSE_STATE / version / name).read_bytes())
+    return lake
+
+
+def test_the_state_file_of_qse_before_the_vouched_in_state_format_is_read(tmp_path):
+    run = sync_lake.read_lake_run(_qse_lake(tmp_path, "old"))
+    assert run.vouched == {"FUNDX": date(2026, 10, 9), "VTI": date(2026, 10, 9)}
+    assert run.yfinance_priced == frozenset({"FUNDX"})
+
+
+def test_the_state_file_of_qse_211_is_read_and_only_the_published_dates_count(tmp_path):
+    """FUNDX is vouched through 2026-10-09 in the state but published to 2019-04-08 (held before
+    an uncounted action); VTI is held by a conflict; STB and NEWF are flagged. Only the published
+    file's dates are taken, so no held or flagged symbol is vouched."""
+    lake = _qse_lake(tmp_path, "new")
+    state = json.loads((lake / "_corporate_actions_state.json").read_text())["symbols"]
+    assert state["FUNDX"]["adjusted_through"] == "2026-10-09"
+    assert {s for s, row in state.items() if "flagged" in row} == {"STB", "NEWF"}
+    run = sync_lake.read_lake_run(lake)
+    assert run.vouched == {"FUNDX": date(2019, 4, 8)}
+    assert run.yfinance_priced == frozenset({"FUNDX"})
+
+
+@pytest.mark.parametrize(
+    "top",
+    [
+        {"revision": "3"},
+        {"revision": -1},
+        {"revision": True},
+        {"vouched_in_state": "yes"},
+        {"vouched_in_state": 1},
+        {"vouched_in_state": False},
+    ],
+)
+def test_a_new_format_top_level_value_qse_does_not_write_is_refused(tmp_path, top):
+    lake = _qse_lake(tmp_path, "new")
+    path = lake / "_corporate_actions_state.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | top))
+    with pytest.raises(sync_lake.LakeUnreadable, match=next(iter(top))):
+        sync_lake.read_lake_run(lake)
+
+
+# STB's flag as QSE #211 writes it (tests/fixtures/qse_state/new).
+FLAG = {
+    "since": "2026-10-12",
+    "kind": "stock",
+    "reasons": ["coverage_gap"],
+    "checks": {"coverage_gap": ["sessions missing"]},
+    "third_source": None,
+    "files": ["flagged/schwab/STB.parquet"],
+}
+
+
+def test_flag_matches_the_fixture():
+    doc = json.loads((QSE_STATE / "new" / "_corporate_actions_state.json").read_text())
+    assert doc["symbols"]["STB"]["flagged"] == FLAG
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {"adjusted_through": None},
+        {"adjusted_through": "soon"},
+        {"flagged": None},
+        {"flagged": "coverage_gap"},
+        {"flagged": {"reasons": "coverage_gap"}},
+        {"flagged": {"reasons": ["coverage_gap"]}},
+        {"flagged": {**FLAG, "since": 42}},
+        {"flagged": {**FLAG, "kind": None}},
+        {"flagged": {**FLAG, "checks": {"coverage_gap": "x"}}},
+        {"flagged": {**FLAG, "third_source": 3}},
+        {"flagged": {**FLAG, "files": "flagged/schwab/STB.parquet"}},
+        {"flagged": {**FLAG, "extra": 1}},
+        {"refused_bars": []},
+        {"refused_bars": {"2026-10-09": 111.5}},
+        {"refused_bars": {"Oct 9": {"stored_close": 1.0}}},
+        {"repaired_sessions": {"date": "2024-05-01"}},
+        {"repaired_sessions": ["2024-05-01"]},
+    ],
+)
+def test_a_new_format_row_value_qse_does_not_write_is_refused(tmp_path, row):
+    lake = _qse_lake(tmp_path, "new")
+    path = lake / "_corporate_actions_state.json"
+    doc = json.loads(path.read_text())
+    doc["symbols"]["STB"] |= row
+    path.write_text(json.dumps(doc))
+    with pytest.raises(sync_lake.LakeUnreadable, match="STB"):
+        sync_lake.read_lake_run(lake)

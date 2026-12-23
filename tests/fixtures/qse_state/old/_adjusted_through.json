@@ -1,0 +1,8 @@
+{
+ "generated_at": "2026-12-23T16:16:43.588987+00:00",
+ "method": "schwab+yfinance",
+ "symbols": {
+  "FUNDX": "2026-10-09",
+  "VTI": "2026-10-09"
+ }
+}

@@ -1,0 +1,168 @@
+{
+ "generated_at": "2026-12-23T16:16:46.793226+00:00",
+ "revision": 1,
+ "symbols": {
+  "BLK": {
+   "blocked": "adj_base_gap",
+   "conflict": null,
+   "conflict_attempts": 0,
+   "conflict_origin": null,
+   "expects_dividends": null,
+   "frozen": false,
+   "gaps_accepted_through": null,
+   "last_capture": null,
+   "last_reconcile": null,
+   "last_reconcile_failed": null,
+   "needs_repair": null,
+   "provisional_hold_logged": null,
+   "retired_after": null,
+   "retry_after": null,
+   "schwab_lower_logged": null
+  },
+  "FUNDX": {
+   "adjusted_through": "2026-10-09",
+   "blocked": null,
+   "conflict": null,
+   "conflict_attempts": 0,
+   "conflict_origin": null,
+   "expects_dividends": null,
+   "frozen": false,
+   "gaps_accepted_through": null,
+   "historical_splits_source": "yfinance",
+   "history_unverified": "yfinance prices with no independent history, owner-accepted",
+   "last_capture": null,
+   "last_reconcile": null,
+   "last_reconcile_failed": null,
+   "needs_repair": null,
+   "price_source": "yfinance",
+   "provisional_hold_logged": null,
+   "repaired_sessions": [
+    {
+     "date": "2024-05-01",
+     "schwab": null,
+     "source": "yfinance",
+     "why": "schwab_gap",
+     "yfinance": 10.5
+    }
+   ],
+   "retired_after": null,
+   "retry_after": null,
+   "schwab_lower_logged": null,
+   "uncounted_actions": [
+    {
+     "date": "2019-04-09",
+     "ratio": 1.0431,
+     "source": "yfinance"
+    }
+   ]
+  },
+  "NEWF": {
+   "blocked": null,
+   "conflict": null,
+   "conflict_attempts": 0,
+   "conflict_origin": null,
+   "expects_dividends": null,
+   "flagged": {
+    "checks": {
+     "coverage_gap": [
+      "sessions missing"
+     ]
+    },
+    "files": [
+     "flagged/schwab/NEWF.parquet"
+    ],
+    "kind": "stock",
+    "reasons": [
+     "coverage_gap"
+    ],
+    "since": "2026-10-12",
+    "third_source": null
+   },
+   "frozen": false,
+   "gaps_accepted_through": null,
+   "last_capture": null,
+   "last_reconcile": null,
+   "last_reconcile_failed": null,
+   "needs_repair": null,
+   "provisional_hold_logged": null,
+   "retired_after": null,
+   "retry_after": null,
+   "schwab_lower_logged": null
+  },
+  "STB": {
+   "blocked": null,
+   "conflict": null,
+   "conflict_attempts": 0,
+   "conflict_origin": null,
+   "expects_dividends": null,
+   "flagged": {
+    "checks": {
+     "coverage_gap": [
+      "sessions missing"
+     ]
+    },
+    "files": [
+     "flagged/schwab/STB.parquet"
+    ],
+    "kind": "stock",
+    "reasons": [
+     "coverage_gap"
+    ],
+    "since": "2026-10-12",
+    "third_source": null
+   },
+   "frozen": false,
+   "gaps_accepted_through": null,
+   "last_capture": null,
+   "last_reconcile": null,
+   "last_reconcile_failed": null,
+   "needs_repair": null,
+   "provisional_hold_logged": null,
+   "retired_after": null,
+   "retry_after": null,
+   "schwab_lower_logged": null
+  },
+  "VTI": {
+   "blocked": null,
+   "conflict": "dividend 2026-10-12: schwab 1.12, yfinance 1.10",
+   "conflict_attempts": 1,
+   "conflict_origin": "stitch",
+   "expects_dividends": true,
+   "frozen": false,
+   "gaps_accepted_through": null,
+   "last_capture": "2026-10-09",
+   "last_reconcile": null,
+   "last_reconcile_failed": null,
+   "needs_repair": null,
+   "provisional_hold_logged": null,
+   "refused_bars": {
+    "2026-10-09": {
+     "fetched_close": 111.5,
+     "fetched_minus_stored": 0.5,
+     "fetched_open": 111.2,
+     "first_seen": "2026-10-12",
+     "last_seen": "2026-10-12",
+     "relative": 0.0045045045045044585,
+     "source": "schwab",
+     "stored_close": 111.0,
+     "stored_open": 111.0
+    },
+    "2026-10-12": {
+     "fetched_close": 112.0,
+     "fetched_minus_stored": null,
+     "fetched_open": 112.0,
+     "first_seen": "2026-10-12",
+     "last_seen": "2026-10-12",
+     "relative": null,
+     "source": "schwab",
+     "stored_close": null,
+     "stored_open": null
+    }
+   },
+   "retired_after": null,
+   "retry_after": null,
+   "schwab_lower_logged": null
+  }
+ },
+ "vouched_in_state": true
+}
