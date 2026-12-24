@@ -1,4 +1,24 @@
 {
+  "AACS": {
+    "note": "price error under repair",
+    "good_through": "2001-01-30",
+    "since": "2026-12-24"
+  },
+  "AAMCF": {
+    "note": "price error under repair",
+    "good_through": "2012-12-12",
+    "since": "2026-12-24"
+  },
+  "AARTY": {
+    "note": "price error under repair",
+    "good_through": "2022-05-18",
+    "since": "2026-12-24"
+  },
+  "CHRW": {
+    "note": "price error under repair",
+    "good_through": "1997-10-14",
+    "since": "2026-12-24"
+  },
   "CTVA": {
     "note": "price error under repair",
     "good_through": "2026-03-20",
@@ -8,6 +28,26 @@
     "note": "price error under repair",
     "good_through": "2026-05-06",
     "since": "2026-11-26"
+  },
+  "ENS": {
+    "note": "price error under repair",
+    "good_through": "2004-07-29",
+    "since": "2026-12-24"
+  },
+  "HUN": {
+    "note": "price error under repair",
+    "good_through": "2005-02-10",
+    "since": "2026-12-24"
+  },
+  "HYD": {
+    "note": "price error under repair",
+    "good_through": "2018-12-28",
+    "since": "2026-12-23"
+  },
+  "KR": {
+    "note": "price error under repair",
+    "good_through": "2022-10-20",
+    "since": "2026-12-23"
   },
   "STNE": {
     "note": "price error under repair",
