@@ -56,6 +56,7 @@ import fcntl
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import sys
@@ -123,8 +124,9 @@ YAHOO_PRICED = "y" + "finance"
 # them refuses the state file, so a misspelled ``price_source`` cannot pass as absent. Both
 # formats are read: before QSE #205 (vouched dates only in ``_adjusted_through.json``) and from
 # #205 on (``vouched_in_state``, ``revision`` and each row's own ``adjusted_through``; #211 adds
-# ``flagged``). The vouched dates are still taken only from ``_adjusted_through.json``, the
-# published file, so a date the state holds but QSE withholds (a flag, a hold) is never served.
+# ``flagged``, #252 ``known_faults``). The vouched dates are still taken only from
+# ``_adjusted_through.json``, the published file, so a date the state holds but QSE withholds (a
+# flag, a hold, an open known fault) is never served.
 STATE_KEYS = frozenset({"generated_at", "started_at", "symbols", "vouched_in_state", "revision"})
 STATE_ROW_KEYS = frozenset(
     {
@@ -150,6 +152,7 @@ STATE_ROW_KEYS = frozenset(
         "repaired_sessions",
         "refused_bars",
         "flagged",
+        "known_faults",
         "adjusted_through",
     }
 )
@@ -367,6 +370,8 @@ def _state_value_ok(key: str, value: Any) -> bool:
         )
     if key == "flagged":  # written only while flagged (QSE lake_start.py: flag_symbol)
         return _flag_ok(value)
+    if key == "known_faults":  # written only once one is recorded, so never empty
+        return isinstance(value, list) and bool(value) and all(map(_fault_ok, value))
     return False
 
 
@@ -393,6 +398,58 @@ def _flag_ok(value: Any) -> bool:
 
 
 _FLAG_KEYS = frozenset({"since", "kind", "reasons", "checks", "third_source", "files"})
+# A known price fault as QSE #252 records it (``raw_basis_repair.record_known_faults``: the
+# correction list row's id and ``Correction.canonical``), and ``repaired``, the repair's UTC
+# stamp, once the price file holds the correction. The symbol needs nothing here: QSE leaves an
+# open fault's symbol out of ``_adjusted_through.json``, so it is not vouched and not served.
+_FAULT_KEYS = frozenset(
+    {"id", "start", "end", "columns", "kind", "factor_or_amount", "volume_factor"}
+)
+_FAULT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
+_FAULT_COLUMNS = frozenset({"open", "high", "low", "close", "volume", "adj_close"})
+_FAULT_KINDS = frozenset({"multiply", "add"})
+
+
+def _number_text(value: Any) -> bool:
+    """A finite number written as text (QSE writes ``repr`` of the float)."""
+    if not isinstance(value, str):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except ValueError:
+        return False
+
+
+def _repair_stamp(value: Any) -> bool:
+    try:
+        return isinstance(value, str) and bool(datetime.strptime(value, "%Y%m%dT%H%M%SZ"))
+    except ValueError:
+        return False
+
+
+def _fault_ok(value: Any) -> bool:
+    """One known fault of exactly the shape QSE writes."""
+    if not isinstance(value, dict) or set(value) - {"repaired"} != _FAULT_KEYS:
+        return False
+    columns = value["columns"]
+    days_ok = all(
+        value[k] is not None and _state_value_ok("last_capture", value[k]) for k in ("start", "end")
+    )
+    return (
+        isinstance(value["id"], str)
+        and bool(_FAULT_ID_RE.match(value["id"]))
+        and days_ok
+        and value["start"] <= value["end"]
+        and _texts(columns)
+        and bool(columns)
+        and len(set(columns)) == len(columns)
+        and set(columns) <= _FAULT_COLUMNS
+        and isinstance(value["kind"], str)
+        and value["kind"] in _FAULT_KINDS
+        and _number_text(value["factor_or_amount"])
+        and (value["volume_factor"] is None or _number_text(value["volume_factor"]))
+        and ("repaired" not in value or _repair_stamp(value["repaired"]))
+    )
 
 
 def _state_top_ok(key: str, value: Any) -> bool:

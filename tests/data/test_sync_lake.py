@@ -2124,3 +2124,103 @@ def test_a_new_format_row_value_qse_does_not_write_is_refused(tmp_path, row):
     path.write_text(json.dumps(doc))
     with pytest.raises(sync_lake.LakeUnreadable, match="STB"):
         sync_lake.read_lake_run(lake)
+
+
+# VTI's two faults as QSE #252 records them (tests/fixtures/qse_state/make_faults.py).
+FAULT = {
+    "id": "VTI-1",
+    "start": "2026-03-19",
+    "end": "2026-03-20",
+    "columns": ["open", "high", "low", "close", "volume"],
+    "kind": "multiply",
+    "factor_or_amount": "2.0",
+    "volume_factor": None,
+}
+
+
+def test_a_recorded_known_fault_is_read_and_its_symbol_is_not_vouched(tmp_path):
+    """QSE #252 withholds a symbol with an open known fault from the published file, so VTI,
+    published before its faults were recorded, is no longer vouched."""
+    lake = _qse_lake(tmp_path, "faults")
+    state = json.loads((lake / "_corporate_actions_state.json").read_text())["symbols"]
+    assert state["VTI"]["known_faults"][0] == FAULT
+    assert [f["kind"] for f in state["VTI"]["known_faults"]] == ["multiply", "add"]
+    assert sync_lake.read_lake_run(lake).vouched == {"FUNDX": date(2019, 4, 8)}
+
+
+def test_a_repaired_known_fault_leaves_the_published_date_to_count(tmp_path):
+    """Once the repair marks every fault (a UTC stamp, QSE raw_basis_repair._stamp) QSE
+    publishes the symbol again; the published file alone decides."""
+    lake = _qse_lake(tmp_path, "faults")
+    path = lake / "_corporate_actions_state.json"
+    doc = json.loads(path.read_text())
+    for fault in doc["symbols"]["VTI"]["known_faults"]:
+        fault["repaired"] = "20261224T101500Z"
+    path.write_text(json.dumps(doc))
+    published = lake / "_adjusted_through.json"
+    pub = json.loads(published.read_text())
+    pub["symbols"]["VTI"] = "2026-10-09"
+    published.write_text(json.dumps(pub))
+    assert sync_lake.read_lake_run(lake).vouched == {
+        "FUNDX": date(2019, 4, 8),
+        "VTI": date(2026, 10, 9),
+    }
+
+
+@pytest.mark.parametrize(
+    "faults",
+    [
+        None,
+        [],
+        FAULT,
+        ["VTI-1"],
+        [{k: v for k, v in FAULT.items() if k != "volume_factor"}],
+        [FAULT | {"extra": 1}],
+        [FAULT | {"id": ""}],
+        [FAULT | {"id": "VTI 1"}],
+        [FAULT | {"id": 1}],
+        [FAULT | {"start": "2026-3-19"}],
+        [FAULT | {"start": None}],
+        [FAULT | {"end": "2026-03-18"}],
+        [FAULT | {"columns": []}],
+        [FAULT | {"columns": "close"}],
+        [FAULT | {"columns": ["close", "close"]}],
+        [FAULT | {"columns": ["price"]}],
+        [FAULT | {"kind": "divide"}],
+        [FAULT | {"factor_or_amount": 2.0}],
+        [FAULT | {"factor_or_amount": "two"}],
+        [FAULT | {"factor_or_amount": "nan"}],
+        [FAULT | {"factor_or_amount": "inf"}],
+        [FAULT | {"volume_factor": 2.0}],
+        [FAULT | {"volume_factor": "x"}],
+        [FAULT | {"repaired": None}],
+        [FAULT | {"repaired": "2026-12-24"}],
+        [FAULT | {"repaired": "20261224T101500"}],
+        [FAULT | {"repaired": "20261332T101500Z"}],
+    ],
+)
+def test_a_known_fault_qse_does_not_write_is_refused(tmp_path, faults):
+    lake = _qse_lake(tmp_path, "faults")
+    path = lake / "_corporate_actions_state.json"
+    doc = json.loads(path.read_text())
+    doc["symbols"]["VTI"]["known_faults"] = faults
+    path.write_text(json.dumps(doc))
+    with pytest.raises(sync_lake.LakeUnreadable, match="VTI: known_faults"):
+        sync_lake.read_lake_run(lake)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        FAULT | {"volume_factor": "0.5"},
+        FAULT | {"repaired": "20261224T101500Z"},
+        FAULT | {"columns": ["adj_close"], "kind": "add", "factor_or_amount": "-0.25"},
+    ],
+)
+def test_every_known_fault_shape_qse_writes_is_read(tmp_path, fault):
+    lake = _qse_lake(tmp_path, "faults")
+    path = lake / "_corporate_actions_state.json"
+    doc = json.loads(path.read_text())
+    doc["symbols"]["VTI"]["known_faults"] = [fault]
+    path.write_text(json.dumps(doc))
+    assert sync_lake.read_lake_run(lake).vouched == {"FUNDX": date(2019, 4, 8)}
