@@ -163,7 +163,8 @@ def test_symbol_info_takes_the_lowest_tier():
     assert info["IWB"].tier == 2  # in both: the lowest tier wins
     assert info["EFA"] == universe.SymbolInfo("EFA", 1, False, None)
     assert info["FIENX"] == universe.SymbolInfo("FIENX", 2, False, None, "converted to an ETF")
-    assert [s for s, known in info.items() if known.note] == ["FIENX"]
+    assert info["VFSVX"] == universe.SymbolInfo("VFSVX", 2, False, None, "no longer priced")
+    assert sorted(s for s, known in info.items() if known.note) == ["FIENX", "VFSVX"]
 
 
 def test_universe_lines_parse_comments_tags_and_case():
