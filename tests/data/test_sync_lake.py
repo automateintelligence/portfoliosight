@@ -2145,7 +2145,9 @@ def test_a_recorded_known_fault_is_read_and_its_symbol_is_not_vouched(tmp_path):
     state = json.loads((lake / "_corporate_actions_state.json").read_text())["symbols"]
     assert state["VTI"]["known_faults"][0] == FAULT
     assert [f["kind"] for f in state["VTI"]["known_faults"]] == ["multiply", "add"]
-    assert sync_lake.read_lake_run(lake).vouched == {"FUNDX": date(2019, 4, 8)}
+    run = sync_lake.read_lake_run(lake)
+    assert run.vouched == {"FUNDX": date(2019, 4, 8)}
+    assert dict(run.open_faults) == {"VTI": date(2026, 3, 19)}
 
 
 def test_a_repaired_known_fault_leaves_the_published_date_to_count(tmp_path):
@@ -2161,10 +2163,9 @@ def test_a_repaired_known_fault_leaves_the_published_date_to_count(tmp_path):
     pub = json.loads(published.read_text())
     pub["symbols"]["VTI"] = "2026-10-09"
     published.write_text(json.dumps(pub))
-    assert sync_lake.read_lake_run(lake).vouched == {
-        "FUNDX": date(2019, 4, 8),
-        "VTI": date(2026, 10, 9),
-    }
+    run = sync_lake.read_lake_run(lake)
+    assert run.vouched == {"FUNDX": date(2019, 4, 8), "VTI": date(2026, 10, 9)}
+    assert dict(run.open_faults) == {}
 
 
 @pytest.mark.parametrize(
@@ -2224,3 +2225,70 @@ def test_every_known_fault_shape_qse_writes_is_read(tmp_path, fault):
     doc["symbols"]["VTI"]["known_faults"] = [fault]
     path.write_text(json.dumps(doc))
     assert sync_lake.read_lake_run(lake).vouched == {"FUNDX": date(2019, 4, 8)}
+
+
+def _open_fault(start: str) -> dict:
+    return _state_row() | {"known_faults": [FAULT | {"start": start, "end": start}]}
+
+
+def test_a_symbol_with_an_open_known_fault_is_held_at_once_and_served_again_when_repaired(
+    lake, store
+):
+    """QSE stops publishing a symbol with an open known fault; the sync holds it unavailable at
+    once, like the owner's withheld list, instead of leaving its old record on show until it
+    goes stale. Its record is kept; once every fault is repaired and QSE vouches it again it is
+    taken afresh."""
+    assert _sync(lake, store)[0] == 0
+    stored = store.get("prices/AAPL.parquet")
+    assert _manifest(store)["AAPL"]["status"] == "ok"
+
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    unpublished = {s: d for s, d in vouched.items() if s != "AAPL"}
+    later = "2026-10-15T13:52:00+00:00"
+    _write_lake(lake, unpublished, generated=later, state={"AAPL": _open_fault("2026-02-03")})
+    recording = Recording(store)
+    code, lines = _sync(lake, recording, now=datetime(2026, 10, 15, 14, 30, tzinfo=UTC))
+    assert code == 0, lines
+    assert [key for key in recording.puts if key.startswith("prices/")] == []
+    assert store.get("prices/AAPL.parquet") == stored
+    aapl = _manifest(store)["AAPL"]
+    reason = "price error under repair; no data since 2026-02-02"
+    assert (aapl["status"], aapl["reason"]) == ("unavailable", reason)
+    assert "AAPL" not in _listed(store)
+    assert f"skipped 1: {sync_lake.SKIP_WITHHELD}" in lines
+
+    # The same run synced again changes nothing.
+    assert "already synced" in "\n".join(
+        _sync(lake, store, now=datetime(2026, 10, 15, 14, 45, tzinfo=UTC))[1]
+    )
+
+    repaired = _open_fault("2026-02-03")
+    repaired["known_faults"][0]["repaired"] = "20261016T120000Z"
+    _write_lake(lake, vouched, generated="2026-10-16T13:52:00+00:00", state={"AAPL": repaired})
+    code, lines = _sync(lake, store, now=datetime(2026, 10, 16, 14, 30, tzinfo=UTC))
+    assert code == 0, lines
+    assert _manifest(store)["AAPL"]["status"] == "ok"
+    assert "AAPL" in _listed(store)
+
+
+def test_the_owners_withheld_entry_wins_over_a_known_fault(lake, store):
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    _write_lake(lake, vouched, state={"AAPL": _open_fault("2026-02-03")})
+    code, lines = _sync(lake, store, withheld={"AAPL": HELD})
+    assert code == 0, lines
+    assert _manifest(store)["AAPL"]["reason"] == HELD_REASON
+
+
+def test_an_open_known_fault_holds_its_symbol_even_while_the_lake_still_vouches_it(lake, store):
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    two = _open_fault("2026-05-12")
+    two["known_faults"].append(FAULT | {"id": "AAPL-2", "repaired": "20261014T000000Z"})
+    _write_lake(lake, vouched, state={"AAPL": two})
+    code, lines = _sync(lake, store)
+    assert code == 0, lines
+    aapl = _manifest(store)["AAPL"]
+    assert (aapl["status"], aapl["reason"]) == (
+        "unavailable",
+        "price error under repair; no data since 2026-05-11",
+    )
+    assert "MSFT" in _listed(store) and "AAPL" not in _listed(store)
