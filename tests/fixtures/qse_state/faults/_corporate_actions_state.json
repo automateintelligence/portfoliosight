@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-24T10:06:01.358296+00:00",
+ "generated_at": "2026-12-24T10:44:03.879602+00:00",
  "revision": 1,
  "symbols": {
   "BLK": {
@@ -56,6 +56,40 @@
     }
    ]
   },
+  "STB": {
+   "blocked": null,
+   "conflict": null,
+   "conflict_attempts": 0,
+   "conflict_origin": null,
+   "expects_dividends": null,
+   "frozen": false,
+   "gaps_accepted_through": null,
+   "known_faults": [
+    {
+     "columns": [
+      "open",
+      "high",
+      "low",
+      "close"
+     ],
+     "end": "2026-10-08",
+     "factor_or_amount": "10.0",
+     "id": "STB-1",
+     "kind": "multiply",
+     "series": "both",
+     "start": "2026-10-08",
+     "volume_factor": null
+    }
+   ],
+   "last_capture": null,
+   "last_reconcile": null,
+   "last_reconcile_failed": null,
+   "needs_repair": null,
+   "provisional_hold_logged": null,
+   "retired_after": null,
+   "retry_after": null,
+   "schwab_lower_logged": null
+  },
   "VTI": {
    "adjusted_through": "2026-10-09",
    "blocked": null,
@@ -78,6 +112,7 @@
      "factor_or_amount": "2.0",
      "id": "VTI-1",
      "kind": "multiply",
+     "series": "raw",
      "start": "2026-03-19",
      "volume_factor": null
     },
@@ -92,6 +127,7 @@
      "factor_or_amount": "0.5",
      "id": "VTI-2",
      "kind": "add",
+     "series": "raw",
      "start": "2026-10-08",
      "volume_factor": null
     }
