@@ -1,17 +1,22 @@
-"""How has a holdings file done since a day, next to the same dollars in TSP L 2050?
+r"""How has a holdings file done since a day, next to the same dollars in TSP L 2050?
 
-    python scripts/compare_with_tsp.py HOLDINGS.csv [--start YYYY-MM-DD] [--out DIR]
+    set -a; . ~/.secrets/portfoliosight.env; set +a    # for the served store
+    UV_PROJECT_ENVIRONMENT=~/.cache/portfoliosight-research uv run --locked --python 3.12 \
+        --extra research python scripts/compare_with_tsp.py HOLDINGS.csv \
+        [--start YYYY-MM-DD] [--out DIR] [--lake DIR]
 
 The holdings file has the columns ticker, shares, dollars; ``--start`` defaults to the date in
 its name. Share counts are held fixed and dividends reinvested. Prices come from the served store
-(when its settings are in the environment), else from a public source; TSP prices from tsp.gov.
-Writes a plot and a table into the holdings file's folder. The holdings are private: keep both out
-of the repository. Needs the ``research`` extra.
+(when its settings are in the environment), then the QSE lake (read only, where one is on this
+machine), then a public source; TSP prices from tsp.gov. Writes a plot and a table into the
+holdings file's folder. The holdings are private: keep both out of the repository. Needs the
+``research`` extra.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from collections.abc import Mapping
@@ -24,6 +29,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from portfoliosight.data import lake as lake_mod  # noqa: E402
 from portfoliosight.data import manifest as manifest_mod  # noqa: E402
 from portfoliosight.data import store as store_mod  # noqa: E402
 from portfoliosight.data.providers.tsp import TspProvider  # noqa: E402
@@ -34,6 +40,13 @@ BENCHMARK_ID = "TSP-L2050"
 CLOSE_TOLERANCE = 0.0005
 # Window returns of the two price sources further apart than this are named.
 SOURCE_TOLERANCE = 0.0025
+# Two listings of a dividend this close together are one payment.
+SAME_DIVIDEND_DAYS = 5
+# The live lake on the owner's laptop, else the frozen copy on the devbox.
+LAKES = (
+    lake_mod.DEFAULT_LAKE,
+    "~/programming/quant-scenario-engine/data/tft/snapshots/lake_full_20261209/lake",
+)
 
 
 @dataclass
@@ -142,6 +155,65 @@ def load_served(tickers: list[str]) -> tuple[dict[str, pd.DataFrame], str | None
         record = record.set_index("date")
         found[ticker] = pd.DataFrame({"close": record["close"], "total_return": record["tr_index"]})
     return found, None
+
+
+def load_lake(
+    lake: Path, tickers: list[str]
+) -> tuple[dict[str, pd.DataFrame], dict[str, pd.Series]]:
+    """The lake's records (read only), and the dividends it lists by ex-date.
+
+    A record is kept only up to the day the lake vouches its dividend-adjusted price; a symbol
+    it does not vouch has dividends here but no record.
+    """
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    records: dict[str, pd.DataFrame] = {}
+    dividends: dict[str, pd.Series] = {}
+    for ticker in tickers:
+        variants = (ticker, ticker.replace("/", "-"), ticker.replace("/", "."))
+        symbol = next(
+            (s for s in variants if (lake / "eod_history" / f"{s}.parquet").exists()), None
+        )
+        if symbol is None:
+            continue
+        if symbol in vouched:
+            rows = lake_mod.read_eod(lake / "eod_history" / f"{symbol}.parquet").set_index("date")
+            rows = rows.loc[: pd.Timestamp(vouched[symbol])]
+            records[ticker] = rows.rename(columns={"adj_close": "total_return"})
+        listed = lake / "dividends" / f"{symbol}.parquet"
+        if listed.exists():
+            paid = pd.read_parquet(listed)
+            if {"date", "value"} <= set(paid.columns):
+                days = pd.to_datetime(paid["date"]).dt.tz_localize(None)
+                dividends[ticker] = pd.Series(paid["value"].to_numpy(dtype=float), index=days)
+    return records, dividends
+
+
+def fill_dividends(
+    public: Mapping[str, pd.DataFrame], listed: Mapping[str, pd.Series], start: date
+) -> tuple[dict[str, pd.DataFrame], dict[str, list[tuple[date, float]]]]:
+    """Reinvest, in the public frames, the dividends after ``start`` that they lack.
+
+    Returns the frames and, by ticker, the ex-date and amount a share of each one added.
+    """
+    filled = dict(public)
+    added: dict[str, list[tuple[date, float]]] = {}
+    for ticker, paid in listed.items():
+        if ticker not in public:
+            continue
+        frame = public[ticker].copy()
+        known = list(frame.index[frame["dividend"].to_numpy(dtype=float) > 0])
+        for day, value in paid.sort_index().items():
+            day = cast(pd.Timestamp, day)
+            if day <= pd.Timestamp(start) or value <= 0 or day not in frame.index:
+                continue
+            if any(abs((day - other).days) <= SAME_DIVIDEND_DAYS for other in known):
+                continue
+            frame.loc[day:, "total_return"] *= 1.0 + value / cast(float, frame.at[day, "close"])
+            frame.loc[day, "dividend"] = value
+            known.append(day)
+            added.setdefault(ticker, []).append((day.date(), float(value)))
+        filled[ticker] = frame
+    return filled, added
 
 
 def join_sources(
@@ -271,6 +343,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("holdings", type=Path)
     parser.add_argument("--start", type=date.fromisoformat, help="day the file was saved")
     parser.add_argument("--out", type=Path, help="folder for the plot and table")
+    parser.add_argument("--lake", type=Path, help="QSE lake folder (read only)")
     args = parser.parse_args(argv)
     saved = args.start or _date_in_name(args.holdings)
     out = args.out or args.holdings.resolve().parent
@@ -281,19 +354,31 @@ def main(argv: list[str] | None = None) -> None:
     served, no_store = load_served(tickers)
     # A year back, to see who paid a dividend in the same weeks last year.
     public = fetch_public(tickers, saved - timedelta(days=380))
-    # The public close wins here: a store record that disagrees with it is dropped below.
-    closes = {t: cast(pd.Series, f["close"]) for t, f in {**served, **public}.items()}
+    lake = args.lake or next((p for d in LAKES if (p := Path(d).expanduser()).is_dir()), None)
+    records, listed = load_lake(lake, tickers) if lake else ({}, {})
+
+    # The public close wins here: a stored record that disagrees with it is dropped below.
+    every = {**records, **served, **public}
+    closes = {t: cast(pd.Series, f["close"]) for t, f in every.items()}
     start, agreeing = match_close_day(holdings, closes, saved)
-    frames, from_store, rejected = join_sources(served, public, start)
+    public, added = fill_dividends(public, listed, start)
+    # The served store first; the lake where the store has nothing from the start day on.
+    current = {
+        t: f
+        for t, f in served.items()
+        if not f.loc[pd.Timestamp(start) :, "total_return"].dropna().empty
+    }
+    stored = {**records, **current}
+    frames, from_store, rejected = join_sources(stored, public, start)
     benchmark = TspProvider().fetch_daily(BENCHMARK_ID, since, None)["adj_close"]
 
     end = min(benchmark.index[-1], max(f.index[-1] for f in frames.values()))
     prices = {t: cast(pd.Series, f["total_return"]).loc[:end] for t, f in frames.items()}
     result = compare(holdings["dollars"].to_dict(), prices, benchmark.loc[:end], start)
     first, last = (cast(pd.Timestamp, result.portfolio.index[i]) for i in (0, -1))
-    # The last day each ticker's prices and dividends are the store's.
+    # The last day each ticker's prices and dividends are the stored record's.
     stored_to = {
-        t: min(cast(pd.Timestamp, served[t]["total_return"].last_valid_index()), last)
+        t: min(cast(pd.Timestamp, stored[t]["total_return"].last_valid_index()), last)
         for t in from_store
     }
 
@@ -303,10 +388,24 @@ def main(argv: list[str] | None = None) -> None:
         f"${holdings['dollars'].sum():,.2f}.",
         f"This is about {(last - first).days / 7:.0f} weeks of data, "
         "too short to judge either one.",
-        f"Prices: {len(stored_to)} holdings from the served store up to its last dividend-checked "
-        "day and Yahoo after it, the rest from Yahoo; TSP L 2050 from tsp.gov. Dividends are "
-        "reinvested in all three.",
+        f"Prices: {len(set(stored_to) & set(current))} holdings from the served store and "
+        f"{len(set(stored_to) - set(current))} from the QSE lake, each up to its last "
+        "dividend-checked day and Yahoo after it, the rest from Yahoo; TSP L 2050 from tsp.gov. "
+        "Dividends are reinvested in all of them.",
     ]
+    if not lake:
+        notes.append("No QSE lake was found on this machine.")
+    supplied = [
+        f"{t} (${value:,.3f} a share on {day}, ${value * holdings.at[t, 'shares']:,.0f} "
+        "on these shares)"
+        for t, paid in added.items()
+        for day, value in paid
+        if pd.Timestamp(day) > stored_to.get(t, first) and pd.Timestamp(day) <= last
+    ]
+    if supplied:
+        notes.append(
+            f"Dividends Yahoo lacks, taken from the QSE lake and reinvested: {', '.join(supplied)}."
+        )
     if no_store:
         notes.append(f"The served store was not used: {no_store}.")
     differing = [t for t in tickers if t not in agreeing and t not in result.unpriced]
@@ -324,9 +423,9 @@ def main(argv: list[str] | None = None) -> None:
         notes.append(f"Last known price carried forward (day of it): {', '.join(stale)}.")
     if rejected:
         notes.append(
-            f"Served store not used, its close on {start} is not the public one: "
+            f"Stored record not used, its close on {start} is not the public one: "
             + ", ".join(
-                f"{t} (store ${served[t]['close'].loc[: str(start)].iloc[-1]:,.2f}, "
+                f"{t} (stored ${stored[t]['close'].loc[: str(start)].iloc[-1]:,.2f}, "
                 f"public ${public[t]['close'].loc[: str(start)].iloc[-1]:,.2f})"
                 for t in rejected
             )
@@ -345,8 +444,8 @@ def main(argv: list[str] | None = None) -> None:
     ]
     if apart:
         notes.append(
-            "The store and Yahoo differ by more than 0.25 points (a dividend may be missing from "
-            f"one; the store's figure is used): {', '.join(apart)}."
+            "Stored record and Yahoo differ by more than 0.25 points (a dividend may be missing "
+            f"from one; the stored figure is used): {', '.join(apart)}."
         )
     year = pd.Timedelta(days=365)
     quiet = []

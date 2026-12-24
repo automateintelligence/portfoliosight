@@ -7,7 +7,7 @@ from typing import cast
 
 import pandas as pd
 
-from scripts.compare_with_tsp import compare, join_sources, summarize
+from scripts.compare_with_tsp import compare, fill_dividends, join_sources, summarize
 
 
 def _series(by_day: dict[int, float]) -> pd.Series:
@@ -27,7 +27,16 @@ def test_fixed_shares_against_the_benchmark_over_uneven_days():
     # from there. BBB's stored close disagrees with the public one on the start day, so the whole
     # stored record is dropped. BBB has no price on the 6th; LATE has none on the start day.
     aaa = {5: 10.0, 6: 12.0, 7: 9.0, 8: 11.0}
-    bbb = {5: 20.0, 7: 22.0, 8: 18.0}
+    # The public source lacks BBB's dividend of 2.00 on the 7th (listed twice by the other one).
+    bbb_close = {5: 20.0, 7: 20.0, 8: 180.0 / 11.0}
+    public_bbb = _frame(bbb_close, bbb_close).assign(dividend=0.0)
+    filled, added = fill_dividends(
+        {"BBB": public_bbb},
+        {"BBB": _series({7: 2.0, 8: 2.0})},
+        start=date(2026, 1, 5),
+    )
+    assert added == {"BBB": [(date(2026, 1, 7), 2.0)]}
+
     frames, from_store, rejected = join_sources(
         served={
             "AAA": _frame({5: 10.0, 6: 12.0, 7: 9.0}, {5: 100.0, 6: 120.0, 7: float("nan")}),
@@ -35,7 +44,7 @@ def test_fixed_shares_against_the_benchmark_over_uneven_days():
         },
         public={
             "AAA": _frame(aaa, aaa),
-            "BBB": _frame(bbb, bbb),
+            "BBB": filled["BBB"],
             "LATE": _frame({7: 5.0, 8: 6.0}, {7: 5.0, 8: 6.0}),
         },
         start=date(2026, 1, 5),
