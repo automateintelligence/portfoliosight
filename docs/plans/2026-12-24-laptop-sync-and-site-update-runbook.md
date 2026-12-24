@@ -1,65 +1,72 @@
-# Runbook: laptop sync and site update on one afternoon (2026-12-24)
+# Runbook: laptop lake sync update, then the site's server later (2026-12-24)
 
-Owner decision: PS-Div-Q30 (both steps or neither). Governing plan:
-`docs/plans/2026-11-17-single-price-source-plan.md`; spec
-`docs/specs/2026-11-16-single-price-source-design.md` (sections 6 and 7.1). Nothing here starts
-before the owner's yes and Marshal's message naming the day. Building on KS-001 also waits for
-Marshal's word that the AWS key step is done or skipped and no KnowledgeSight deploy is running.
+Governing plan: `docs/plans/2026-11-17-single-price-source-plan.md`; spec
+`docs/specs/2026-11-16-single-price-source-design.md` (sections 6 and 7.1). Three phases, each on
+the owner's own yes, relayed by Marshal with the day. Nothing here runs before that.
 
-## Why
+## Where things stand
 
-The laptop's lake sync runs 1d101e5c (2026-11-26) and the server's nightly runs code from before
-#221. Both treat prices more than 3 sessions old as out of date. On 2026-12-24 the 02:00 nightly
-marked 185 lake stocks stale (QSE vouches them only to 2026-12-17), and the 07:13 sync released
-them to `seed`. The old nightly then fetches Tiingo tails for released stocks (AABVF, ABCFF and
-ABDXF were released on 12-23 and were `seed+tiingo`/ok on 12-24). The old sync never takes a tier 1
-or 2 symbol back from a provider, so GE, MSFT and PFE (preset `research2003`) would stay on
-Tiingo. Main takes from the lake everything it vouches within 10 sessions, archives each record
-it replaces, and its nightly fetches nothing.
+- The laptop's lake sync runs 1d101e5c (2026-11-26). The server's nightly runs code between
+  c870a84 (2026-11-11: engine 0.3.0, builds research2003) and 954b1bd^ (before #215: it rewrites
+  the withheld reason to "no data"). Both use a 3-session rule. The old sync releases a symbol
+  more than 3 sessions behind to `seed`; the old nightly then gives it a Tiingo tail and serves
+  it again, also when QSE stopped vouching it for a fault. The old sync never takes a tier 1 or 2
+  symbol back from Tiingo (GE, MSFT and PFE risk staying there).
+- The old sync reads only `generated_at` and `symbols` of `_adjusted_through.json`; QSE's newer
+  files do not stop it.
+- Hidden for being more than 3 sessions behind, per the laptop's sync log: usually 70 to 85
+  symbols a day since late October, 92 on 11-03, 99 on 12-11, 261 on 12-24. More than 10
+  sessions behind, on the four days QSE has copies for: 58, 61, 64, 67.
 
-## The commit
+## The rehearsal (done 2026-12-24)
 
-Both the laptop and KS-001 move to one commit: the squash merge of #242 on main, directly on
-7a5028a. Check it before starting:
+All of phase 2 and the way back, run on copies of the live store (08:40 PST) and the laptop lake
+(after the 12-24 morning run), with no credential reachable, against both ends of the server's
+range: `~/inventory/ps-rehearsal-2026-12-24/` on the devbox (PASS.md written first, RESULT.md,
+driver.py, per-step snapshots). Result: pass, with one alert the written condition did not list
+(VFSVX, below). The two server ends behaved identically. Untested: real Tiingo answers and budget,
+the live tsp.gov answer, the exact server commit, the KS-001 container, alert delivery.
 
-```bash
-git fetch github && git log --oneline 7a5028a..<SHA>   # exactly one line: #242
-```
+## Phase 1: the eight wrong records off the site (old code, one data file)
 
-Anything merged after that commit is not covered by the owner's yes.
+Branch `laptop/withheld-eight` (bf41202) = 1d101e5c + #242's `data/universes/withheld.json`.
 
-## Before the day: what the site update starts
+1. On the laptop, in `~/programming/portfoliosight`: `git status` clean, then
+   `git fetch github && git checkout laptop/withheld-eight`.
+2. The next poll in a sync window holds AACS, AAMCF, AARTY, CHRW, ENS, HUN, HYD and KR:
+   unavailable, "price error under repair; no data since {good_through}" (the old nightly
+   rewrites the reason to "no data"; they stay unavailable). Nothing else changes (rehearsed).
+3. Way back: `git checkout --detach 1d101e5c`. KR, ENS, HUN, CHRW, AARTY and HYD return from the
+   lake; AACS and AAMCF stay unserved until the old nightly gives them a Tiingo tail, which brings
+   back their wrong history.
 
-QSE vouches 107 of the 318 tier 1 and 2 funds Tiingo keeps today. The other 211 are not in
-`_adjusted_through.json` at all, among them 15 preset funds: DBJP, EDV, IWD, LTPZ, PCY, TIP, VB,
-VBIAX, VBR, VGSTX, VIPSX, VNQ, VOE, VTV, VWOB. Main's sync does not take them, and main's nightly
-fetches nothing, so after step D they keep their last Tiingo date and drop out of the site 10
-sessions later, unless QSE's load vouches them first. Counted from the 12-24 manifest and vouched
-file in `~/inventory/qse-held-dates-2026-12-24/`.
+## Phase 2: the laptop moves to main; the server stays as it is
 
-## Time
+What changes for a user: stocks QSE vouches within 10 sessions come back in the symbol list and in
+mixes a user builds (12 to 23 more symbols than today on a normal day, 195 on 12-24); the 107
+funds QSE vouches come from the lake; Tiingo tails stop being put on records QSE flagged or
+released. What does not change: the ready-made portfolios are built by the old nightly at 02:00
+with its 3-session rule, so on a day QSE lags, a preset shows a stock greyed "...: not used"
+while the same stock can be picked as available (rehearsed: research2003 with GE, MSFT, PFE).
+The 211 funds QSE does not vouch stay on Tiingo through the old nightly.
 
-A weekday, after the laptop's morning window has synced that day's lake run (after 09:50 PT) and
-before 18:00 PT, and well before the server's 02:00 nightly. B to D happen the same afternoon. If
-D cannot happen that day, do not do C: the new sync beside the old nightly re-marks the 4-to-10-
-session symbols stale at 02:00, and both sides fetch TSP prices.
+Independent of phase 1: main with #242 holds the same eight records, so phase 2 works whether
+phase 1 was done, refused or never answered, and its way back holds them too.
 
-## A. Record the way back
+The commit: main at 7a5028a plus exactly two squash merges, #242 (the withheld list) and #248
+(VFSVX's note); `git log --oneline 7a5028a..<SHA>` shows exactly those two lines. If #248 is not
+merged, the commit is #242's merge alone and the VFSVX alert below is expected. Anything else
+merged later is not covered. If the commit changes after the rehearsal, repeat only step D on it.
 
-1. The commit KS-001 runs now (read only):
-   `ssh "$PS_KS001_SSH_HOST" 'cat ~/portfoliosight/deploy/.env; git -C ~/portfoliosight rev-parse HEAD'`
-   The deploy writes `GIT_SHA=<sha>` there (`scripts/deploy_ks001.sh`); note both lines.
-2. The laptop's commit: `git -C ~/programming/portfoliosight rev-parse HEAD` (expected 1d101e5c).
-3. Back up the store: `scripts/r2_backup.sh`, then
-   `cp -a /mnt/d/portfoliosight-data /mnt/d/portfoliosight-data-before-update-$(date +%Y%m%d)`
-   (the 05:30 backup mirrors with `--delete`, so the copy is what survives).
+The day comes from Marshal: a weekday after the morning sync, never Monday 12-28 before QSE's
+185 dates have been checked; the steps run after 09:50 PT and before 18:00 PT.
 
-## B. Laptop: update and dry run
-
-1. In `~/programming/portfoliosight`: `git status` is clean, then
-   `git fetch github && git checkout --detach <SHA>`. `pyproject.toml` is unchanged since
-   1d101e5c; the `.venv` needs nothing. The crontab line stays as it is.
-2. Expected counts for that day's lake (read only):
+A. Record the way back: `git -C ~/programming/portfoliosight rev-parse HEAD`; then
+   `scripts/r2_backup.sh` and
+   `cp -a /mnt/d/portfoliosight-data /mnt/d/portfoliosight-data-before-update-$(date +%Y%m%d)`.
+B. `git fetch github && git checkout --detach <SHA>`. `pyproject.toml` is unchanged since
+   1d101e5c. The crontab line stays as it is.
+C. Expected counts, read only, from the checkout:
 
    ```bash
    .venv/bin/python - ~/tft-quantile-forecaster/data/tft/raw/eodhd/datalake_us_core <<'EOF'
@@ -89,49 +96,83 @@ session symbols stale at 02:00, and both sides fetch TSP prices.
    EOF
    ```
 
-   Call its `take` count E. On the 12-24 files with #242's withheld list: E = 1,288, withheld
-   11, behind 65, not vouched or not in the lake 307, data ended 1.
-3. Dry run: `.venv/bin/python scripts/sync_lake.py --dry-run --force`.
+   Its `take` count is E (1,288 on the 12-24 lake; the rehearsal took 1,287).
+D. Dry run: `.venv/bin/python scripts/sync_lake.py --dry-run --force`.
 
-**Stop rule. Stop, change nothing more, and check out the commit from A2 if any of these hold:**
+**Stop rule: stop, change nothing more, and check out laptop/withheld-eight if any holds:**
 
-- any line starting `ALERT`;
-- `taken` is above E or below E - 5 (today the old sync lost 3 to "not in the lake" and
-  "unusable prices"; more than 5 means something new);
-- `status` in the `taken` line holds anything but `ok`;
-- `moves by old source` names a source other than `lake`, `seed`, `seed+tiingo` or `tiingo`;
-- `moves` is outside 250 to 400, or its `lake` share is above 20. On the 12-24 files it is
-  about 300: 189 `seed`, 74 `seed+tiingo`, 38 `tiingo`. Tiingo tails written on later nights
-  move symbols from `seed` to `seed+tiingo`; they change neither `taken` nor the total. Stocks
-  released on later nights add to `seed`, QSE dates that move (expected 12-28) take some away;
-  both stay inside the range. A `lake` move means the lake run changed after the morning sync;
-  more than 20 means stop and run B again after the next window has synced.
+- an `ALERT` line other than exactly these two, by content: "the TSP funds are behind ... the
+  tsp.gov file does not reach it yet" (the day's TSP price is published in the evening), and,
+  only while #248 is not in the commit, "1 tier 1 or 2 fund(s) 5 or more sessions late ...:
+  VFSVX" with VFSVX as its only name. Any other alert, or that alert naming anything else,
+  stops;
+- `taken` above E or below E - 5;
+- any status other than `ok` in the `taken` line;
+- `moves by old source` names a source other than `lake`, `seed`, `seed+tiingo`, `tiingo`;
+- `moves` outside 250 to 400 (12-24: 300 = seed 189, seed+tiingo 74, tiingo 37), or more than
+  20 `lake` moves (the lake run changed after the morning sync: run D again after the next
+  window). Tiingo tails written on later nights only shift moves from `seed` to `seed+tiingo`.
 
-## C. Laptop: one real sync
+E. One real sync: `.venv/bin/python scripts/sync_lake.py --force`; same stop rule; it ends with
+   `synced the lake run generated at ...`. From here the laptop also fetches the TSP funds.
+F. Next morning: in `meta/manifest.json`, GE, MSFT and PFE are `lake`; the 211 unvouched funds
+   still `tiingo`/`seed+tiingo` with a date that moves.
 
-`.venv/bin/python scripts/sync_lake.py --force`. The same stop rule applies to its counts; it
-must end with `synced the lake run generated at ...` and a `tsp:` line that is not an `ALERT`.
-From here the TSP funds come from the laptop (tsp.gov).
+Way back: `git checkout laptop/withheld-eight` (not 1d101e5c: its list of 3 would release six of
+the eight). Rehearsed: nothing is deleted, the archive stays, 111 of the 114 lake funds stay on
+the lake; the old sync releases what is more than 3 sessions behind (GE, MSFT and PFE among them)
+and the old nightly gives those Tiingo tails, as today. A full store return (move the mirror
+aside, rename the A copy to it, `scripts/r2_backup.sh --restore`) is untested.
 
-## D. Site: deploy the same commit
+## Phase 3: the site's server, later
 
-From a checkout at `<SHA>` with `~/.secrets/portfoliosight.env` sourced by the Makefile:
-`make deploy-backend SHA=<SHA>`. `check-lake-gate` passes only after C. The script builds the
-image while the old container keeps serving, replaces the API container once and waits for the
-health check (`scripts/deploy_ks001.sh`). How long the API is down while the container is
-replaced has not been measured. The next 02:00 nightly runs the new image.
+Not before all of these:
 
-## E. Next morning
+1. QSE's load has landed and vouches the funds it is expected to (181 of the 211 per QSE Step 2's
+   corrected forecast of 2026-12-24, `~/inventory/qse-load-dry-run-review-2026-12-24/`).
+2. Each fund below has an answer: corrected, replaced in its preset, or shown as unavailable.
+   After the deploy the server fetches no prices, so an unanswered fund drops off the site 10
+   sessions later.
+3. `make deploy-backend` refuses while any served fund would stop being refreshed (#247).
+4. The KS-001 build hold is cleared and no KnowledgeSight deploy runs.
 
-The 02:00 generation is published (the nightly's log, or `/api/health`), and GE, MSFT and PFE are
-`ok` in `meta/manifest.json`.
+Funds QSE does not expect to vouch, or not yet (2026-12-24):
 
-## Way back
+| Fund | Tier | Kind | Preset | QSE | Why |
+|---|---|---|---|---|---|
+| DBJP | 1 | ETF | guide2017 | not expected | small gaps in its first years |
+| EDV | 1 | ETF | guide2017 | not expected | days before Yahoo's first row, held by no source |
+| TIP | 1 | ETF | guide2017 | not expected | Yahoo lists one dividend twice (PS-Div-Q29) |
+| ACWI | 2 | ETF | - | not expected | small gaps in its first years |
+| AWSHX | 2 | mutual fund | - | not expected | Yahoo payout wrong |
+| BCOIX | 2 | mutual fund | - | not expected | a fault in QSE's own check (likeliest to come later) |
+| CWB | 2 | ETF | - | not expected | a fault in QSE's own check (likeliest to come later) |
+| EFV | 2 | ETF | - | not expected | in the lake, held by a dividend conflict |
+| FDKVX | 2 | mutual fund | - | not expected | days before Yahoo's first row |
+| FIENX | 2 | mutual fund | - | not expected | on neither load list (converted to an ETF) |
+| FTBFX | 2 | mutual fund | - | not expected | Yahoo payout wrong |
+| IGOV | 2 | ETF | - | not expected | small gaps in its first years |
+| JNK | 2 | ETF | - | not expected | Yahoo lists one dividend twice |
+| MWTRX | 2 | mutual fund | - | not expected | bad price or too many unconfirmed days |
+| NTSX | 2 | ETF | - | not expected | days before Yahoo's first row |
+| QQQ | 2 | ETF | - | not expected | in the lake, held by a dividend conflict |
+| SCHA | 2 | ETF | - | not expected | days before Yahoo's first row |
+| SPTS | 2 | ETF | - | not expected | bad price or too many unconfirmed days |
+| VFH | 2 | ETF | - | not expected | small gaps in its first years |
+| VFSVX | 2 | mutual fund | - | not expected | Yahoo has no such fund (no data since 2019) |
+| VGK | 2 | ETF | - | not expected | a fault in QSE's own check (likeliest to come later) |
+| VGLT | 2 | ETF | - | not expected | small gaps in its first years |
+| VMBS | 2 | ETF | - | not expected | small gaps in its first years |
+| VNQI | 2 | ETF | - | not expected | small gaps in its first years |
+| VSVNX | 2 | mutual fund | - | not expected | bad price or too many unconfirmed days |
+| VWUSX | 2 | mutual fund | - | not expected | Yahoo payout wrong |
+| DODFX | 2 | mutual fund | - | later | Yahoo has not listed the December payout yet |
+| VEXAX | 2 | mutual fund | - | later | same |
+| VFIAX | 2 | mutual fund | - | later | same |
+| VGSLX | 2 | mutual fund | - | later | same |
 
-- **Site:** `make deploy-backend SHA=<the commit from A1>`.
-- **Laptop:** `git checkout --detach 1d101e5c` (or the commit from A2).
-- **Store:** nothing is deleted. Every replaced record stays at
-  `archive/prices/{SYMBOL}.{old source}.parquet`, but no tool copies them back. A full return
-  is: move `/mnt/d/portfoliosight-data` aside, rename the copy from A3 to it, run
-  `scripts/r2_backup.sh --restore` (it never deletes). Untested. The old code then treats the
-  funds as it did before. Stopping at B is the clean way out.
+Then, on one afternoon, the laptop already on main: read the server's current commit
+(`ssh "$PS_KS001_SSH_HOST" 'cat ~/portfoliosight/deploy/.env; git -C ~/portfoliosight rev-parse HEAD'`,
+read only; the deploy writes `GIT_SHA=<sha>` there), then `make deploy-backend SHA=<SHA>`. The
+image builds while the old container serves; the API container is replaced once (down time not
+measured). Way back: `make deploy-backend SHA=<the commit read before>`.
