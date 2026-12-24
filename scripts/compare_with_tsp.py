@@ -141,9 +141,15 @@ def match_close_day(
 def load_served(tickers: list[str]) -> tuple[dict[str, pd.DataFrame], str | None]:
     """The served store's records (read only), and why it could not be used, if it could not."""
     try:
-        store = store_mod.store_from_env()
+        return _read_served(store_mod.store_from_env(), tickers), None
     except store_mod.StoreConfigError as exc:
         return {}, str(exc)
+    except (*store_mod.STORE_ERRORS, KeyError) as exc:
+        # The class only: a client error's text can carry the account's address.
+        return {}, f"reading it failed with {type(exc).__name__}"
+
+
+def _read_served(store: store_mod.Store, tickers: list[str]) -> dict[str, pd.DataFrame]:
     entries = manifest_mod.load_manifest(store).symbols
     found: dict[str, pd.DataFrame] = {}
     for ticker in tickers:
@@ -154,7 +160,7 @@ def load_served(tickers: list[str]) -> tuple[dict[str, pd.DataFrame], str | None
         record = store_mod.record_from_bytes(store.get(store_mod.record_key(symbol)))
         record = record.set_index("date")
         found[ticker] = pd.DataFrame({"close": record["close"], "total_return": record["tr_index"]})
-    return found, None
+    return found
 
 
 def load_lake(
@@ -241,11 +247,14 @@ def join_sources(
             if not theirs.empty and abs(ours.iloc[-1] / theirs.iloc[-1] - 1.0) > CLOSE_TOLERANCE:
                 rejected.append(ticker)
                 continue
-            last = stored.index[-1]
-            joint = other.loc[:last, "total_return"]
-            tail = other.loc[other.index > last]
-            if not joint.empty and not tail.empty:
-                scale = stored["total_return"].iloc[-1] / joint.iloc[-1]
+            tail = other.loc[other.index > stored.index[-1]]
+            # Both are read on the same day, the last they share, or growth is counted twice.
+            shared = stored.index.intersection(other.index)
+            if len(shared) and not tail.empty:
+                anchor = shared[-1]
+                scale = cast(float, stored.at[anchor, "total_return"]) / cast(
+                    float, other.at[anchor, "total_return"]
+                )
                 tail = tail.assign(total_return=tail["total_return"] * scale)
                 stored = pd.concat([stored, tail[["close", "total_return"]]])
         frames[ticker] = stored

@@ -24,9 +24,9 @@ def _cents(value: float) -> int:
 
 def test_fixed_shares_against_the_benchmark_over_uneven_days():
     # AAA's stored record has no dividend-adjusted price after the 6th: the public one carries on
-    # from there. BBB's stored close disagrees with the public one on the start day, so the whole
-    # stored record is dropped. BBB has no price on the 6th; LATE has none on the start day.
-    aaa = {5: 10.0, 6: 12.0, 7: 9.0, 8: 11.0}
+    # from there, though it has no price on the 6th itself. BBB's stored close disagrees with the
+    # public one on the start day, so the whole stored record is dropped. BBB has no price on the
+    # 6th; LATE has none on the start day.
     # The public source lacks BBB's dividend of 2.00 on the 7th (listed twice by the other one).
     bbb_close = {5: 20.0, 7: 20.0, 8: 180.0 / 11.0}
     public_bbb = _frame(bbb_close, bbb_close).assign(dividend=0.0)
@@ -43,7 +43,7 @@ def test_fixed_shares_against_the_benchmark_over_uneven_days():
             "BBB": _frame({5: 17.0, 7: 22.0, 8: 18.0}, {5: 1.0, 7: 2.0, 8: 3.0}),
         },
         public={
-            "AAA": _frame(aaa, aaa),
+            "AAA": _frame({5: 10.0, 7: 9.0, 8: 11.0}, {5: 10.0, 7: 9.0, 8: 11.0}),
             "BBB": filled["BBB"],
             "LATE": _frame({7: 5.0, 8: 6.0}, {7: 5.0, 8: 6.0}),
         },
