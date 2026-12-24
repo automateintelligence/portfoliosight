@@ -37,10 +37,14 @@ symbol on the owner's withheld list (``data/universes/withheld.json``, checked w
 a malformed list stops the sync before anything is written) is not taken: its entry is held
 ``unavailable`` with the reason
 ``{note}; no data since {good_through}``, and its stored record is left as it is. A symbol with
-a note in ``tiers.json`` (its data ended, as FIENX) is never taken. A stored record the lake did
-not write is archived before the lake's replaces it (``portfoliosight/data/migration.py``): copied
-to ``archive/prices/{SYMBOL}.{old source}.parquet`` and read back, reported in
-``meta/migration.json``, then replaced only while it still holds the archived bytes.
+a known price fault QSE has not yet repaired (``known_faults`` in the state file, QSE #252) is
+held the same way with the note ``price error under repair`` and the day before the fault as its
+last trustworthy day, unless the owner's list names it; once every fault is repaired and the
+lake vouches it, it is taken afresh. A symbol with a note in ``tiers.json`` (its data ended, as
+FIENX) is never taken. A stored record the lake did not write is archived before the lake's
+replaces it (``portfoliosight/data/migration.py``): copied to ``archive/prices/{SYMBOL}.{old
+source}.parquet`` and read back, reported in ``meta/migration.json``, then replaced only while
+it still holds the archived bytes.
 
 Once a window's lake run is synced, the job fetches the 16 TSP funds from tsp.gov
 (``portfoliosight/data/tsp_sync.py``). Each poll ends with at most one alert ping
@@ -56,6 +60,7 @@ import fcntl
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import sys
@@ -123,8 +128,9 @@ YAHOO_PRICED = "y" + "finance"
 # them refuses the state file, so a misspelled ``price_source`` cannot pass as absent. Both
 # formats are read: before QSE #205 (vouched dates only in ``_adjusted_through.json``) and from
 # #205 on (``vouched_in_state``, ``revision`` and each row's own ``adjusted_through``; #211 adds
-# ``flagged``). The vouched dates are still taken only from ``_adjusted_through.json``, the
-# published file, so a date the state holds but QSE withholds (a flag, a hold) is never served.
+# ``flagged``, #252 ``known_faults``). The vouched dates are still taken only from
+# ``_adjusted_through.json``, the published file, so a date the state holds but QSE withholds (a
+# flag, a hold, an open known fault) is never served.
 STATE_KEYS = frozenset({"generated_at", "started_at", "symbols", "vouched_in_state", "revision"})
 STATE_ROW_KEYS = frozenset(
     {
@@ -150,6 +156,7 @@ STATE_ROW_KEYS = frozenset(
         "repaired_sessions",
         "refused_bars",
         "flagged",
+        "known_faults",
         "adjusted_through",
     }
 )
@@ -220,6 +227,15 @@ class LakeRun:
     # The start of the lake's last daily price run (QSE's ``started_at``, UTC), ``None`` when
     # the lake records none. It goes into ``meta/lake.json`` with ``generated_at``.
     started_at: datetime | None = None
+    # Each symbol with a known fault not yet repaired in its adjusted series (QSE #252: series
+    # ``adjusted``, ``both`` or none), with the first day of its earliest such fault: the sync
+    # holds it ``unavailable`` (``fault_holds``).
+    open_faults: Mapping[str, date] = MappingProxyType({})
+    # Each symbol whose open faults are all in its raw prices only: the first day of the earliest
+    # and the last day of the latest. Such a symbol is vouched from ``adjusted_only``; it is held
+    # when a raw fault reaches its last price row, whose close turns shares into amounts.
+    raw_fault_starts: Mapping[str, date] = MappingProxyType({})
+    raw_fault_ends: Mapping[str, date] = MappingProxyType({})
 
     def stamp(self) -> tuple[str, str | None]:
         """``(generated_at, started_at)`` as ``meta/lake.json`` records this run."""
@@ -291,6 +307,7 @@ def read_lake_run(lake: Path) -> LakeRun:
         }
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise LakeUnreadable(f"cannot read {path}: {type(exc).__name__}: {exc}") from exc
+    apart = _adjusted_only(path, doc.get("adjusted_only", {}), vouched)
     if generated_at.tzinfo is None:
         raise LakeUnreadable(f"{path}: generated_at {generated_at} carries no UTC offset")
     started_at = None
@@ -306,12 +323,34 @@ def read_lake_run(lake: Path) -> LakeRun:
                 f"generated_at {generated_at.isoformat()}"
             )
         started_at = started_at.astimezone(UTC)
+    priced, open_faults, raw = read_price_sources(lake, generated_at)
+    # A symbol QSE publishes apart is vouched only while the state agrees that every open fault
+    # of it is in its raw prices only; any other (no open fault, or one in adj_close) is not.
+    vouched |= {symbol: day for symbol, day in apart.items() if symbol in raw}
     return LakeRun(
         generated_at,
         vouched,
-        read_price_sources(lake, generated_at),
+        priced,
         started_at=started_at,
+        open_faults=MappingProxyType(open_faults),
+        raw_fault_starts=MappingProxyType({s: span[0] for s, span in raw.items()}),
+        raw_fault_ends=MappingProxyType({s: span[1] for s, span in raw.items()}),
     )
+
+
+def _adjusted_only(path: Path, value: Any, vouched: Mapping[str, date]) -> dict[str, date]:
+    """QSE #252's ``adjusted_only``: symbol to date, as ``symbols``, none in both maps."""
+    if not isinstance(value, dict):
+        raise LakeUnreadable(f"{path}: adjusted_only needs an object of symbol to date")
+    apart: dict[str, date] = {}
+    for symbol, day in value.items():
+        if not _state_value_ok("last_capture", day) or day is None:
+            raise LakeUnreadable(f"{path}: adjusted_only {symbol}: {day!r} is not a date")
+        apart[str(symbol).upper()] = date.fromisoformat(day)
+    both = sorted(set(apart) & set(vouched))
+    if both:
+        raise LakeUnreadable(f"{path}: adjusted_only and symbols both list {', '.join(both)}")
+    return apart
 
 
 _STATE_DAYS = frozenset(
@@ -367,6 +406,8 @@ def _state_value_ok(key: str, value: Any) -> bool:
         )
     if key == "flagged":  # written only while flagged (QSE lake_start.py: flag_symbol)
         return _flag_ok(value)
+    if key == "known_faults":  # written only once one is recorded, so never empty
+        return isinstance(value, list) and bool(value) and all(map(_fault_ok, value))
     return False
 
 
@@ -393,6 +434,66 @@ def _flag_ok(value: Any) -> bool:
 
 
 _FLAG_KEYS = frozenset({"since", "kind", "reasons", "checks", "third_source", "files"})
+# A known price fault as QSE #252 records it (``raw_basis_repair.record_known_faults``: the
+# correction list row's id and ``Correction.canonical``), and ``repaired``, the repair's UTC
+# stamp, once the price file holds the correction. A symbol with an open fault is held
+# unavailable (``fault_holds``): QSE stops publishing it, but nothing is released here.
+_FAULT_KEYS = frozenset(
+    {"id", "start", "end", "columns", "kind", "factor_or_amount", "volume_factor"}
+)
+# ``series``: which series the fault is in. QSE writes it from #252's second version; absent
+# or null counts as ``both`` (QSE's rule), so only an explicit ``raw`` spares adj_close.
+_FAULT_OPTIONAL = frozenset({"repaired", "series"})
+_FAULT_SERIES = frozenset({"raw", "adjusted", "both"})
+RAW_SERIES = "raw"
+_FAULT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
+_FAULT_COLUMNS = frozenset({"open", "high", "low", "close", "volume", "adj_close"})
+_FAULT_KINDS = frozenset({"multiply", "add"})
+
+
+def _number_text(value: Any) -> bool:
+    """A finite number written as text (QSE writes ``repr`` of the float)."""
+    if not isinstance(value, str):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except ValueError:
+        return False
+
+
+def _repair_stamp(value: Any) -> bool:
+    try:
+        return isinstance(value, str) and bool(datetime.strptime(value, "%Y%m%dT%H%M%SZ"))
+    except ValueError:
+        return False
+
+
+def _fault_ok(value: Any) -> bool:
+    """One known fault of exactly the shape QSE writes."""
+    if not isinstance(value, dict) or set(value) - _FAULT_OPTIONAL != _FAULT_KEYS:
+        return False
+    series = value.get("series")
+    if series is not None and not (isinstance(series, str) and series in _FAULT_SERIES):
+        return False
+    columns = value["columns"]
+    days_ok = all(
+        value[k] is not None and _state_value_ok("last_capture", value[k]) for k in ("start", "end")
+    )
+    return (
+        isinstance(value["id"], str)
+        and bool(_FAULT_ID_RE.match(value["id"]))
+        and days_ok
+        and value["start"] <= value["end"]
+        and _texts(columns)
+        and bool(columns)
+        and len(set(columns)) == len(columns)
+        and set(columns) <= _FAULT_COLUMNS
+        and isinstance(value["kind"], str)
+        and value["kind"] in _FAULT_KINDS
+        and _number_text(value["factor_or_amount"])
+        and (value["volume_factor"] is None or _number_text(value["volume_factor"]))
+        and ("repaired" not in value or _repair_stamp(value["repaired"]))
+    )
 
 
 def _state_top_ok(key: str, value: Any) -> bool:
@@ -404,8 +505,13 @@ def _state_top_ok(key: str, value: Any) -> bool:
     return False
 
 
-def read_price_sources(lake: Path, generated_at: datetime) -> frozenset[str]:
-    """The symbols the lake run prices from the Yahoo Finance library, from QSE's state file.
+def read_price_sources(
+    lake: Path, generated_at: datetime
+) -> tuple[frozenset[str], dict[str, date], dict[str, tuple[date, date]]]:
+    """The symbols the lake run prices from the Yahoo Finance library; each symbol with an open
+    known fault in its adjusted series, with the first day of its earliest one; and each symbol
+    whose open faults are all in its raw prices only, with their first and last day. From QSE's
+    state file.
 
     The file is checked whole before anything is taken from it: it must be written by the same
     run (its ``generated_at`` equal to ``_adjusted_through.json``'s), hold an object of symbol
@@ -451,6 +557,8 @@ def read_price_sources(lake: Path, generated_at: datetime) -> frozenset[str]:
             f"{generated_at.isoformat()}"
         )
     priced: set[str] = set()
+    open_faults: dict[str, date] = {}
+    raw: dict[str, tuple[date, date]] = {}
     seen: set[str] = set()
     for symbol, row in doc["symbols"].items():
         if not isinstance(symbol, str) or not _STATE_SYMBOL_RE.match(symbol):
@@ -466,13 +574,21 @@ def read_price_sources(lake: Path, generated_at: datetime) -> frozenset[str]:
         for key, value in row.items():
             if not _state_value_ok(key, value):
                 raise LakeUnreadable(f"{path}: {symbol}: {key} {value!r} is not what QSE writes")
+        opened = [f for f in row.get("known_faults", []) if "repaired" not in f]
+        held = [f["start"] for f in opened if f.get("series") != RAW_SERIES]
+        if held:
+            open_faults[symbol.upper()] = date.fromisoformat(min(held))
+        elif opened:
+            first = min(f["start"] for f in opened)
+            last = max(f["end"] for f in opened)
+            raw[symbol.upper()] = (date.fromisoformat(first), date.fromisoformat(last))
         source = row.get("price_source")
         if source is None:
             continue
         if source != YAHOO_PRICED:
             raise LakeUnreadable(f"{path}: {symbol} price_source {source!r} is not known")
         priced.add(symbol.upper())
-    return frozenset(priced)
+    return frozenset(priced), open_faults, raw
 
 
 @dataclass(frozen=True)
@@ -988,6 +1104,57 @@ def _report(
     return counts
 
 
+FAULT_NOTE = "price error under repair"
+
+
+def fault_holds(
+    run: LakeRun,
+    info: Mapping[str, Any],
+    withheld: Mapping[str, Withheld],
+    previous: Mapping[str, LakeEntry],
+    lake: Path,
+) -> dict[str, Withheld]:
+    """The owner's withheld list, plus a hold for each covered symbol with an open known fault
+    in its adjusted series, or with one in its raw prices that reaches its last price row, that
+    the list does not name (the owner's entry wins).
+
+    QSE stops publishing such a symbol, but nothing is released here, so without a hold its old
+    record, wrong in its history, would stay on show until the date rule marks it stale. A raw
+    fault spares adj_close, the series served, but not the latest raw close, which turns shares
+    into amounts. The hold is ``FAULT_NOTE`` with the day before the fault's first day as the
+    last trustworthy one; ``since`` is kept from the previous run's hold of the same fault, else
+    the run's day.
+    """
+    holds = dict(withheld)
+    starts = dict(run.open_faults)
+    for symbol, end in run.raw_fault_ends.items():
+        if symbol not in info or symbol in withheld:
+            continue
+        last = _last_row(lake, symbol)
+        if last is not None and end >= last:
+            starts[symbol] = run.raw_fault_starts[symbol]
+    for symbol, start in starts.items():
+        if symbol not in info or symbol in withheld:
+            continue
+        good = start - timedelta(days=1)
+        since = max(run.generated_at.astimezone(UTC).date(), good)
+        prior = previous[symbol].withheld if symbol in previous else None
+        if prior is not None and (prior.note, prior.good_through) == (FAULT_NOTE, good):
+            since = prior.since
+        holds[symbol] = Withheld(note=FAULT_NOTE, good_through=good, since=since)
+    return holds
+
+
+def _last_row(lake: Path, symbol: str) -> date | None:
+    """The last date of the symbol's price file; ``None`` when it has none (no hold reason:
+    the sync skips a symbol not in the lake, or with unusable prices)."""
+    path = lake / "eod_history" / f"{symbol}.parquet"
+    if not path.is_file():
+        return None
+    dates = pd.to_datetime(pd.read_parquet(path, columns=["date"])["date"])
+    return dates.max().date() if len(dates) else None
+
+
 def _unheld(store: store_mod.Store, base: Manifest, withheld: Mapping[str, Withheld]) -> set[str]:
     """The withheld symbols the stored catalog does not show as withheld: an entry that is not
     ``unavailable`` with the withheld reason, or a listing in ``meta/symbols.json`` (all of
@@ -1039,6 +1206,8 @@ def run_sync(
     except WithheldError as exc:
         emit(f"ALERT sync_lake: the withheld list is refused, nothing uploaded: {exc}")
         return SyncResult(1, synced=False)
+    previous = lake_mod.load_lake(store)
+    withheld = fault_holds(run, info, withheld, previous.symbols, lake)
     watched = tuple(
         sorted(
             symbol
@@ -1051,7 +1220,6 @@ def run_sync(
     except migration.MigrationReportInvalid as exc:
         emit(f"ALERT sync_lake: {migration.MIGRATION_KEY} is refused, nothing uploaded: {exc}")
         return SyncResult(1, synced=False)
-    previous = lake_mod.load_lake(store)
     base = manifest_mod.load_manifest(store)
     recheck = {s for s, e in previous.symbols.items() if mismatched(base.symbols.get(s), e)}
     strays = {

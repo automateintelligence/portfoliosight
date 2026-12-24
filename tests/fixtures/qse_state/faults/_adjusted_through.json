@@ -1,0 +1,10 @@
+{
+ "adjusted_only": {
+  "VTI": "2026-10-09"
+ },
+ "generated_at": "2026-12-24T10:44:03.879602+00:00",
+ "method": "schwab+yfinance",
+ "symbols": {
+  "FUNDX": "2019-04-08"
+ }
+}

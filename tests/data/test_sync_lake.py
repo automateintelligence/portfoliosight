@@ -2124,3 +2124,272 @@ def test_a_new_format_row_value_qse_does_not_write_is_refused(tmp_path, row):
     path.write_text(json.dumps(doc))
     with pytest.raises(sync_lake.LakeUnreadable, match="STB"):
         sync_lake.read_lake_run(lake)
+
+
+# VTI's first fault as QSE #252 records it (tests/fixtures/qse_state/make_faults.py).
+FAULT = {
+    "id": "VTI-1",
+    "start": "2026-03-19",
+    "end": "2026-03-20",
+    "columns": ["open", "high", "low", "close", "volume"],
+    "kind": "multiply",
+    "factor_or_amount": "2.0",
+    "volume_factor": None,
+    "series": "raw",
+}
+
+
+def _faults_lake(tmp_path: Path, faults: dict[str, list] | None = None, **published) -> Path:
+    """The ``faults/`` fixture, with ``faults`` replacing symbols' known faults and
+    ``published`` replacing top-level maps of the published file."""
+    lake = _qse_lake(tmp_path, "faults")
+    path = lake / "_corporate_actions_state.json"
+    doc = json.loads(path.read_text())
+    for symbol, rows in (faults or {}).items():
+        doc["symbols"][symbol]["known_faults"] = rows
+    path.write_text(json.dumps(doc))
+    pub_path = lake / "_adjusted_through.json"
+    pub = json.loads(pub_path.read_text())
+    for key, value in published.items():
+        if value is None:
+            pub.pop(key, None)
+        else:
+            pub[key] = value
+    pub_path.write_text(json.dumps(pub))
+    return lake
+
+
+def test_a_raw_only_known_fault_is_published_apart_and_vouched_from_adjusted_only(tmp_path):
+    """QSE #252 keeps VTI (faults in its raw prices only) out of ``symbols`` and publishes it
+    under ``adjusted_only``: its adj_close, the series PortfolioSight serves, is checked. STB,
+    with a fault in both series, is in neither and is held."""
+    lake = _qse_lake(tmp_path, "faults")
+    state = json.loads((lake / "_corporate_actions_state.json").read_text())["symbols"]
+    assert state["VTI"]["known_faults"][0] == FAULT
+    assert [f["series"] for f in state["VTI"]["known_faults"]] == ["raw", "raw"]
+    assert [f["series"] for f in state["STB"]["known_faults"]] == ["both"]
+    published = json.loads((lake / "_adjusted_through.json").read_text())
+    assert published["adjusted_only"] == {"VTI": "2026-10-09"} and "VTI" not in published["symbols"]
+    run = sync_lake.read_lake_run(lake)
+    assert run.vouched == {"FUNDX": date(2019, 4, 8), "VTI": date(2026, 10, 9)}
+    assert dict(run.open_faults) == {"STB": date(2026, 10, 8)}
+    assert dict(run.raw_fault_ends) == {"VTI": date(2026, 10, 8)}
+
+
+def test_a_repaired_known_fault_leaves_the_published_date_to_count(tmp_path):
+    """Once the repair marks every fault (a UTC stamp, QSE raw_basis_repair._stamp) QSE
+    publishes the symbol again in ``symbols``; nothing holds it."""
+    stamp = {"repaired": "20261224T101500Z"}
+    doc = json.loads((QSE_STATE / "faults" / "_corporate_actions_state.json").read_text())
+    faults = {s: [f | stamp for f in doc["symbols"][s]["known_faults"]] for s in ("VTI", "STB")}
+    lake = _faults_lake(
+        tmp_path, faults, adjusted_only=None, symbols={"FUNDX": "2019-04-08", "VTI": "2026-10-09"}
+    )
+    run = sync_lake.read_lake_run(lake)
+    assert run.vouched == {"FUNDX": date(2019, 4, 8), "VTI": date(2026, 10, 9)}
+    assert dict(run.open_faults) == {} and dict(run.raw_fault_ends) == {}
+
+
+@pytest.mark.parametrize(
+    ("faults", "why"),
+    [
+        ([FAULT | {"series": "both"}], "a fault in both series"),
+        ([FAULT | {"series": "adjusted", "columns": ["adj_close"]}], "an adjusted fault"),
+        ([FAULT | {"series": None}], "a fault without a series"),
+        ([{k: v for k, v in FAULT.items() if k != "series"}], "a fault without the key"),
+        ([FAULT | {"repaired": "20261224T101500Z"}], "no open fault"),
+    ],
+)
+def test_an_adjusted_only_symbol_is_vouched_only_when_its_open_faults_are_all_raw(
+    tmp_path, faults, why
+):
+    run = sync_lake.read_lake_run(_faults_lake(tmp_path, {"VTI": faults}))
+    assert "VTI" not in run.vouched, why
+
+
+@pytest.mark.parametrize(
+    "published",
+    [
+        {"adjusted_only": {"FUNDX": "2019-04-08"}},  # in both maps
+        {"adjusted_only": ["VTI"]},
+        {"adjusted_only": {"VTI": "soon"}},
+        {"adjusted_only": {"VTI": None}},
+    ],
+)
+def test_an_adjusted_only_map_qse_does_not_write_is_refused(tmp_path, published):
+    with pytest.raises(sync_lake.LakeUnreadable, match="adjusted_only"):
+        sync_lake.read_lake_run(_faults_lake(tmp_path, **published))
+
+
+@pytest.mark.parametrize(
+    "faults",
+    [
+        None,
+        [],
+        FAULT,
+        ["VTI-1"],
+        [{k: v for k, v in FAULT.items() if k != "volume_factor"}],
+        [FAULT | {"extra": 1}],
+        [FAULT | {"id": ""}],
+        [FAULT | {"id": "VTI 1"}],
+        [FAULT | {"id": 1}],
+        [FAULT | {"start": "2026-3-19"}],
+        [FAULT | {"start": None}],
+        [FAULT | {"end": "2026-03-18"}],
+        [FAULT | {"columns": []}],
+        [FAULT | {"columns": "close"}],
+        [FAULT | {"columns": ["close", "close"]}],
+        [FAULT | {"columns": ["price"]}],
+        [FAULT | {"kind": "divide"}],
+        [FAULT | {"kind": ["add"]}],
+        [FAULT | {"factor_or_amount": 2.0}],
+        [FAULT | {"factor_or_amount": "two"}],
+        [FAULT | {"factor_or_amount": "nan"}],
+        [FAULT | {"factor_or_amount": "inf"}],
+        [FAULT | {"volume_factor": 2.0}],
+        [FAULT | {"volume_factor": "x"}],
+        [FAULT | {"repaired": None}],
+        [FAULT | {"repaired": "2026-12-24"}],
+        [FAULT | {"repaired": "20261224T101500"}],
+        [FAULT | {"repaired": "20261332T101500Z"}],
+        [FAULT | {"series": "RAW"}],
+        [FAULT | {"series": "price"}],
+        [FAULT | {"series": 1}],
+    ],
+)
+def test_a_known_fault_qse_does_not_write_is_refused(tmp_path, faults):
+    with pytest.raises(sync_lake.LakeUnreadable, match="VTI: known_faults"):
+        sync_lake.read_lake_run(_faults_lake(tmp_path, {"VTI": faults}))
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        FAULT | {"volume_factor": "0.5"},
+        FAULT | {"repaired": "20261224T101500Z"},
+        FAULT | {"series": "both"},
+        FAULT | {"series": None},
+        {k: v for k, v in FAULT.items() if k != "series"},
+        FAULT
+        | {"columns": ["adj_close"], "kind": "add", "factor_or_amount": "-0.25"}
+        | {"series": "adjusted"},
+    ],
+)
+def test_every_known_fault_shape_qse_writes_is_read(tmp_path, fault):
+    run = sync_lake.read_lake_run(_faults_lake(tmp_path, {"VTI": [fault]}))
+    assert run.vouched["FUNDX"] == date(2019, 4, 8)
+
+
+def _open_fault(start: str, series: str = "both", end: str | None = None) -> dict:
+    fault = FAULT | {"start": start, "end": end or start, "series": series}
+    return _state_row() | {"known_faults": [fault]}
+
+
+def test_a_symbol_with_an_open_known_fault_is_held_at_once_and_served_again_when_repaired(
+    lake, store
+):
+    """QSE stops publishing a symbol with an open known fault; the sync holds it unavailable at
+    once, like the owner's withheld list, instead of leaving its old record on show until it
+    goes stale. Its record is kept; once every fault is repaired and QSE vouches it again it is
+    taken afresh."""
+    assert _sync(lake, store)[0] == 0
+    stored = store.get("prices/AAPL.parquet")
+    assert _manifest(store)["AAPL"]["status"] == "ok"
+
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    unpublished = {s: d for s, d in vouched.items() if s != "AAPL"}
+    later = "2026-10-15T13:52:00+00:00"
+    _write_lake(lake, unpublished, generated=later, state={"AAPL": _open_fault("2026-02-03")})
+    recording = Recording(store)
+    code, lines = _sync(lake, recording, now=datetime(2026, 10, 15, 14, 30, tzinfo=UTC))
+    assert code == 0, lines
+    assert [key for key in recording.puts if key.startswith("prices/")] == []
+    assert store.get("prices/AAPL.parquet") == stored
+    aapl = _manifest(store)["AAPL"]
+    reason = "price error under repair; no data since 2026-02-02"
+    assert (aapl["status"], aapl["reason"]) == ("unavailable", reason)
+    assert "AAPL" not in _listed(store)
+    assert f"skipped 1: {sync_lake.SKIP_WITHHELD}" in lines
+
+    # The same run synced again changes nothing.
+    assert "already synced" in "\n".join(
+        _sync(lake, store, now=datetime(2026, 10, 15, 14, 45, tzinfo=UTC))[1]
+    )
+
+    repaired = _open_fault("2026-02-03")
+    repaired["known_faults"][0]["repaired"] = "20261016T120000Z"
+    _write_lake(lake, vouched, generated="2026-10-16T13:52:00+00:00", state={"AAPL": repaired})
+    code, lines = _sync(lake, store, now=datetime(2026, 10, 16, 14, 30, tzinfo=UTC))
+    assert code == 0, lines
+    assert _manifest(store)["AAPL"]["status"] == "ok"
+    assert "AAPL" in _listed(store)
+
+
+def test_the_owners_withheld_entry_wins_over_a_known_fault(lake, store):
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    _write_lake(lake, vouched, state={"AAPL": _open_fault("2026-02-03")})
+    code, lines = _sync(lake, store, withheld={"AAPL": HELD})
+    assert code == 0, lines
+    assert _manifest(store)["AAPL"]["reason"] == HELD_REASON
+
+
+def test_an_open_known_fault_holds_its_symbol_even_while_the_lake_still_vouches_it(lake, store):
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    two = _open_fault("2026-05-12")
+    two["known_faults"].append(FAULT | {"id": "AAPL-2", "repaired": "20261014T000000Z"})
+    _write_lake(lake, vouched, state={"AAPL": two})
+    code, lines = _sync(lake, store)
+    assert code == 0, lines
+    aapl = _manifest(store)["AAPL"]
+    assert (aapl["status"], aapl["reason"]) == (
+        "unavailable",
+        "price error under repair; no data since 2026-05-11",
+    )
+    assert "MSFT" in _listed(store) and "AAPL" not in _listed(store)
+
+
+def test_a_symbol_with_raw_only_faults_is_served_from_adjusted_only(lake, store):
+    """A fault in the raw prices only does not hold a symbol QSE publishes under
+    ``adjusted_only``: PortfolioSight serves adj_close, and the raw close it uses (the latest,
+    to turn shares into amounts) is after the fault."""
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    apart = {"AAPL": vouched.pop("AAPL")}
+    _write_lake(lake, vouched, state={"AAPL": _open_fault("2026-02-03", "raw")})
+    _publish_apart(lake, apart)
+    code, lines = _sync(lake, store)
+    assert code == 0, lines
+    assert _manifest(store)["AAPL"]["status"] == "ok"
+    assert "AAPL" in _listed(store)
+
+
+def test_a_raw_fault_that_reaches_the_last_price_row_holds_its_symbol(lake, store):
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    apart = {"AAPL": vouched.pop("AAPL")}
+    last = LATEST.isoformat()
+    _write_lake(lake, vouched, state={"AAPL": _open_fault("2026-02-03", "raw", end=last)})
+    _publish_apart(lake, apart)
+    code, lines = _sync(lake, store)
+    assert code == 0, lines
+    aapl = _manifest(store)["AAPL"]
+    assert (aapl["status"], aapl["reason"]) == (
+        "unavailable",
+        "price error under repair; no data since 2026-02-02",
+    )
+    assert "AAPL" not in _listed(store)
+
+
+def _publish_apart(lake: Path, apart: dict[str, str]) -> None:
+    path = lake / "_adjusted_through.json"
+    doc = json.loads(path.read_text())
+    doc["adjusted_only"] = apart
+    path.write_text(json.dumps(doc))
+
+
+def test_a_raw_fault_on_a_symbol_without_a_price_file_holds_nothing(lake, store):
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    _write_lake(lake, vouched, state={"SGOV": _open_fault("2026-02-03", "raw")})
+    code, lines = _sync(lake, store)
+    assert code == 0, lines
+    assert _manifest(store).get("SGOV", {}).get("reason") != (
+        "price error under repair; no data since 2026-02-02"
+    )
