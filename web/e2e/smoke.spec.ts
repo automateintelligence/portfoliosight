@@ -1449,7 +1449,12 @@ test.describe("share by email", () => {
     await page.getByTestId("share-open").click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("private preview");
+    // The notice follows the committed gate: the tester login (PS_LOGIN "access", spec 2026-11-15) or the private preview.
+    const login = /"PS_LOGIN"\s*:\s*"([^"]+)"/.exec(fs.readFileSync(path.join(WEB, "wrangler.jsonc"), "utf8"))?.[1];
+    expect(["access", "off"], "PS_LOGIN in web/wrangler.jsonc").toContain(login);
+    const [shown, hidden] = login === "access" ? ["private testing", "private preview"] : ["private preview", "private testing"];
+    await expect(dialog).toContainText(shown);
+    await expect(dialog).not.toContainText(hidden);
     // In the dialog a malformed address is stopped before any request.
     await dialog.getByTestId("share-email").fill("not-an-address");
     await dialog.getByTestId("share-send").click();
