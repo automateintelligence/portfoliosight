@@ -233,20 +233,24 @@ describe("admin link and tier", () => {
     }
   });
 
-  it("the preview gate still comes first: ?admin= without a preview credential gets the preview page", async () => {
+  it("the preview gate still comes first: ?admin= without the x-ps-gate header gets the preview page", async () => {
     const worker = await loadWorker();
     const e = makeEnv({ PS_PRIVATE_PREVIEW: "1" });
     const blocked = await call(worker, e.env, `${SITE}/?admin=${ADMIN}`);
     expect(blocked.status).toBe(403);
     expect(blocked.headers.get("set-cookie")).toBeNull();
+    // the `?k=` link and the `ps_preview` cookie are retired (otp-login spec 4.6, 7 step 9): neither opens the admin link
     const previewCookie = `ps_preview=${proof(GATE, "ps_preview")}`;
-    const opened = await call(worker, e.env, `${SITE}/?admin=${ADMIN}`, { headers: { cookie: previewCookie } });
+    const withCookie = await call(worker, e.env, `${SITE}/?admin=${ADMIN}`, { headers: { cookie: previewCookie } });
+    expect(withCookie.status).toBe(403);
+    expect(withCookie.headers.get("set-cookie")).toBeNull();
+    const withKey = await call(worker, e.env, `${SITE}/?k=${GATE}&admin=${ADMIN}`);
+    expect(withKey.status).toBe(403);
+    expect(withKey.headers.get("set-cookie")).toBeNull();
+    expect(withKey.headers.get("location")).toBeNull();
+    const opened = await call(worker, e.env, `${SITE}/?admin=${ADMIN}`, { headers: { "x-ps-gate": GATE } });
     expect(opened.status).toBe(302);
     expect(opened.headers.get("set-cookie")?.startsWith(adminCookie)).toBe(true);
-    // the two keys at once: the preview key goes first, the admin key stays for the next request
-    const both = await call(worker, e.env, `${SITE}/?k=${GATE}&admin=${ADMIN}`);
-    expect(both.status).toBe(302);
-    expect(both.headers.get("location")).toBe(`${SITE}/?admin=${ADMIN}`);
   });
 
   it("a page without ?admin= is served as before, and an API path ignores it", async () => {

@@ -101,36 +101,41 @@ describe("private preview gate", () => {
     }
   });
 
-  it("the key in the query sets the derived cookie and redirects to the URL without it", async () => {
+  it("with PS_LOGIN off the key in the query is no credential: the preview page, no cookie, no redirect", async () => {
     const worker = await loadWorker();
-    const e = makeEnv();
-    const res = await get(worker, e.env, `${SITE}/?f=VTI:60,BND:40&k=${SECRET}&lb=5y`);
-    expect(res.status).toBe(302);
-    // the rest of the query is kept byte for byte
-    expect(res.headers.get("location")).toBe(`${SITE}/?f=VTI:60,BND:40&lb=5y`);
-    expect(res.headers.get("cache-control")).toBe("no-store");
-    const cookie = res.headers.get("set-cookie") ?? "";
-    expect(cookie).toBe(`ps_preview=${expectedCookie(SECRET)}; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000; Path=/`);
-    expect(cookie).not.toContain(SECRET);
-    expect(await res.text()).not.toContain(SECRET);
-    expect(e.assetCalls).toEqual([]);
-
-    // a percent-encoded key name is validated and stripped too
-    const encoded = await get(worker, e.env, `${SITE}/?%6B=${SECRET}&u=tsp`);
-    expect(encoded.status).toBe(302);
-    expect(encoded.headers.get("location")).toBe(`${SITE}/?u=tsp`);
+    for (const url of [
+      `${SITE}/?k=${SECRET}`,
+      `${SITE}/?f=VTI:60,BND:40&k=${SECRET}&lb=5y`,
+      `${SITE}/?%6B=${SECRET}&u=tsp`,
+      `${SITE}/api/presets?k=${SECRET}`,
+    ]) {
+      const e = makeEnv({ PS_LOGIN: "off" });
+      const res = await get(worker, e.env, url);
+      const html = await res.text();
+      expect(res.status, url).toBe(403);
+      expect(html, url).toContain("PortfolioSight is in private preview");
+      expect(html, url).not.toContain(SECRET);
+      expect(res.headers.get("set-cookie"), url).toBeNull();
+      expect(res.headers.get("location"), url).toBeNull();
+      expect(e.assetCalls, url).toEqual([]);
+      expect(e.dataGets, url).toEqual([]);
+    }
   });
 
-  it("the cookie value depends on the secret", async () => {
+  it("with PS_LOGIN off a ps_preview cookie is no credential, not even one made for the current secret", async () => {
     const worker = await loadWorker();
-    const other = makeEnv({ PS_GATE_SECRET: "another-unit-test-value" });
-    const res = await get(worker, other.env, `${SITE}/?k=another-unit-test-value`);
-    expect(res.status).toBe(302);
-    expect(res.headers.get("set-cookie")).toContain(`ps_preview=${expectedCookie("another-unit-test-value")};`);
-    // a cookie minted under one secret is refused under another
-    const e = makeEnv();
-    const refused = await get(worker, e.env, `${SITE}/`, { cookie: `ps_preview=${expectedCookie("another-unit-test-value")}` });
-    expect(refused.status).toBe(403);
+    const cookie = expectedCookie(SECRET);
+    for (const header of [`ps_preview=${cookie}`, `a=1; ps_preview=${cookie}; b=2`, `ps_preview=${SECRET}`]) {
+      for (const path of ["/", "/?u=tsp", "/assets/app.js", "/api/presets", "/api/nope"]) {
+        const e = makeEnv({ PS_LOGIN: "off" });
+        const res = await get(worker, e.env, SITE + path, { cookie: header });
+        expect(res.status, `${header} ${path}`).toBe(403);
+        expect(await res.text()).toContain("PortfolioSight is in private preview");
+        expect(res.headers.get("set-cookie"), `${header} ${path}`).toBeNull();
+        expect(e.assetCalls, `${header} ${path}`).toEqual([]);
+        expect(e.dataGets, `${header} ${path}`).toEqual([]);
+      }
+    }
   });
 
   it("a wrong key gets the 403 page and no cookie", async () => {
@@ -145,24 +150,27 @@ describe("private preview gate", () => {
     }
   });
 
-  it("the header or the cookie lets pages and API calls through", async () => {
+  it("the x-ps-gate header lets pages and API calls through, with PS_LOGIN off or unset", async () => {
     const worker = await loadWorker();
-    const cookie = expectedCookie(SECRET);
-    const credentials: Array<Record<string, string>> = [{ "x-ps-gate": SECRET }, { cookie: `a=1; ps_preview=${cookie}; b=2` }, { cookie: `ps_preview=${cookie}` }];
-    for (const headers of credentials) {
-      const e = makeEnv();
-      const page = await get(worker, e.env, `${SITE}/?u=tsp`, headers);
-      expect(page.status).toBe(200);
+    for (const login of [undefined, "off"]) {
+      const e = makeEnv({ PS_LOGIN: login });
+      const page = await get(worker, e.env, `${SITE}/?u=tsp`, { "x-ps-gate": SECRET });
+      expect(page.status, String(login)).toBe(200);
       expect(await page.text()).toBe(PAGE);
+      expect(page.headers.get("set-cookie")).toBeNull();
       expect(e.assetCalls).toEqual(["/?u=tsp"]);
-      const api = await get(worker, e.env, `${SITE}/api/nope`, headers);
-      expect(api.status).toBe(404);
+      const api = await get(worker, e.env, `${SITE}/api/nope`, { "x-ps-gate": SECRET });
+      expect(api.status, String(login)).toBe(404);
     }
-    // the secret itself is not a cookie value, and the cookie value is not a header value
-    const e = makeEnv();
-    expect((await get(worker, e.env, `${SITE}/`, { cookie: `ps_preview=${SECRET}` })).status).toBe(403);
-    expect((await get(worker, e.env, `${SITE}/`, { "x-ps-gate": cookie })).status).toBe(403);
-    expect((await get(worker, e.env, `${SITE}/`, { cookie: `xps_preview=${cookie}` })).status).toBe(403);
+    // the key in the query changes nothing for a request that carries the header
+    const e = makeEnv({ PS_LOGIN: "off" });
+    const keyed = await get(worker, e.env, `${SITE}/?k=${SECRET}`, { "x-ps-gate": SECRET });
+    expect(keyed.status).toBe(200);
+    expect(keyed.headers.get("set-cookie")).toBeNull();
+    expect(keyed.headers.get("location")).toBeNull();
+    // the secret in a cookie value is no header, and the derived cookie value is no header value
+    expect((await get(worker, e.env, `${SITE}/`, { "x-ps-gate": expectedCookie(SECRET) })).status).toBe(403);
+    expect((await get(worker, e.env, `${SITE}/`, { "x-ps-gate": "" })).status).toBe(403);
   });
 
   it("a valid credential still passes when a wrong key is in the query", async () => {
@@ -176,12 +184,9 @@ describe("private preview gate", () => {
   it("every comparison is constant-time over equal-length digests", async () => {
     const worker = await loadWorker();
     const attempts: Array<[string, Record<string, string>]> = [
-      [`${SITE}/?k=w`, {}],
-      [`${SITE}/?k=${"w".repeat(500)}`, {}],
       [`${SITE}/`, { "x-ps-gate": "w" }],
+      [`${SITE}/`, { "x-ps-gate": "w".repeat(500) }],
       [`${SITE}/`, { "x-ps-gate": SECRET }],
-      [`${SITE}/`, { cookie: "ps_preview=w" }],
-      [`${SITE}/`, { cookie: `ps_preview=${expectedCookie(SECRET)}` }],
     ];
     for (const [url, headers] of attempts) {
       const before = compares.length;
