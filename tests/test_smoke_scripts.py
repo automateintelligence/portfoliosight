@@ -81,7 +81,10 @@ def _run(script: str, tmp_path: Path, settings: str | None, *args: str, root: Pa
 
 @pytest.mark.parametrize("script", sorted(RUNNERS))
 def test_runner_starts_playwright_from_web_with_the_settings(script, tmp_path):
-    settings = f"export PS_BASE_URL=http://site.test\nPS_GATE_SECRET={SECRET}\n"
+    # web/wrangler.jsonc has PS_LOGIN "access", so the runner also needs the Access service token.
+    settings = f"export PS_BASE_URL=http://site.test\nPS_GATE_SECRET={SECRET}\n" + "".join(
+        f"{name}={value}\n" for name, value in TOKEN.items()
+    )
     proc, seen = _run(script, tmp_path, settings, "-g", "DoD-0[1-3]")
     assert proc.returncode == 0, proc.stderr
     assert seen is not None
@@ -90,7 +93,10 @@ def test_runner_starts_playwright_from_web_with_the_settings(script, tmp_path):
     assert seen[1] == "1|unset|http://site.test"
     assert seen[2] == "secret-exported"
     assert seen[3:] == [*RUNNERS[script], "-g", "DoD-0[1-3]"]
-    assert SECRET not in proc.stdout + proc.stderr
+    token = (tmp_path / "record.token").read_text().strip()
+    assert token == "|".join(TOKEN.values())
+    printed = proc.stdout + proc.stderr
+    assert all(value not in printed for value in (SECRET, *TOKEN.values()))
 
 
 @pytest.mark.parametrize("script", sorted(RUNNERS))
