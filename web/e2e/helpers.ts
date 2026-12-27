@@ -110,7 +110,8 @@ export type Site = {
   json(url: string): Promise<unknown>;
 };
 
-function makeSite(ctx: APIRequestContext, baseURL: string): Site {
+/** Exported so e2e/local/header-scoping.spec.ts can aim the Site at loopback servers. */
+export function makeSite(ctx: APIRequestContext, baseURL: string): Site {
   const hosts = siteHosts(baseURL);
   const own = new Set([hosts.site, hosts.www, hosts.api]);
   const absolute = (url: string) => (url.startsWith("/") ? hosts.site + url : url);
