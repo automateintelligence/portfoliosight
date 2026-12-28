@@ -51,7 +51,7 @@ while the same stock can be picked as available (rehearsed: research2003 with GE
 The 211 funds QSE does not vouch stay on Tiingo through the old nightly.
 
 Independent of phase 1: main with #242 holds the same eight records, so phase 2 works whether
-phase 1 was done, refused or never answered. On 2026-12-27 #242 gained 21 more symbols (19 of them
+phase 1 was done, refused or never answered. On 2026-12-27 #242 gained 23 more symbols (20 of them
 served that day; the table is in the PR). Phase 2 takes those off the site too. The rehearsal ran
 without them; step C reads the list, so E is lower by those of them QSE vouches that day.
 
@@ -124,7 +124,7 @@ F. Next morning: in `meta/manifest.json`, GE, MSFT and PFE are `lake`; the 211 u
 
 Way back: `git checkout laptop/withheld-eight` (not 1d101e5c: its list of 3 would release six of
 the eight). Its list must first be made equal to main's `data/universes/withheld.json`: with the
-list of 11 it would put the 21 symbols added on 2026-12-27 back on the site. Rehearsed: nothing is deleted, the archive stays, 111 of the 114 lake funds stay on
+list of 11 it would put the 23 symbols added on 2026-12-27 back on the site. Rehearsed: nothing is deleted, the archive stays, 111 of the 114 lake funds stay on
 the lake; the old sync releases what is more than 3 sessions behind (GE, MSFT and PFE among them)
 and the old nightly gives those Tiingo tails, as today. A full store return (move the mirror
 aside, rename the A copy to it, `scripts/r2_backup.sh --restore`) is untested.
