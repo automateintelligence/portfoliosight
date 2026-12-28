@@ -1309,10 +1309,12 @@ test("DoD-28 store gate: the bucket verifies, holds the seeded symbols and the l
 
   const read = python(["-c", "import json; from portfoliosight.data import store; print(json.dumps(store.get_json(store.store_from_env(), 'meta/manifest.json')))"], { env: { PS_STORE: "r2" } });
   expect(read.status, `reading the manifest through the store: ${read.stderr.slice(-300)}`).toBe(0);
-  const entries = Object.values((JSON.parse(read.stdout) as { symbols: Record<string, { source?: string; adjusted_through?: string }> }).symbols);
-  const seeded = entries.filter((entry) => String(entry.source ?? "").includes("seed"));
-  expect(seeded.length, "symbols seeded from the lake").toBeGreaterThanOrEqual(1400);
-  expect(seeded.filter((entry) => !/^\d{4}-\d{2}-\d{2}/.test(String(entry.adjusted_through ?? ""))).length, "seeded symbols without adjusted_through").toBe(0);
+  const entries = Object.values((JSON.parse(read.stdout) as { symbols: Record<string, { source?: string; status?: string; adjusted_through?: string }> }).symbols);
+  // Seeded or lake-kept (spec section 11, item 28; the locked A-PS-58 counts the same two).
+  const kept = entries.filter((entry) => String(entry.source ?? "").includes("seed") || entry.source === "lake");
+  expect(kept.length, "seeded or lake-kept symbols").toBeGreaterThanOrEqual(1400);
+  // A withheld symbol is unavailable and carries no adjusted_through (spec 5.4).
+  expect(kept.filter((entry) => entry.status !== "unavailable" && !/^\d{4}-\d{2}-\d{2}/.test(String(entry.adjusted_through ?? ""))).length, "seeded or lake-kept symbols that are not unavailable, without adjusted_through").toBe(0);
 
   // Mirror the bucket now, then ask what a restore would upload: nothing.
   const backup = run(path.join(REPO, "scripts", "r2_backup.sh"), [], { timeoutMs: 900_000 });
