@@ -116,5 +116,30 @@ def test_the_checked_in_file_is_valid_for_the_symbols_the_lake_sync_covers():
         "ENS": "2004-07-29",
         "HUN": "2005-02-10",
     }
-    for symbol, day in before_first_row.items():
+    # A wrong adjusted price that moves a number the site shows: held from the last session before
+    # the first wrong one (before the first row when the whole history is wrong).
+    before_first_fault = {
+        "AAMTF": "2020-09-11",
+        "AAUGD": "2026-01-29",
+        "AAUGF": "2025-01-08",
+        "AAVMY": "2020-04-23",
+        "AFG": "2026-10-16",
+        "BBWI": "2021-08-02",
+        "CNH": "2020-04-17",
+        "COST": "2026-10-23",
+        "COTY": "2013-10-08",
+        "DOV": "1995-01-02",
+        "FNF": "2005-10-13",
+        "HON": "2026-03-20",
+        "IBKR": "2007-05-03",
+        "IP": "1995-01-02",
+        "JEF": "2023-01-13",
+        "MAS": "1998-07-13",
+        "MET": "2000-04-04",
+        "SPGI": "2026-03-20",
+        "TME": "2025-04-02",
+        "UVXY": "2011-10-03",
+        "XLE": "2019-12-19",
+    }
+    for symbol, day in (before_first_row | before_first_fault).items():
         assert got[symbol].reason() == f"price error under repair; no data since {day}", symbol
