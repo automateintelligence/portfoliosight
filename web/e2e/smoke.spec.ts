@@ -1256,7 +1256,7 @@ test("DoD-25 container and bundle hygiene: no runs, no private holdings, no secr
 });
 
 test("DoD-26 quality gates: Python lint, types and coverage; TypeScript lint, types and tests", async () => {
-  test.setTimeout(2_400_000);
+  test.setTimeout(5_400_000);
   const venv = (tool: string) => path.join(path.dirname(python(["-c", "import sys; print(sys.executable)"]).stdout.trim()), tool);
   for (const [tool, args] of [["ruff", ["check", "."]], ["ruff", ["format", "--check", "."]], ["pyright", ["-p", ".", "."]]] as const) {
     const gate = run(venv(tool), [...args], { timeoutMs: 600_000 });
@@ -1268,8 +1268,9 @@ test("DoD-26 quality gates: Python lint, types and coverage; TypeScript lint, ty
     const rc = path.join(dir, "empty.coveragerc");
     fs.writeFileSync(rc, "");
     const tests = python(["-m", "pytest", "tests", "-q", "-p", "no:cacheprovider", "--cov=portfoliosight", `--cov-config=${rc}`, "--cov-report=term-missing", `--cov-report=json:${report}`], {
-      env: { COVERAGE_FILE: path.join(dir, ".coverage"), PS_LIVE_TESTS: "" },
-      timeoutMs: 1_500_000,
+      env: { COVERAGE_FILE: path.join(dir, ".coverage"), PS_LIVE_TESTS: "", OPENBLAS_NUM_THREADS: "1", OMP_NUM_THREADS: "1", MKL_NUM_THREADS: "1" },
+      // Measured 2026-12-27 with one thread per maths library: 2,386 s without the image test, whose own limit is 900 s.
+      timeoutMs: 3_600_000,
     });
     expect(tests.status, `pytest --cov=portfoliosight: ${tests.stdout.slice(-1500)}`).toBe(0);
     const coverage = JSON.parse(fs.readFileSync(report, "utf8")) as { totals: { percent_covered: number }; files: Record<string, { summary: { percent_covered: number; num_statements: number } }> };
@@ -1307,12 +1308,16 @@ test("DoD-28 store gate: the bucket verifies, holds the seeded symbols and the l
   const verify = python(["-m", "portfoliosight.data.store", "--verify"], { env: { PS_STORE: "r2" }, timeoutMs: 180_000 });
   expect(verify.status, `python -m portfoliosight.data.store --verify: ${verify.stdout.slice(-600)}${verify.stderr.slice(-300)}`).toBe(0);
 
-  const read = python(["-c", "import json; from portfoliosight.data import store; print(json.dumps(store.get_json(store.store_from_env(), 'meta/manifest.json')))"], { env: { PS_STORE: "r2" } });
-  expect(read.status, `reading the manifest through the store: ${read.stderr.slice(-300)}`).toBe(0);
-  const entries = Object.values((JSON.parse(read.stdout) as { symbols: Record<string, { source?: string; adjusted_through?: string }> }).symbols);
-  const seeded = entries.filter((entry) => String(entry.source ?? "").includes("seed"));
-  expect(seeded.length, "symbols seeded from the lake").toBeGreaterThanOrEqual(1400);
-  expect(seeded.filter((entry) => !/^\d{4}-\d{2}-\d{2}/.test(String(entry.adjusted_through ?? ""))).length, "seeded symbols without adjusted_through").toBe(0);
+  const read = python(["-c", "import json; from portfoliosight.data import store; s = store.store_from_env(); print(json.dumps([store.get_json(s, 'meta/' + name)['symbols'] for name in ('manifest.json', 'lake.json')]))"], { env: { PS_STORE: "r2" } });
+  expect(read.status, `reading the manifest and the lake's overlay through the store: ${read.stderr.slice(-300)}`).toBe(0);
+  const [symbols, overlay] = JSON.parse(read.stdout) as [Record<string, { source?: string; adjusted_through?: string }>, Record<string, { withheld?: unknown }>];
+  // Seeded or lake-kept (spec section 11, item 28; the locked A-PS-58 counts the same two).
+  const kept = Object.entries(symbols).filter(([, entry]) => String(entry.source ?? "").includes("seed") || entry.source === "lake");
+  expect(kept.length, "seeded or lake-kept symbols").toBeGreaterThanOrEqual(1400);
+  // Only a symbol on the owner's withheld list carries no adjusted_through (spec 5.4). Its status cannot
+  // tell: any entry without the date is "unavailable".
+  const undated = kept.filter(([id, entry]) => !overlay[id]?.withheld && !/^\d{4}-\d{2}-\d{2}/.test(String(entry.adjusted_through ?? "")));
+  expect(undated.map(([id]) => id), "seeded or lake-kept symbols, not withheld, without adjusted_through").toEqual([]);
 
   // Mirror the bucket now, then ask what a restore would upload: nothing.
   const backup = run(path.join(REPO, "scripts", "r2_backup.sh"), [], { timeoutMs: 900_000 });
@@ -1449,7 +1454,12 @@ test.describe("share by email", () => {
     await page.getByTestId("share-open").click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("private preview");
+    // The notice follows the committed gate: the tester login (PS_LOGIN "access", spec 2026-11-15) or the private preview.
+    const login = /"PS_LOGIN"\s*:\s*"([^"]+)"/.exec(fs.readFileSync(path.join(WEB, "wrangler.jsonc"), "utf8"))?.[1];
+    expect(["access", "off"], "PS_LOGIN in web/wrangler.jsonc").toContain(login);
+    const [shown, hidden] = login === "access" ? ["private testing", "private preview"] : ["private preview", "private testing"];
+    await expect(dialog).toContainText(shown);
+    await expect(dialog).not.toContainText(hidden);
     // In the dialog a malformed address is stopped before any request.
     await dialog.getByTestId("share-email").fill("not-an-address");
     await dialog.getByTestId("share-send").click();

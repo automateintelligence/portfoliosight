@@ -1233,7 +1233,7 @@ class Pings:
         return type("Answer", (), {"status_code": 200})()
 
 
-def _alert_poll(lake, store, now, generated, pings, provider=None, emit=None) -> int:
+def _alert_poll(lake, store, now, generated, pings, provider=None, emit=None, tiers=TIERS) -> int:
     vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
     _write_lake(lake, vouched, generated=generated.isoformat())
     path = lake.parent / "withheld.json"
@@ -1245,7 +1245,7 @@ def _alert_poll(lake, store, now, generated, pings, provider=None, emit=None) ->
         now=now,
         tsp=provider or FakeTsp(days=["2026-10-13", "2026-10-14", "2026-10-15"]),
         sleep=lambda _: None,
-        tiers=TIERS,
+        tiers=tiers,
         withheld_file=path,
         env={"PS_SYNC_HC_URL": HC_URL},
         post=pings,
@@ -1281,6 +1281,22 @@ def test_a_fund_five_sessions_late_fails_and_is_named(lake, store):
     message = pings.calls[0][1]
     assert isinstance(message, bytes) and b"5 or more sessions late" in message
     assert b"BND" in message and b"AAPL" not in message  # tier 3 is not watched
+
+
+def test_a_late_fund_with_a_note_is_not_named(lake, store):
+    """A fund whose data ended (a note in ``tiers.json``, as VFSVX) is not watched; the
+    other late fund still is."""
+    tsp = FakeTsp(days=["2026-10-16", "2026-10-19", "2026-10-20"])
+    assert _sync(lake, store)[0] == 0  # BND and VTI are the lake's through 2026-10-13
+    noted = Tiers(**{**TIERS.__dict__, "notes": {"BND": "no longer priced"}})
+    pings = Pings()
+    # Five sessions late, as in the test above.
+    now, generated = _pdt(21, 7, 30), _pdt(21, 6, 50)
+    assert _alert_poll(lake, store, now, generated, pings, tsp, tiers=noted) == 0
+    assert [url for url, _ in pings.calls] == [f"{HC_URL}/fail"]
+    message = cast(bytes, pings.calls[0][1])
+    assert b"5 or more sessions late" in message and b"VTI" in message
+    assert b"BND" not in message
 
 
 def test_a_tsp_file_missing_at_the_windows_last_poll_is_a_failure(lake, store):

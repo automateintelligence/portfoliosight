@@ -27,7 +27,7 @@ assertions/             the frozen done-gate for the spec (never edited)
 
 ```
 uv sync --locked --python 3.12 --extra api --extra dev      # installs exactly uv.lock into .venv
-# research scripts (yfinance, kept out of .venv): UV_PROJECT_ENVIRONMENT=/tmp/ps-research uv sync --locked --python 3.12 --extra research
+# research scripts (their packages stay out of .venv): UV_PROJECT_ENVIRONMENT=/tmp/ps-research uv sync --locked --python 3.12 --extra research
 # Change a version: uv lock --upgrade-package NAME; regenerate fixtures (scripts/make_fixtures.py, build_tensor.py) if they differ
 source .venv/bin/activate        # every command below is run from the repository root
 ruff check . && ruff format --check . && pyright .
@@ -47,7 +47,7 @@ scripts/deploy_ks001.sh <sha>    # build and start the service on KS-001; same c
   nightly from cron; `--restore` copies it back). With the drive unmounted the backup stops and says so.
 - The lake is QSE's price store, the WSL working copy `~/tft-quantile-forecaster/data/tft/raw/eodhd/datalake_us_core/`;
   `/mnt/d/tft-quantile-forecaster` is only QSE's mirror of it, and nothing here writes to either.
-- Prices come from the lake (Schwab prices, yfinance dividends and splits, checked by QSE); `scripts/sync_lake.py` copies them
+- Prices, dividends and splits come from the lake, which QSE fills and checks; `scripts/sync_lake.py` copies them
   and the tsp.gov TSP funds to the bucket (weekday laptop cron: a morning window, an evening one once QSE's evening run is on).
   The nightly job on KS-001 fetches no prices: it rebuilds the three ready-made menus (`data/presets.json`) for six lookbacks and
   publishes only when the lake's run is as new as the generation date and every tensor exists. Rules: spec §5.2, §5.4, §5.6,

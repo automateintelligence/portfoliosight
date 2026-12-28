@@ -1,19 +1,18 @@
 // Private-preview gate (spec §9.6). While preview is on, pages and /api/* are served only to a
-// request that proves it knows the gate secret: the `x-ps-gate` header, the `ps_preview` cookie,
-// or `?k=<secret>` once (which sets the cookie and redirects to the URL without the key).
+// request that carries the gate secret in the `x-ps-gate` header (the API origin and the WAF
+// exemption use it). The `?k=<secret>` link and the `ps_preview` cookie were retired with the
+// tester login (otp-login spec 4.6, 7 step 9).
 //
-// The secret is never logged, echoed or stored in the cookie. The cookie holds
-// hex(HMAC-SHA256(key = secret, message = "ps_preview")). Every comparison hashes both sides
-// first, so the constant-time primitive always sees two 32-byte digests and input length
-// does not leak.
+// The secret is never logged or echoed. Every comparison hashes both sides first, so the
+// constant-time primitive always sees two 32-byte digests and input length does not leak.
+//
+// The helpers below are shared: admin.ts and share.ts import them.
 
 export interface PreviewEnv {
   PS_GATE_SECRET?: string;
   PS_PRIVATE_PREVIEW?: string;
 }
 
-export const PREVIEW_COOKIE = "ps_preview";
-const COOKIE_MAX_AGE_S = 30 * 24 * 60 * 60;
 const encoder = new TextEncoder();
 
 /** Preview is on unless the var is exactly "0": a missing or mistyped var must not open the site. */
@@ -36,11 +35,6 @@ export async function cookieProof(secret: string, label: string): Promise<string
   const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(label)));
   return Array.from(mac, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-/** The cookie value for a secret: a keyed digest, so the cookie proves knowledge without carrying it. */
-export function previewCookieValue(secret: string): Promise<string> {
-  return cookieProof(secret, PREVIEW_COOKIE);
 }
 
 /** Every value the request's `Cookie` header gives `name` (a browser may send a name twice). */
@@ -102,32 +96,11 @@ function previewPage(): Response {
 }
 
 /**
- * Returns `null` when the request may proceed, otherwise the response to send: the 302 that
- * sets the cookie for a correct `?k=`, or the 403 preview page.
+ * Returns `null` when the request may proceed (preview off, or the `x-ps-gate` header carries
+ * the gate secret), otherwise the 403 preview page.
  */
 export async function previewGate(request: Request, env: PreviewEnv): Promise<Response | null> {
   if (!isPreviewOn(env)) return null;
-  const secret = env.PS_GATE_SECRET;
-  const url = new URL(request.url);
-
-  if (await secretEquals(url.searchParams.get("k"), secret)) {
-    return new Response(null, {
-      status: 302,
-      headers: {
-        location: withoutParam(url, "k"),
-        "set-cookie": `${PREVIEW_COOKIE}=${await previewCookieValue(secret as string)}; HttpOnly; Secure; SameSite=Lax; Max-Age=${COOKIE_MAX_AGE_S}; Path=/`,
-        "cache-control": "no-store",
-      },
-    });
-  }
-  if (await secretEquals(request.headers.get("x-ps-gate"), secret)) return null;
-
-  const presented = cookieValues(request.headers.get("cookie"), PREVIEW_COOKIE);
-  if (secret && presented.length > 0) {
-    const expected = await previewCookieValue(secret);
-    for (const value of presented) {
-      if (await secretEquals(value, expected)) return null;
-    }
-  }
+  if (await secretEquals(request.headers.get("x-ps-gate"), env.PS_GATE_SECRET)) return null;
   return previewPage();
 }
