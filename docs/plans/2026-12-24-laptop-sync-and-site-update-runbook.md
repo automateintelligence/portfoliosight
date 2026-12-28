@@ -83,7 +83,9 @@ the hours 18-21. Look first: `crontab -l | grep sync_lake.py` (the documented li
 A. Record the way back: `git -C ~/programming/portfoliosight rev-parse HEAD`; then
    `scripts/r2_backup.sh` and
    `cp -r /mnt/d/portfoliosight-data /mnt/d/portfoliosight-data-before-update-$(date +%Y%m%d)`.
-   Then `.venv/bin/python scripts/compare_backup.py /mnt/d/portfoliosight-data-before-update-<day>`
+   The comparison tool is not in the older checkouts, so give it a checkout of its own, once:
+   `git fetch github && git worktree add --detach ../portfoliosight-check github/main`. Then
+   `.venv/bin/python ../portfoliosight-check/scripts/compare_backup.py /mnt/d/portfoliosight-data-before-update-<day>`
    must end with `equal: all N files`. If not, stop. A count and a total size are not enough: on
    2026-12-28 both were equal while 9 files, `meta/current.json` among them, held old content.
    (`cp -a` ends with status 1 on this drive, because it refuses file times.)
@@ -178,10 +180,11 @@ Tried on 2026-12-28 against a local stand-in for the bucket (AWS CLI 2.40.3 and 
 left a price file and the manifest wrong, this way put all of them right. Not tried on the real
 bucket or the laptop drive. The restore deletes nothing, so files added by the update stay.
 
-Then compare the bucket with the copy, byte for byte:
+Then compare the bucket with the copy, byte for byte, with the tool's own checkout from step A (this
+branch does not have the tool):
 
 ```bash
-.venv/bin/python scripts/compare_backup.py --after-restore /mnt/d/portfoliosight-data-before-update-<day>
+.venv/bin/python ../portfoliosight-check/scripts/compare_backup.py --after-restore /mnt/d/portfoliosight-data-before-update-<day>
 ```
 
 It must end with `equal: all N files`. Lines `only in the store` are files the update added.
