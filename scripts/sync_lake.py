@@ -15,8 +15,9 @@ time, day or what was synced before.
 
 For every symbol of tiers 1 to 3 (TSP aside) that the lake holds, the sync takes it when the
 lake vouches it (a date in ``_adjusted_through.json``), that date is not after its last
-price row (newer rows are kept price-only), and it is within 10 sessions of the lake's latest
-vouched session; the lake wins over a provider for every one of them. A taken symbol gets
+price row (newer rows are kept price-only), and it is within 3 sessions of the lake's latest
+vouched session (``TAKE_WITHIN_SESSIONS``); the lake wins over a provider for every one of
+them. A taken symbol gets
 ``prices/{SYMBOL}.parquet`` (``tr_index`` from ``adj_close``) unless its lake files are
 unchanged since the last sync (digest), and an entry
 ``source: lake`` with ``relies_on_yfinance`` and a name (``data/universes/funds.json``, else
@@ -161,6 +162,10 @@ _STATE_SYMBOL_RE = re.compile(r"^[A-Za-z0-9^][A-Za-z0-9.\-^=]{0,29}$")
 _WINDOW_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$")
 DIGEST_VERSION = b"lake-record-1"
 LATE_ALERT_SESSIONS = 5
+# A symbol further behind than this is not taken: it keeps the entry and record it has. Shorter
+# than the served rule (``SERVED_WITHIN_SESSIONS``) until the symbols the lake vouches late are
+# checked against a second source; then the two are one again (spec 2026-11-16 section 7.1).
+TAKE_WITHIN_SESSIONS = 3
 CLOCK_SKEW = timedelta(minutes=5)  # how far a lake run's stamp may run ahead of this clock
 ALERT_TITLE = "PortfolioSight lake sync"
 THREADS = 8
@@ -174,9 +179,7 @@ ALERT_TIERS = (1, 2)  # the funds the late rule watches
 
 SKIP_NOT_IN_LAKE = "not in the lake"
 SKIP_NOT_VOUCHED = "not vouched by the lake"
-SKIP_BEHIND = (
-    f"more than {manifest_mod.SERVED_WITHIN_SESSIONS} sessions behind the lake's latest session"
-)
+SKIP_BEHIND = f"more than {TAKE_WITHIN_SESSIONS} sessions behind the lake's latest session"
 SKIP_TAIL = "vouched date is after the last price row"
 SKIP_UNUSABLE = "unusable prices"
 SKIP_WITHHELD = "withheld by the owner until its prices are repaired"
@@ -661,7 +664,7 @@ class _Sync:
     def __post_init__(self) -> None:
         self.d_g = generation_date(self.now)
         latest = max(self.run.vouched.values())
-        self.floor = session_back(latest, manifest_mod.SERVED_WITHIN_SESSIONS)
+        self.floor = session_back(latest, TAKE_WITHIN_SESSIONS)
 
     def name_for(self, symbol: str, prior: ManifestEntry | None) -> str:
         """``funds.json``, the lake's files, the catalog's current name, then the ticker."""
