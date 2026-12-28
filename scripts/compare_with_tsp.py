@@ -199,7 +199,9 @@ def fill_dividends(
 ) -> tuple[dict[str, pd.DataFrame], dict[str, list[tuple[date, float]]]]:
     """Reinvest, in the public frames, the dividends after ``start`` that they lack.
 
-    Returns the frames and, by ticker, the ex-date and amount a share of each one added.
+    A dividend whose ex-date the public source has no price for is reinvested at its next close,
+    the first to show it. Returns the frames and, by ticker, the day and amount a share of each
+    one added.
     """
     filled = dict(public)
     added: dict[str, list[tuple[date, float]]] = {}
@@ -210,14 +212,20 @@ def fill_dividends(
         known = list(frame.index[frame["dividend"].to_numpy(dtype=float) > 0])
         for day, value in paid.sort_index().items():
             day = cast(pd.Timestamp, day)
-            if day <= pd.Timestamp(start) or value <= 0 or day not in frame.index:
+            if day <= pd.Timestamp(start) or value <= 0:
                 continue
             if any(abs((day - other).days) <= SAME_DIVIDEND_DAYS for other in known):
                 continue
-            frame.loc[day:, "total_return"] *= 1.0 + value / cast(float, frame.at[day, "close"])
-            frame.loc[day, "dividend"] = value
+            later = frame.loc[day:]
+            if later.empty:  # no close shows it yet
+                continue
+            paid_on = cast(pd.Timestamp, later.index[0])
+            frame.loc[paid_on:, "total_return"] *= 1.0 + value / cast(
+                float, frame.at[paid_on, "close"]
+            )
+            frame.loc[paid_on, "dividend"] = value
             known.append(day)
-            added.setdefault(ticker, []).append((day.date(), float(value)))
+            added.setdefault(ticker, []).append((paid_on.date(), float(value)))
         filled[ticker] = frame
     return filled, added
 
