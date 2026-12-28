@@ -200,8 +200,8 @@ def fill_dividends(
     """Reinvest, in the public frames, the dividends after ``start`` that they lack.
 
     A dividend whose ex-date the public source has no price for is reinvested at its next close,
-    the first to show it. Returns the frames and, by ticker, the day and amount a share of each
-    one added.
+    the first to show it, unless the adjusted price already carries it. Payments reaching the same
+    close are added up. Returns the frames and, by ticker, the day and amount a share reinvested.
     """
     filled = dict(public)
     added: dict[str, list[tuple[date, float]]] = {}
@@ -210,6 +210,9 @@ def fill_dividends(
             continue
         frame = public[ticker].copy()
         known = list(frame.index[frame["dividend"].to_numpy(dtype=float) > 0])
+        # Adjusted price over close: it steps up where the source has adjusted for a payment.
+        ratio = cast(pd.Series, frame["total_return"] / frame["close"])
+        due: dict[pd.Timestamp, float] = {}
         for day, value in paid.sort_index().items():
             day = cast(pd.Timestamp, day)
             if day <= pd.Timestamp(start) or value <= 0:
@@ -220,12 +223,22 @@ def fill_dividends(
             if later.empty:  # no close shows it yet
                 continue
             paid_on = cast(pd.Timestamp, later.index[0])
+            before = frame.loc[: day - pd.Timedelta(days=1)]
+            if paid_on != day and not before.empty:
+                # The source can adjust for a payment on a row it gave no price for.
+                step = (
+                    cast(float, ratio.at[paid_on]) / cast(float, ratio.at[before.index[-1]]) - 1.0
+                )
+                if step > value / cast(float, before["close"].iloc[-1]) / 2.0:
+                    continue
+            known.append(day)
+            due[paid_on] = due.get(paid_on, 0.0) + float(value)
+        for paid_on, value in due.items():
             frame.loc[paid_on:, "total_return"] *= 1.0 + value / cast(
                 float, frame.at[paid_on, "close"]
             )
             frame.loc[paid_on, "dividend"] = value
-            known.append(day)
-            added.setdefault(ticker, []).append((paid_on.date(), float(value)))
+            added.setdefault(ticker, []).append((paid_on.date(), value))
         filled[ticker] = frame
     return filled, added
 
