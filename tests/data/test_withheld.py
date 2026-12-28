@@ -106,8 +106,9 @@ def test_the_checked_in_file_is_valid_for_the_symbols_the_lake_sync_covers():
     assert got["CTVA"].reason() == "price error under repair; no data since 2026-03-20"
     assert got["HYD"].reason() == "price error under repair; no data since 2018-12-28"
     assert got["KR"].reason() == "price error under repair; no data since 2022-10-20"
-    # A placeholder first price: held from the day before the first row.
-    first_rows = {
+    # Prices wrong from the first rows on (a placeholder or a wrong scale): held from the day
+    # before the first row.
+    before_first_row = {
         "AACS": "2001-01-30",
         "AAMCF": "2012-12-12",
         "AARTY": "2022-05-18",
@@ -115,5 +116,5 @@ def test_the_checked_in_file_is_valid_for_the_symbols_the_lake_sync_covers():
         "ENS": "2004-07-29",
         "HUN": "2005-02-10",
     }
-    for symbol, day in first_rows.items():
+    for symbol, day in before_first_row.items():
         assert got[symbol].reason() == f"price error under repair; no data since {day}", symbol
