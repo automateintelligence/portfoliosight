@@ -73,3 +73,35 @@ def test_fixed_shares_against_the_benchmark_over_uneven_days():
     assert round(portfolio["drop_pct"], 4) == -14.7059
     assert _cents(portfolio["drop"]) == -25000
     assert round(summarize(result.tsp)["drop_pct"], 4) == -10.0
+
+
+def test_a_dividend_on_a_day_without_a_public_price_is_reinvested_at_the_next_close():
+    closes = {5: 20.0, 7: 20.0, 8: 22.0}
+    # 6th: no public price (the same payment is listed again on the 8th). 5th: the start day,
+    # already in its close. 20th: after the last public price, so no close shows it yet.
+    filled, added = fill_dividends(
+        {"BBB": _frame(closes, closes).assign(dividend=0.0)},
+        {"BBB": _series({5: 1.0, 6: 2.0, 8: 2.0, 20: 3.0})},
+        start=date(2026, 1, 5),
+    )
+
+    assert added == {"BBB": [(date(2026, 1, 7), 2.0)]}
+    assert [_cents(v) for v in filled["BBB"]["total_return"]] == [2000, 2200, 2420]
+
+
+def test_payments_in_a_price_gap_are_not_counted_twice_or_compounded():
+    # DDD: the adjusted prices already carry the 6th's payment (the source dropped only its row).
+    # EEE: two payments in one gap both buy at the same close, so they add up.
+    closes = {5: 20.0, 14: 20.0}
+    filled, added = fill_dividends(
+        {
+            "DDD": _frame({5: 20.0, 7: 18.0}, {5: 18.0, 7: 18.0}).assign(dividend=0.0),
+            "EEE": _frame(closes, closes).assign(dividend=0.0),
+        },
+        {"DDD": _series({6: 2.0}), "EEE": _series({6: 2.0, 13: 3.0})},
+        start=date(2026, 1, 5),
+    )
+
+    assert added == {"EEE": [(date(2026, 1, 14), 5.0)]}
+    assert [_cents(v) for v in filled["DDD"]["total_return"]] == [1800, 1800]
+    assert [_cents(v) for v in filled["EEE"]["total_return"]] == [2000, 2500]
