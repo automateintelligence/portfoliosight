@@ -124,6 +124,7 @@ def test_the_checked_in_file_is_valid_for_the_symbols_the_lake_sync_covers():
         "AAUGF": "2025-01-08",
         "AAVMY": "2020-04-23",
         "AFG": "2026-10-16",
+        "APD": "1995-01-02",
         "BBWI": "2021-08-02",
         "CNH": "2020-04-17",
         "COST": "2026-10-23",
@@ -140,6 +141,7 @@ def test_the_checked_in_file_is_valid_for_the_symbols_the_lake_sync_covers():
         "TME": "2025-04-02",
         "UVXY": "2011-10-03",
         "XLE": "2019-12-19",
+        "YUM": "1997-09-16",
     }
     for symbol, day in (before_first_row | before_first_fault).items():
         assert got[symbol].reason() == f"price error under repair; no data since {day}", symbol

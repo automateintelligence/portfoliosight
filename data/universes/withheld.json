@@ -39,6 +39,11 @@
     "good_through": "2026-10-16",
     "since": "2026-12-27"
   },
+  "APD": {
+    "note": "price error under repair",
+    "good_through": "1995-01-02",
+    "since": "2026-12-27"
+  },
   "BBWI": {
     "note": "price error under repair",
     "good_through": "2021-08-02",
@@ -157,6 +162,11 @@
   "XLE": {
     "note": "price error under repair",
     "good_through": "2019-12-19",
+    "since": "2026-12-27"
+  },
+  "YUM": {
+    "note": "price error under repair",
+    "good_through": "1997-09-16",
     "since": "2026-12-27"
   }
 }
