@@ -27,6 +27,7 @@ FAKES = {
         "#!/bin/sh\n"
         '{ for a in "$@"; do echo "ARG $a"; done\n'
         '  echo "KEYID $AWS_ACCESS_KEY_ID"; echo "SECRET $AWS_SECRET_ACCESS_KEY"; } >> "$LOG/aws"\n'
+        '[ -z "$AWS_STDERR" ] || printf "%s\\n" "$AWS_STDERR" >&2\n'
         'exit "${AWS_EXIT:-0}"\n'
     ),
     "mkdir": (
@@ -115,6 +116,7 @@ def test_backup_mirrors_the_bucket_with_delete(box):
         "ARG s3://portfoliosight-data",
         "ARG /mnt/d/portfoliosight-data",
         "ARG --delete",
+        "ARG --exact-timestamps",
         "KEYID key-id",
         "SECRET secret-key",
     ]
@@ -149,7 +151,46 @@ def test_missing_settings_and_bad_arguments_are_refused(box):
 
 
 def test_a_failing_sync_fails_the_script(box):
-    assert box.run(BACKUP, AWS_EXIT="7").returncode == 7
+    proc = box.run(BACKUP, AWS_EXIT="7", AWS_STDERR="fatal error: no route")
+    assert proc.returncode == 7
+    assert "fatal error: no route" in proc.stderr and "backup failed" in proc.stderr
+
+
+# What the AWS CLI writes for a file it downloaded on a drive that refuses file times; its exit
+# status is then 2 (seen on the laptop's D: drive, 2026-12-28).
+NO_TIME = (
+    "warning: Skipping file /mnt/d/portfoliosight-data/{0}. Successfully Downloaded"
+    " /mnt/d/portfoliosight-data/{0} but was unable to update the last modified time. The file was"
+    " downloaded, but attempting to modify the utime of the file failed. Is the file owned by"
+    " another user?"
+)
+
+
+def test_a_drive_that_refuses_file_times_is_not_a_failure(box):
+    both = "\n".join(NO_TIME.format(key) for key in ("meta/a.json", "prices/VTI.parquet"))
+    proc = box.run(BACKUP, AWS_EXIT="2", AWS_STDERR=both)
+    assert proc.returncode == 0, proc.stderr
+    assert "2 file(s)" in proc.stderr and "warning:" not in proc.stderr
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "",
+        "warning: Skipping file /mnt/d/portfoliosight-data/x. File does not exist.",
+        NO_TIME.format("meta/a.json") + "\nwarning: Skipping file /mnt/d/x. File does not exist.",
+    ],
+)
+def test_any_other_warning_fails_with_a_status_of_its_own(box, stderr):
+    # The CLI's 2 is not passed on: it is this script's status for "D: is not mounted".
+    proc = box.run(BACKUP, AWS_EXIT="2", AWS_STDERR=stderr)
+    assert proc.returncode == 4 and "backup failed" in proc.stderr
+    assert ("File does not exist" in proc.stderr) == ("File does not exist" in stderr)
+
+
+def test_a_failed_download_fails_even_when_file_times_were_refused_too(box):
+    proc = box.run(BACKUP, AWS_EXIT="1", AWS_STDERR=NO_TIME.format("meta/a.json"))
+    assert proc.returncode == 1
 
 
 def test_backup_script_sources_nothing_from_the_repository():
