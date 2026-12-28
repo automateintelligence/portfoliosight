@@ -495,8 +495,8 @@ Owner decision 2026-10-15: 30 funds a menu for the public, 100 in admin mode (en
 demo spec §6 "Menu limit by access tier"). Admin mode is a browser cookie made from the Worker
 secret `PS_ADMIN_SECRET`, its own value (never `PS_GATE_SECRET`'s). Only the Worker holds it: the
 API trusts `x-ps-tier: admin` beside the gate secret, so KS-001 needs nothing new. That makes
-`PS_GATE_SECRET` the API's tier anchor too: whoever holds it (it is also the `?k=` preview key)
-can call `api.portfoliosight.ai` directly with `x-ps-gate` and `x-ps-tier: admin` and get the
+`PS_GATE_SECRET` the API's tier anchor too: whoever holds it (until step 9 it was also the `?k=`
+preview key) can call `api.portfoliosight.ai` directly with `x-ps-gate` and `x-ps-tier: admin` and get the
 admin limit. Keep the preview key owner-only; if a `?k=` link was ever shared, rotate the gate
 secret (step 6, "If the gate secret is ever changed"), and give the Worker and the API a
 separate origin secret before a paid tier depends on this. The limits are
@@ -520,9 +520,10 @@ cd web && (set -a; . "$f"; set +a; printf '%s' "$PS_ADMIN_SECRET" | npx wrangler
 
 The site redirects to the same page without the parameter and sets the `ps_admin` cookie
 (HttpOnly, Secure, SameSite=Strict). Settings then shows an "Admin" tag and the funds list says
-"Up to 100 funds." While the private preview is on, open the preview link (`?k=`) first, or
-both at once (`?k=<PS_GATE_SECRET>&admin=<PS_ADMIN_SECRET>`). A wrong value is ignored with no
-message. The typed address, with the secret, stays in that browser's history; clear it there if
+"Up to 100 funds." With the tester login on, sign in first, then open the admin link. (Before
+step 9 the preview link came first, or both at once:
+`?k=<PS_GATE_SECRET>&admin=<PS_ADMIN_SECRET>`; after step 9 `?k=` opens nothing.) A wrong value
+is ignored with no message. The typed address, with the secret, stays in that browser's history; clear it there if
 the browser is shared, and it also passes through Cloudflare's request logs for the zone:
 rotation (below), not clearing history, is the remedy if the value may have been seen.
 **Turn it off**: `https://portfoliosight.ai/?admin=off`.
@@ -1066,7 +1067,8 @@ only its first four characters (spec 4.12), which the readback compares against.
 
 What has changed on the site: a browser without a `CF_Authorization` cookie for
 `portfoliosight.ai` is sent to `https://<team>.cloudflareaccess.com/cdn-cgi/access/login/...`
-before the Worker runs. The `?k=` link no longer reaches the Worker without a login (spec 4.6).
+before the Worker runs. The `?k=` link no longer reaches the Worker without a login (spec 4.6);
+after step 9 it opens nothing at all.
 `scripts/smoke_preview.sh` now needs the token of step 3 (it sends it when the two names are in
 the env file).
 
@@ -1132,7 +1134,8 @@ the preview key, the `ps_preview` cookie and the `x-ps-gate` header alone open n
 4.5, 4.6). A tester who logged in at step 4c now sees the chart.
 
 Rollback (either; both leave the Access app in place, so the login page stays in front and only
-the Worker's check is withdrawn; to restore the `?k=` link fully, delete the app as in step 4):
+the Worker's check is withdrawn; to restore the `?k=` link fully, delete the app as in step 4;
+this holds only before step 9, after it follow the order in step 9):
 
 ```
 (cd web && npx wrangler rollback)                 # the previous Worker version
@@ -1216,6 +1219,12 @@ used after.
 Spec 7 step 9, plan tasks 5.1 and 5.2: the `?k=` path and the `ps_preview` cookie leave
 `preview.ts`; `x-ps-gate` stays for the API origin and the WAF exemption; `ROADMAP.md` and the
 demo spec's dated notes (question 7, deferred until the switch date is known).
+
+Record: the owner declared the rollout done on 2026-12-27 (both testers signed in). Task 5.1
+merged 2026-12-28 as PR #250 (07e0f8b); task 5.2 (the dated notes) in the following docs PR.
+Not yet deployed: the `?k=` path works on the live site until the next `make deploy-frontend`,
+which needs the owner's own yes. Pre-cleanup Worker version id (record before that deploy):
+______.
 
 **Before the deploy of PR E, record the active Worker version id** (`cd web && npx wrangler
 deployments list`): it is the last version that still has the `?k=` path. A Worker version
