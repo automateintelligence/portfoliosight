@@ -670,10 +670,12 @@ describe("PS_LOGIN off", () => {
     expect(api.status).toBe(403);
     expect(api.headers.get("x-ps-preview")).toBe("1");
 
+    // the `?k=` link and the `ps_preview` cookie are retired (otp-login spec 4.6, 7 step 9): the preview page, no cookie, no redirect
     const keyed = await get(worker, e.env, `${SITE}/?k=${SECRET}&u=tsp`);
-    expect(keyed.status).toBe(302);
-    expect(keyed.headers.get("location")).toBe(`${SITE}/?u=tsp`);
-    expect(keyed.headers.get("set-cookie")).toContain(`ps_preview=${createHmac("sha256", SECRET).update("ps_preview").digest("hex")};`);
+    expect(keyed.status).toBe(403);
+    expect(await keyed.text()).toContain("PortfolioSight is in private preview");
+    expect(keyed.headers.get("set-cookie")).toBeNull();
+    expect(keyed.headers.get("location")).toBeNull();
 
     const gated = await get(worker, e.env, `${SITE}/?u=tsp`, { "x-ps-gate": SECRET });
     expect(gated.status).toBe(200);

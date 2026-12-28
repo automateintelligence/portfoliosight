@@ -1,6 +1,8 @@
 // Private preview (spec 9.6, A-PS-61): while the site runs on personal-use data, nobody without
-// the gate secret gets a page or any data. No test here opens a keyed link, and none tries to
-// pass Cloudflare's human check: that leg is the owner's own browser check, H-PS-01.
+// the gate secret gets a page or any data. The gate secret travels in the `x-ps-gate` header only:
+// the `?k=` link and the `ps_preview` cookie were retired (otp-login spec 4.6, 7 step 9), so no
+// test here opens a keyed link or sets a cookie, and none tries to pass Cloudflare's human check:
+// that leg is the owner's own browser check, H-PS-01.
 //
 // With the tester login on (spec 2026-11-15, 4.7 and 6.3) the cases below it also check what a
 // request without the Access service token gets, that the deployed Worker and the Access

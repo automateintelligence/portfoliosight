@@ -14,7 +14,7 @@
 //   5. everything else is a static asset.
 //
 // The host check comes first so that a foreign host learns nothing (not even that a preview
-// exists) and a preview key is only ever honoured on the apex.
+// exists) and the gate header is only ever honoured on the apex.
 //
 // This module must load in plain Node (unit tests): Workers types are ambient only and nothing
 // is imported from `cloudflare:*`.
@@ -247,8 +247,8 @@ async function handleApi(request: Request, env: Env, pathname: string): Promise<
 
 /**
  * The tester login's gate (otp-login spec 4.5): `null` when the Access assertion verifies,
- * otherwise the refusal. It replaces the preview gate: `?k=`, `ps_preview` and `x-ps-gate` are
- * not credentials here. The log line names the reason class only, never a claim (spec 4.10).
+ * otherwise the refusal. It replaces the preview gate: `x-ps-gate` is not a credential here.
+ * The log line names the reason class only, never a claim (spec 4.10).
  */
 async function accessGate(request: Request, env: Env, isApi: boolean): Promise<Response | null> {
   const verdict = await verifyAccess(request, env, { fetchCerts: (url, init) => fetch(url, init), nowMs: () => Date.now() });
