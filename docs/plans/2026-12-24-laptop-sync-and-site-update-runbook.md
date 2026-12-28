@@ -80,6 +80,12 @@ until 09:50. The new code also has a window from 18:00 to 21:50; it runs only if
 the hours 18-21. Look first: `crontab -l | grep sync_lake.py` (the documented line is
 `*/10 7-9 * * 1-5`). The old nightly on the server runs at 02:00 and the laptop backup at 05:30.
 
+**Keys.** Run every Python script below as cron does, without the shell's own variables:
+`env -i HOME="$HOME" LOGNAME="$LOGNAME" SHELL=/bin/sh PATH=/usr/bin:/bin <command>`. The scripts keep
+an R2 key that the shell already has, and the owner's shell has other values than
+`~/.secrets/portfoliosight.env`: `AccessDenied` on 2026-12-28. `scripts/r2_backup.sh` reads the
+file itself and is not affected.
+
 A. Record the way back: `git -C ~/programming/portfoliosight rev-parse HEAD`; then
    `scripts/r2_backup.sh` and
    `cp -r /mnt/d/portfoliosight-data /mnt/d/portfoliosight-data-before-update-$(date +%Y%m%d)`.
