@@ -27,6 +27,11 @@ driver.py, per-step snapshots). Result: pass, with one alert the written conditi
 (VFSVX, below). The two server ends behaved identically. Untested: real Tiingo answers and budget,
 the live tsp.gov answer, the exact server commit, the KS-001 container, alert delivery.
 
+Repeated on 2026-12-28 on the same copies, the sync step only, with the take limit of 3 (#259) and
+the withheld list of #242 (the eight plus IP): 1,093 taken, 106 moves (69 `seed+tiingo`, 37
+`tiingo`), no symbol newly visible, exactly the eight no longer visible, IP still hidden, and one
+alert (the TSP one below).
+
 ## Phase 1: the eight wrong records off the site (old code, one data file)
 
 Branch `laptop/withheld-eight` (bf41202) = 1d101e5c + #242's `data/universes/withheld.json`.
@@ -42,38 +47,47 @@ Branch `laptop/withheld-eight` (bf41202) = 1d101e5c + #242's `data/universes/wit
 
 ## Phase 2: the laptop moves to main; the server stays as it is
 
-What changes for a user: stocks QSE vouches within 10 sessions come back in the symbol list and in
-mixes a user builds (12 to 23 more symbols than today on a normal day, 195 on 12-24); the 107
-funds QSE vouches come from the lake; Tiingo tails stop being put on records QSE flagged or
-released. What does not change: the ready-made portfolios are built by the old nightly at 02:00
-with its 3-session rule, so on a day QSE lags, a preset shows a stock greyed "...: not used"
-while the same stock can be picked as available (rehearsed: research2003 with GE, MSFT, PFE).
+What changes for a user: the sync still takes a symbol only up to 3 sessions late (#259), so the
+late stocks do not come back with this update. A symbol taken from the lake now stays served until
+it is more than 10 sessions late, then it goes off the site; the old code gave it to Tiingo after 3.
+The funds QSE vouches come from the lake (106 records moved on the 12-24 copies); Tiingo tails stop
+being put on them. What does not change: the ready-made portfolios are built by the old nightly at
+02:00 with its 3-session rule, so on a day QSE lags, a preset can show a stock greyed "...: not
+used" while the same stock can be picked as available.
 The 211 funds QSE does not vouch stay on Tiingo through the old nightly.
 
 Independent of phase 1: main with #242 holds the same eight records, so phase 2 works whether
-phase 1 was done, refused or never answered. On 2026-12-27 #242 gained 23 more symbols (20 of them
-served that day; the table is in the PR). Phase 2 takes those off the site too. The rehearsal ran
-without them; step C reads the list, so E is lower by those of them QSE vouches that day.
+phase 1 was done, refused or never answered. #242 also holds IP, which is hidden today and stays
+hidden. Any other symbol with a wrong price needs its own PR and the owner's yes.
 
-The commit: main at 7a5028a, plus #249, #251, #252 and one handoff note (they change only `web/`,
-`docs/` and `tests/test_smoke_scripts.py`), plus two squash merges, #242 (the withheld list) and #248
-(VFSVX's note), plus this runbook. `git diff --stat 7a5028a <SHA> -- portfoliosight scripts data`
-shows exactly `data/universes/withheld.json` and `data/universes/tiers.json`. If #248 is not
-merged, the commit is #242's merge alone and the VFSVX alert below is expected. Anything else
-merged later is not covered. If the commit changes after the rehearsal, repeat only step D on it.
+The commit: main after #259 and #242 are merged; Marshal gives the SHA.
+`git diff --stat 7a5028a <SHA> -- portfoliosight scripts data` shows exactly four files:
+`data/universes/withheld.json` (#242), `data/universes/tiers.json` (#248), `scripts/sync_lake.py`
+(#259) and `scripts/compare_with_tsp.py` (#256, not used by the sync). The other merges since then
+(#249, #250, #251, #252, #255, #258) do not touch these folders. Anything else merged later is not
+covered. If the commit changes, repeat step D on it.
 
-The day comes from Marshal: a weekday after the morning sync, never Monday 12-28 before QSE's
-185 dates have been checked; the steps run after 09:50 PT and before 18:00 PT.
+The day comes from Marshal. QSE's 185 dates were checked on 2026-12-28 (condition met).
+
+**Times (Pacific).** Run steps A to E on a weekday between 09:55 and 17:00, and start no real sync
+(step E) after 17:00; if it is later, take the next day. The morning window polls every 10 minutes
+until 09:50. The new code also has a window from 18:00 to 21:50; it runs only if the crontab has
+the hours 18-21. Look first: `crontab -l | grep sync_lake.py` (the documented line is
+`*/10 7-9 * * 1-5`). The old nightly on the server runs at 02:00 and the laptop backup at 05:30.
 
 A. Record the way back: `git -C ~/programming/portfoliosight rev-parse HEAD`; then
    `scripts/r2_backup.sh` and
    `cp -a /mnt/d/portfoliosight-data /mnt/d/portfoliosight-data-before-update-$(date +%Y%m%d)`.
+   The copy must have the same number of files (`find <dir> -type f | wc -l`) and the same total
+   size (`find <dir> -type f -printf '%s\n' | awk '{s+=$1} END {print s}'`) as the original. If
+   not, stop.
 B. `git fetch github && git checkout --detach <SHA>`. `pyproject.toml` is unchanged since
    1d101e5c. The crontab line stays as it is.
 C. Expected counts, read only, from the checkout:
 
    ```bash
-   .venv/bin/python - ~/tft-quantile-forecaster/data/tft/raw/eodhd/datalake_us_core <<'EOF'
+   .venv/bin/python - ~/tft-quantile-forecaster/data/tft/raw/eodhd/datalake_us_core \
+     /mnt/d/portfoliosight-data <<'EOF'
    import json, sys
    from collections import Counter
    from datetime import date
@@ -82,10 +96,11 @@ C. Expected counts, read only, from the checkout:
    from portfoliosight.data.universe import is_tsp, load_tiers
    from portfoliosight.data.withheld import WITHHELD_FILE, load_withheld
 
-   lake = Path(sys.argv[1]).expanduser()
+   lake, store = (Path(a).expanduser() for a in sys.argv[1:3])
    info = load_tiers().info()
    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
-   floor = session_back(date.fromisoformat(max(vouched.values())), 10).isoformat()
+   latest = date.fromisoformat(max(vouched.values()))
+   floor, served = (session_back(latest, n).isoformat() for n in (3, 10))
    withheld = load_withheld(WITHHELD_FILE, set(info))
 
    def reason(s):
@@ -96,38 +111,73 @@ C. Expected counts, read only, from the checkout:
        if vouched[s] < floor: return "behind"
        return "take"
 
-   print("floor", floor, dict(Counter(reason(s) for s in info if not is_tsp(s))))
+   funds = [s for s in info if not is_tsp(s)]
+   print("floor", floor, dict(Counter(map(reason, funds))))
+   print("names", sorted((s, vouched[s]) for s in funds
+                         if reason(s) == "take" and vouched[s] < "2026-12-21"))
+   entries = json.loads((store / "meta" / "manifest.json").read_text())["symbols"]
+   print("off the site", sorted(
+       (s, e["last_date"], reason(s)) for s, e in entries.items()
+       if s in funds and e["source"] == "lake" and e["status"] == "ok"
+       and reason(s) not in ("take", "withheld")
+       and min(e["last_date"] or "", e["adjusted_through"] or "") < served))
    EOF
    ```
 
-   Its `take` count is E (1,288 on the 12-24 lake; the rehearsal took 1,287).
+   Its `take` count is E (1,094 on the 12-24 copies; the rehearsal took 1,093). `names` must be
+   empty: it lists symbols last vouched before 2026-12-21, among them the 75 that QSE vouched late
+   and that are not all checked (on the 12-24 copies it shows ACDSF, because the latest session there
+   is 12-23). If it is not empty, stop. `off the site` lists the lake symbols the sync will take off the
+   site for being more than 10 sessions late; send it to Marshal for the owner before step E.
 D. Dry run: `.venv/bin/python scripts/sync_lake.py --dry-run --force`.
 
 **Stop rule: stop, change nothing more, and check out laptop/withheld-eight if any holds:**
 
-- an `ALERT` line other than exactly these two, by content: "the TSP funds are behind ... the
-  tsp.gov file does not reach it yet" (the day's TSP price is published in the evening), and,
-  only while #248 is not in the commit, "1 tier 1 or 2 fund(s) 5 or more sessions late ...:
-  VFSVX" with VFSVX as its only name. Any other alert, or that alert naming anything else,
-  stops;
+- `names` in step C is not empty;
+- an `ALERT` line other than exactly this one, by content: "the TSP funds are behind ... the
+  tsp.gov file does not reach it yet" (the day's TSP price is published in the evening);
 - `taken` above E or below E - 5;
 - any status other than `ok` in the `taken` line;
 - `moves by old source` names a source other than `lake`, `seed`, `seed+tiingo`, `tiingo`;
-- `moves` outside 250 to 400 (12-24: 300 = seed 189, seed+tiingo 74, tiingo 37), or more than
-  20 `lake` moves (the lake run changed after the morning sync: run D again after the next
-  window). Tiingo tails written on later nights only shift moves from `seed` to `seed+tiingo`.
+- `moves` below 90 or above 130 (12-24 copies: 106 = seed+tiingo 69, tiingo 37), or more than 20
+  `lake` moves (the lake run changed after the morning sync: run D again after the next window).
 
-E. One real sync: `.venv/bin/python scripts/sync_lake.py --force`; same stop rule; it ends with
+E. On Marshal's word, after the result of D: one real sync,
+   `.venv/bin/python scripts/sync_lake.py --force`; same stop rule; it ends with
    `synced the lake run generated at ...`. From here the laptop also fetches the TSP funds.
 F. Next morning: in `meta/manifest.json`, GE, MSFT and PFE are `lake`; the 211 unvouched funds
    still `tiingo`/`seed+tiingo` with a date that moves.
 
-Way back: `git checkout laptop/withheld-eight` (not 1d101e5c: its list of 3 would release six of
-the eight). Its list must first be made equal to main's `data/universes/withheld.json`: with the
-list of 11 it would put the 23 symbols added on 2026-12-27 back on the site. Rehearsed: nothing is deleted, the archive stays, 111 of the 114 lake funds stay on
+Way back, the code: `git checkout laptop/withheld-eight` (not 1d101e5c: its list of 3 would release
+six of the eight). Before step A that branch must hold the same `data/universes/withheld.json` as
+main. Rehearsed 2026-12-24: nothing is deleted, the archive stays, 111 of the 114 lake funds stay on
 the lake; the old sync releases what is more than 3 sessions behind (GE, MSFT and PFE among them)
-and the old nightly gives those Tiingo tails, as today. A full store return (move the mirror
-aside, rename the A copy to it, `scripts/r2_backup.sh --restore`) is untested.
+and the old nightly gives those Tiingo tails, as today.
+
+Way back, the whole store: only on Marshal's word, after the checkout above, outside a sync window
+and not near 02:00 or 05:30. `<day>` is the date of the copy from step A.
+
+```bash
+mv /mnt/d/portfoliosight-data /mnt/d/portfoliosight-data-after-update
+cp -r /mnt/d/portfoliosight-data-before-update-<day> /mnt/d/portfoliosight-data
+scripts/r2_backup.sh --restore
+```
+
+Use `cp -r`, not `cp -a` or a rename: `aws s3 sync` skips a file of the same size unless the local
+one is newer, so files with their old times leave wrong records in the bucket with exit status 0.
+Tried on 2026-12-28 against a local stand-in for the bucket (AWS CLI 2.40.3 and 1.44.87): the old way
+left a price file and the manifest wrong, this way put all of them right. Not tried on the real
+bucket or the laptop drive. The restore deletes nothing, so files added by the update stay.
+
+Then compare the bucket with the copy (this comparison is untested):
+
+```bash
+mv /mnt/d/portfoliosight-data /mnt/d/portfoliosight-data-restored
+scripts/r2_backup.sh
+diff -rq /mnt/d/portfoliosight-data-before-update-<day> /mnt/d/portfoliosight-data
+```
+
+The only lines allowed are `Only in /mnt/d/portfoliosight-data...` (files the update added).
 
 ## Phase 3: the site's server, later
 
