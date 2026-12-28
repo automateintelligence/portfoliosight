@@ -4,14 +4,16 @@
 // test here opens a keyed link or sets a cookie, and none tries to pass Cloudflare's human check:
 // that leg is the owner's own browser check, H-PS-01.
 //
-// The helpers send the Access service token beside the gate header on the site's own hosts when
-// both token settings are present (spec 2026-11-15, 4.7). The login cases of spec 6.3 join this
-// file in plan PR D, the switch, where they can pass. No test enters a code.
+// With the tester login on (spec 2026-11-15, 4.7 and 6.3) the cases below it also check what a
+// request without the Access service token gets, that the deployed Worker and the Access
+// application are what the repository says, and they send the service token beside the gate
+// header on the site's own hosts. No test enters a code.
 import fs from "node:fs";
 import path from "node:path";
-import { WEB, env, expect, redact, run, test } from "./helpers";
+import { WEB, accessAppProblems, countListed, env, expect, redact, run, test } from "./helpers";
 
 const VAR = "PS_PRIVATE_PREVIEW";
+const LOGIN = "PS_LOGIN";
 const VERSION_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
 /** JSONC to JSON: comments and trailing commas out, strings untouched. */
@@ -116,4 +118,56 @@ test("private preview: without the gate secret no path gives a page or data", as
   const refused = await fetch(`${site.origin}/api/presets`, { headers: { "x-ps-gate": "0".repeat(48) }, redirect: "manual" });
   expect(refused.status, "a wrong gate header").toBe(403);
   expect(refused.headers.get("x-ps-source")).toBeNull();
+});
+
+// ── The tester login (spec 2026-11-15, 6.3) ──────────────────────────────────
+
+test("with the gate header and no token, the login page answers", async ({ site }) => {
+  for (const where of ["/", "/api/presets"]) {
+    const answer = await site.get(where, { token: false });
+    const what = redact(`GET ${where} with the gate header and no token`);
+    expect(answer.status(), what).toBe(302);
+    const login = new URL(answer.headers()["location"] ?? "", site.origin);
+    expect(login.hostname.endsWith(".cloudflareaccess.com"), `${what}: the redirect goes to Cloudflare's login page`).toBe(true);
+    expect(answer.headers()["x-ps-source"], `${what}: no data source header`).toBeUndefined();
+    expect(await answer.text(), `${what}: no page`).not.toContain("chart-canvas");
+  }
+});
+
+test("with the header and the token, the site answers", async ({ site }) => {
+  env("PS_ACCESS_CLIENT_ID");
+  env("PS_ACCESS_CLIENT_SECRET");
+  const answer = await site.get("/api/presets");
+  const what = "GET /api/presets with the gate header and the token";
+  expect(answer.status(), what).toBe(200);
+  expect(answer.headers()["x-ps-source"], `${what}: the data source header`).toBeTruthy();
+});
+
+test("the deployed PS_LOGIN equals the committed one", async () => {
+  const committed = committedConfig().vars[LOGIN];
+  expect(deployedVar(LOGIN), `the deployed ${LOGIN}, the committed one being ${committed}`).toBe(committed);
+});
+
+test("the Access app is on the apex only, with the two policies and a month's session", async ({ site }) => {
+  // Reads the account's applications with the account token; the policies' Client ID and the tester lists
+  // come from the same settings file as the script that wrote them (spec 4.12). Nothing is written.
+  env("PS_ACCESS_CLIENT_ID");
+  const answer = await fetch(`${env("CLOUDFLARE_API_BASE")}/accounts/${env("CLOUDFLARE_ACCOUNT_ID")}/access/apps?per_page=1000`, {
+    headers: { authorization: `Bearer ${env("CLOUDFLARE_API_TOKEN")}` },
+  });
+  expect(answer.status, "reading the account's Access applications").toBe(200);
+  let listing: unknown = null;
+  try {
+    listing = JSON.parse(await answer.text());
+  } catch {
+    listing = null;
+  }
+  const problems = accessAppProblems(listing, {
+    apex: new URL(site.origin).hostname,
+    clientIds: process.env.PS_ACCESS_CLIENT_ID_NEXT?.trim() ? 2 : 1,
+    domains: countListed(process.env.PS_ACCESS_DOMAINS),
+    emails: countListed(process.env.PS_ACCESS_EMAILS),
+  });
+  // Counts and fixed words only; the account holds other people's addresses, and none is ever printed.
+  expect(problems.map((problem) => redact(problem)), "differences between the Access application and its desired state").toEqual([]);
 });
