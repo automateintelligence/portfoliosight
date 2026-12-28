@@ -1256,7 +1256,7 @@ test("DoD-25 container and bundle hygiene: no runs, no private holdings, no secr
 });
 
 test("DoD-26 quality gates: Python lint, types and coverage; TypeScript lint, types and tests", async () => {
-  test.setTimeout(2_400_000);
+  test.setTimeout(5_400_000);
   const venv = (tool: string) => path.join(path.dirname(python(["-c", "import sys; print(sys.executable)"]).stdout.trim()), tool);
   for (const [tool, args] of [["ruff", ["check", "."]], ["ruff", ["format", "--check", "."]], ["pyright", ["-p", ".", "."]]] as const) {
     const gate = run(venv(tool), [...args], { timeoutMs: 600_000 });
@@ -1268,8 +1268,9 @@ test("DoD-26 quality gates: Python lint, types and coverage; TypeScript lint, ty
     const rc = path.join(dir, "empty.coveragerc");
     fs.writeFileSync(rc, "");
     const tests = python(["-m", "pytest", "tests", "-q", "-p", "no:cacheprovider", "--cov=portfoliosight", `--cov-config=${rc}`, "--cov-report=term-missing", `--cov-report=json:${report}`], {
-      env: { COVERAGE_FILE: path.join(dir, ".coverage"), PS_LIVE_TESTS: "" },
-      timeoutMs: 1_500_000,
+      env: { COVERAGE_FILE: path.join(dir, ".coverage"), PS_LIVE_TESTS: "", OPENBLAS_NUM_THREADS: "1", OMP_NUM_THREADS: "1", MKL_NUM_THREADS: "1" },
+      // Measured 2026-12-27 with one thread per maths library: 2,386 s without the image test, whose own limit is 900 s.
+      timeoutMs: 3_600_000,
     });
     expect(tests.status, `pytest --cov=portfoliosight: ${tests.stdout.slice(-1500)}`).toBe(0);
     const coverage = JSON.parse(fs.readFileSync(report, "utf8")) as { totals: { percent_covered: number }; files: Record<string, { summary: { percent_covered: number; num_statements: number } }> };
