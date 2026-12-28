@@ -292,13 +292,50 @@ def test_dry_run_counts_by_status_and_reason_and_writes_nothing(lake, store):
     assert "served 5 (3 stocks); relies_on_yfinance 1" in text
     assert not any("kept current by the provider" in line for line in lines)
     for line in (
-        "skipped 1: more than 10 sessions behind the lake's latest session",
+        "skipped 1: more than 3 sessions behind the lake's latest session",
         "skipped 1: not vouched by the lake",
         "skipped 1: vouched date is after the last price row",
         "skipped 1: not in the lake",
     ):
         assert line in lines, (line, lines)
     assert "dry run: nothing written" in lines
+
+
+def test_a_symbol_more_than_three_sessions_behind_is_not_taken(lake, store):
+    """The latest session is Tuesday 2026-10-13. MSFT, vouched four sessions back, keeps the
+    provider's entry and record; AAPL, vouched three sessions back, is taken."""
+    entries = _manifest(store)
+    entries["MSFT"] = {**entries["MSFT"], "source": "seed+tiingo", "status": "ok", "reason": None}
+    entries["MSFT"] |= {"last_date": "2026-10-13", "adjusted_through": "2026-10-13"}
+    store_mod.put_json(store, manifest_mod.MANIFEST_KEY, {"symbols": entries})
+    store.put("prices/MSFT.parquet", _old_bytes())
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    _write_lake(lake, vouched | {"MSFT": "2026-10-07", "AAPL": "2026-10-08"})
+    code, lines = _sync(lake, store)
+    assert code == 0, lines
+    assert "skipped 2: more than 3 sessions behind the lake's latest session" in lines  # and OLD
+    msft = _manifest(store)["MSFT"]
+    assert {key: msft[key] for key in entries["MSFT"]} == entries["MSFT"]
+    assert store.get("prices/MSFT.parquet") == _old_bytes()
+    assert "MSFT" in _listed(store) and "MSFT" not in lake_mod.load_lake(store).symbols
+    aapl = _manifest(store)["AAPL"]
+    assert (aapl["source"], aapl["status"]) == ("lake", "ok")
+
+
+def test_a_taken_symbol_four_sessions_behind_stays_served(lake, store):
+    """The take limit does not shorten the served rule: what the lake gave stays for 10."""
+    assert _sync(lake, store)[0] == 0
+    stored = store.get("prices/MSFT.parquet")
+    vouched = json.loads((lake / "_adjusted_through.json").read_text())["symbols"]
+    # Monday 2026-10-19: AAPL is vouched through that day, MSFT still through 2026-10-13.
+    _eod("AAPL", date(2026, 10, 19)).to_parquet(lake / "eod_history" / "AAPL.parquet", index=False)
+    _write_lake(lake, vouched | {"AAPL": "2026-10-19"}, generated="2026-10-20T13:50:00+00:00")
+    code, lines = _sync(lake, store, now=datetime(2026, 10, 20, 14, 30, tzinfo=UTC))
+    assert code == 0, lines
+    msft = _manifest(store)["MSFT"]
+    assert (msft["source"], msft["status"], msft["last_date"]) == ("lake", "ok", "2026-10-13")
+    assert "MSFT" in _listed(store)
+    assert store.get("prices/MSFT.parquet") == stored
 
 
 def test_a_new_run_rewrites_only_changed_symbols_and_a_repeat_is_a_no_op(lake, store):
