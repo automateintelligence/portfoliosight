@@ -1307,14 +1307,16 @@ test("DoD-28 store gate: the bucket verifies, holds the seeded symbols and the l
   const verify = python(["-m", "portfoliosight.data.store", "--verify"], { env: { PS_STORE: "r2" }, timeoutMs: 180_000 });
   expect(verify.status, `python -m portfoliosight.data.store --verify: ${verify.stdout.slice(-600)}${verify.stderr.slice(-300)}`).toBe(0);
 
-  const read = python(["-c", "import json; from portfoliosight.data import store; print(json.dumps(store.get_json(store.store_from_env(), 'meta/manifest.json')))"], { env: { PS_STORE: "r2" } });
-  expect(read.status, `reading the manifest through the store: ${read.stderr.slice(-300)}`).toBe(0);
-  const entries = Object.values((JSON.parse(read.stdout) as { symbols: Record<string, { source?: string; status?: string; adjusted_through?: string }> }).symbols);
+  const read = python(["-c", "import json; from portfoliosight.data import store; s = store.store_from_env(); print(json.dumps([store.get_json(s, 'meta/' + name)['symbols'] for name in ('manifest.json', 'lake.json')]))"], { env: { PS_STORE: "r2" } });
+  expect(read.status, `reading the manifest and the lake's overlay through the store: ${read.stderr.slice(-300)}`).toBe(0);
+  const [symbols, overlay] = JSON.parse(read.stdout) as [Record<string, { source?: string; adjusted_through?: string }>, Record<string, { withheld?: unknown }>];
   // Seeded or lake-kept (spec section 11, item 28; the locked A-PS-58 counts the same two).
-  const kept = entries.filter((entry) => String(entry.source ?? "").includes("seed") || entry.source === "lake");
+  const kept = Object.entries(symbols).filter(([, entry]) => String(entry.source ?? "").includes("seed") || entry.source === "lake");
   expect(kept.length, "seeded or lake-kept symbols").toBeGreaterThanOrEqual(1400);
-  // A withheld symbol is unavailable and carries no adjusted_through (spec 5.4).
-  expect(kept.filter((entry) => entry.status !== "unavailable" && !/^\d{4}-\d{2}-\d{2}/.test(String(entry.adjusted_through ?? ""))).length, "seeded or lake-kept symbols that are not unavailable, without adjusted_through").toBe(0);
+  // Only a symbol on the owner's withheld list carries no adjusted_through (spec 5.4). Its status cannot
+  // tell: any entry without the date is "unavailable".
+  const undated = kept.filter(([id, entry]) => !overlay[id]?.withheld && !/^\d{4}-\d{2}-\d{2}/.test(String(entry.adjusted_through ?? "")));
+  expect(undated.map(([id]) => id), "seeded or lake-kept symbols, not withheld, without adjusted_through").toEqual([]);
 
   // Mirror the bucket now, then ask what a restore would upload: nothing.
   const backup = run(path.join(REPO, "scripts", "r2_backup.sh"), [], { timeoutMs: 900_000 });
