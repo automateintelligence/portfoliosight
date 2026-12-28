@@ -44,6 +44,11 @@
     "good_through": "2018-12-28",
     "since": "2026-12-23"
   },
+  "IP": {
+    "note": "price error under repair",
+    "good_through": "1995-01-02",
+    "since": "2026-12-27"
+  },
   "KR": {
     "note": "price error under repair",
     "good_through": "2022-10-20",
