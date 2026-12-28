@@ -508,6 +508,8 @@ Rate-limiting rule (Free plan: one rule, expression fields limited to path and v
 
 ### 9.6 Licensing posture and private preview (owner decision 2026-10-13; supersedes the owner-checkbox wording in §2, §9.5, §13 and DoD 29 where they conflict)
 
+*Owner decision 2026-12-27: the preview key is replaced by the tester login of `docs/specs/2026-11-15-portfoliosight-otp-login-design.md` (Cloudflare Access with a one-time PIN, live 2026-12-27). The `?k=` link and the `ps_preview` cookie are removed from the Worker in PR #250 (merged 2026-12-28); they stop working at the next site deploy.*
+
 *Amended 2026-12-09 by the single price source spec `docs/specs/2026-11-16-single-price-source-design.md` (owner decisions 2026-11-16), section 9, P5: the Tiingo license note retires.* The owner decided on 2026-10-13 that Tiingo data was used under personal use only until development and testing were complete, with the commercial license bought before the public opening. On 2026-11-16 the owner decided that the data is used for analysis and results, not redistributed, and Tiingo stopped being a source (spec 2026-11-16, section 1): the license step is gone with it. What stays in force is the private preview below. Consequences:
 
 - ~~Loading Tiingo-sourced data into R2 (seed tail refresh, catch-up, nightly) is approved for development and testing; the owner checkbox is considered ticked for that purpose, and the runbook records this decision with its date. The data gate still measures and records the provider tier and limits.~~ (retired 2026-12-09)
@@ -651,6 +653,7 @@ Written in the owner's voice. **[J]** marks an expectation taken from what the o
 - **S17 [J]** The address in the browser always describes exactly what I'm looking at, and opening it elsewhere shows the same view.
 - **S18 [J]** A share icon lets me email that link to an address I type. The message comes from portfoliosight@automateintelligence.ai.
 - **S19 [J]** The only gate is Cloudflare's own "verify you are human" check. No login.
+  *Owner decision 2026-12-27: the preview key is replaced by the tester login of `docs/specs/2026-11-15-portfoliosight-otp-login-design.md` (Cloudflare Access with a one-time PIN, live 2026-12-27). The `?k=` link and the `ps_preview` cookie are removed from the Worker in PR #250 (merged 2026-12-28); they stop working at the next site deploy.*
 - **S20 [J]** It is live at portfoliosight.ai, refreshes itself nightly without me, and tests in Chrome against the live site demonstrate each item here.
 - **S21 [J]** The data lives in R2 with a backup on my laptop drive. If the drive isn't there, the backup says so loudly and catches up next time.
 - **S22 [+]** The figures agree with each other: the result strip, the chart, the trade list and a shared link all describe the same mix.
@@ -682,6 +685,7 @@ Written in the owner's voice. **[J]** marks an expectation taken from what the o
 - **M2 [J]** Never put secrets in the repo, the image or the site, and never touch QSE's files, storage or data allowance.
 - **M3 [J]** Never use yfinance or any data source we lack the right to use, and never open the site to the public on personal-use data: it stays in private preview until I buy the commercial license.
 - **M4 [J]** Never build our own human check, and never add a login.
+  *Owner decision 2026-12-27: the preview key is replaced by the tester login of `docs/specs/2026-11-15-portfoliosight-otp-login-design.md` (Cloudflare Access with a one-time PIN, live 2026-12-27). The `?k=` link and the `ps_preview` cookie are removed from the Worker in PR #250 (merged 2026-12-28); they stop working at the next site deploy.*
 - **M5 [J]** Never store the universe data on KS-001, grow its disk, or starve the other services running there.
 - **M6 [J]** Never name or reference the film, its characters or trademarks, and never use the words "Risk Number" or "Risk Score".
 - **M7 [+]** Never fabricate, interpolate or back-fill data to make a chart look complete.

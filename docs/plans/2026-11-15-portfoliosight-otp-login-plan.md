@@ -565,12 +565,12 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
 
 **Spec:** 7 step 9, 4.6.
 
-- [ ] Tests first, in `web/tests/worker-preview.test.ts`: with `PS_LOGIN=off` and preview on,
+- [x] Tests first, in `web/tests/worker-preview.test.ts`: with `PS_LOGIN=off` and preview on,
   `?k=<secret>` now gets the preview page 403 and sets no cookie; a `ps_preview` cookie gets
   403; `x-ps-gate` still passes (the API origin and the WAF exemption keep it); the
   `withoutParam`, `cookieValues` and `secretEquals` helpers stay (admin uses them,
   `web/worker/admin.ts:148`). Delete the `?k=` and cookie cases that assert the old behaviour.
-- [ ] Implement in `web/worker/preview.ts:108-133`: drop the `?k=` branch and the cookie
+- [x] Implement in `web/worker/preview.ts:108-133`: drop the `?k=` branch and the cookie
   branch; `PREVIEW_COOKIE` and `previewCookieValue` go with them; `bundle-hygiene.test.ts:9`
   keeps `ps_preview` forbidden. `web/e2e/preview.spec.ts` header comment updated.
 - [ ] Checks, commit.
@@ -579,7 +579,7 @@ dataclass, the `_matches` comparison, the redaction and exit-code conventions of
 
 **Spec:** 11 question 7, 9.
 
-- [ ] `ROADMAP.md:49-50`: move the item under the shipped heading with the switch date.
+- [x] `ROADMAP.md:49-50`: move the item under the shipped heading with the switch date.
   `docs/specs/2026-10-13-portfoliosight-demo-design.md`: a dated note at section 9.6, at
   S19 (`:650`) and at M4 (`:681`): "Owner decision <date>: the preview key is replaced by the
   tester login of `docs/specs/2026-11-15-portfoliosight-otp-login-design.md`." The

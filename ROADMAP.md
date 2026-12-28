@@ -33,6 +33,11 @@ method are in `docs/reviews/`.
   backup, a nightly refresh on KS-001 inside the measured request budget.
 - Front door: a Cloudflare Worker, Cloudflare's own human check, and a private-preview gate that
   stays on until the commercial data license is bought.
+- Tester access (live 2026-12-27): a Cloudflare Access login with a one-time PIN sent by email,
+  for the testers named in the Access policy, 30-day session
+  (`docs/specs/2026-11-15-portfoliosight-otp-login-design.md`). It replaces the private-preview
+  link: the `?k=` path is removed from the Worker (PR #250, merged 2026-12-28) and stops working
+  at the next site deploy.
 - A frozen done-gate of 68 machine assertions and one production smoke test per definition of
   done.
 
@@ -46,8 +51,6 @@ method are in `docs/reviews/`.
   holdings, a placeholder until the owner picks a mix from the chart (`data/presets.json`).
 - Brokerage CSV exports (Fidelity, Schwab, …) as an upload format, beside the PortfolioSight template
   that Funds & amounts reads today.
-- Tester access: a SecuritySight-style login (authorized email domains, one-time code, 30-day
-  session) replaces the private-preview link when testers are invited.
 - Paid tier: more than 30 funds per portfolio, and tickers outside the served universe fetched on
   demand, behind a small annual paywall.
 - Data license and tier 3: confirm or upgrade the Tiingo plan (Power or internal-commercial) and
