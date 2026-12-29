@@ -1222,9 +1222,12 @@ demo spec's dated notes (question 7, deferred until the switch date is known).
 
 Record: the owner declared the rollout done on 2026-12-27 (both testers signed in). Task 5.1
 merged 2026-12-28 as PR #250 (07e0f8b); task 5.2 (the dated notes) in the following docs PR.
-Not yet deployed: the `?k=` path works on the live site until the next `make deploy-frontend`,
-which needs the owner's own yes. Pre-cleanup Worker version id (record before that deploy):
-______.
+Not yet deployed. The `?k=` link already opens nothing on the live site: with `PS_LOGIN=access`
+the Worker ignores it (test `login_on_ignores_the_preview_credentials`). PR E only removes it from
+the `off` fallback. Marshal's call of 2026-12-29: no deploy for this alone; it goes live with the
+next deploy that changes something visible, and if the login must be switched off before then,
+PR E's version is deployed first. Pre-cleanup Worker version id (live since 2026-12-27; confirm
+with `npx wrangler deployments list` before that deploy): dcced954.
 
 **Before the deploy of PR E, record the active Worker version id** (`cd web && npx wrangler
 deployments list`): it is the last version that still has the `?k=` path. A Worker version

@@ -36,8 +36,8 @@ method are in `docs/reviews/`.
 - Tester access (live 2026-12-27): a Cloudflare Access login with a one-time PIN sent by email,
   for the testers named in the Access policy, 30-day session
   (`docs/specs/2026-11-15-portfoliosight-otp-login-design.md`). It replaces the private-preview
-  link: the `?k=` path is removed from the Worker (PR #250, merged 2026-12-28) and stops working
-  at the next site deploy.
+  link, which opens nothing since that day; PR #250 (merged 2026-12-28) removes the `?k=` path
+  from the Worker's fallback gate too, live with the next site deploy.
 - A frozen done-gate of 68 machine assertions and one production smoke test per definition of
   done.
 
