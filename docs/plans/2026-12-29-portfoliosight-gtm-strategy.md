@@ -57,7 +57,7 @@ The spec's first testers were friends with the federal retirement plan (spec:10)
 - Any promise of a return or of a smaller loss, or that more diversification protects.
 - Anything about the reader's age or goals on the page.
 - That the trades list is a recommendation (the footer denies it, `web/src/copy.ts:144`).
-- The name of any other product of Jeff's, a claim to match or beat a named competitor, or a number from the podcast.
+- In the intro or Help, the name of any other product of Jeff's. Anywhere, a claim to match or beat a named competitor, or a number from the podcast.
 
 ## 4. The offer and the ladder
 
@@ -97,7 +97,7 @@ Pages for each plan provider are parked on the ROADMAP (ROADMAP:85-86). They are
 - The share dialog sends a fixed message to an address the tester types (`web/worker/share.ts:35-37`). The site does not keep that address (`web/worker/share.ts:360-370`), and the person who receives it cannot sign in (login spec:232-233). It captures no lead.
 - The ticker request list records which funds people want, not who wants them (`web/worker/tickerRequests.ts:5-9`).
 
-Proposed lead forms: "Request access" now (decision 5), "Tell me when it is ready" after launch (decision 8) [1, 36].
+Proposed lead forms: "Request access" now (decision 5), "Tell me when it is ready" after launch (decision 7) [1, 36].
 
 ## 6. Phases with gates
 
@@ -136,7 +136,7 @@ No dates. A phase ends when its gate is met. Public marketing stays blocked unti
 
 - Goal: learn if anyone will pay before a tier is built.
 - A session builds a "Tell me when it is ready" button beside each planned tier. It says plainly that the tier is not built. No false checkout [1, 12].
-- The $20 tier is built only after the count Jeff sets (decision 8), from a new spec and plan [14, 28].
+- The $20 tier is built only after the count Jeff sets (decision 7), from a new spec and plan [14, 28].
 - Pages per plan provider return from the parked list (ROADMAP:85-86) [42]. For audience B, broker file formats come back (parked by Jeff on 2026-12-29; ROADMAP:52-53) [48].
 - Jeff considers paid advertising only here, with a source recorded for each sign-up [44].
 - Gate: none. Each test has an end and a pass mark that Jeff sets before it starts [14, 16].
@@ -163,7 +163,7 @@ Jeff reads, edits and sends this himself, one person at a time, from his own add
 > Thanks,
 > Jeff
 
-Question 4 asks what they use and pay for today in place of a price question (decision 7).
+Question 4 asks what they use and pay for today in place of a price question (decision 6).
 
 ## 8. What we measure
 
@@ -196,11 +196,10 @@ Question 4 asks what they use and pay for today in place of a price question (de
 |---|---|
 | The first audience asks "what should I pick". An answer is advice | The wording rules of section 3. The lawyer's check (decision 4) |
 | The launch gate is unclear. The ROADMAP wants a data license before marketing (ROADMAP:56-59). The spec says that license step retired on 2026-12-09 (spec:513), yet still says the site opens after the license is bought (spec:518, spec:686) | Decision 3. No public step before it is settled |
-| A free audience does not pay (research:59) | Keep cost low. Test with the button before a tier is built (decision 8) |
+| A free audience does not pay (research:59) | Keep cost low. Test with the button before a tier is built (decision 7) |
 | The page is too much for a person who freezes | The intro and Help page in design. Jeff watches testers and does not help |
 | Testers are friends. Their praise does not show that strangers will come [23] | Count friends and introduced people apart. Ask for an action, not an opinion [12] |
 | The login allows 50 people, shared with another application of the team (login spec:136-142) | Check the count before each batch of invitations. The cap ends when the site opens |
-| The footer names three other products (`web/src/copy.ts:146-152`). Jeff ruled on 2026-12-29 that none is named to users | Decision 6 |
 | A tester's fund has a wrong price. Symbols with known wrong prices are withheld today (spec:359) | Keep the rule. Tell a tester plainly when a fund is withheld |
 
 ## 10. Decisions for Jeff
@@ -215,19 +214,16 @@ Question 4 asks what they use and pay for today in place of a price question (de
 3. **What must be in place before any public marketing?** The ROADMAP and the spec disagree (section 9).
    - a (recommended): written terms from the price data supplier that allow results computed from its prices on a public site, and later on a paid one. Then the ROADMAP is corrected. Cost: time, and perhaps a higher data price.
    - b: the 2026-11-16 ruling is enough (the data is used for analysis and results and is not passed on). The ROADMAP item is removed. Cost: no wait, but a risk if the supplier's terms disagree, more so once a tier is sold.
-4. **Lawyer's check before any page describes the quarterly trades email?**
-   - y (recommended). Until the answer comes, the intro names the tier and the price and describes the email in general words. Cost: a lawyer's fee and a wait.
-   - n. Cost: the page may offer something that needs a registration PortfolioSight does not have.
+4. **Lawyer's check before the $20 tier is built or sold?** Jeff already decided that the intro names both planned tiers with prices. The intro spec (PR #267) describes the email as the trades back to the mix the visitor chose.
+   - y (recommended). Cost: a lawyer's fee and a wait.
+   - n. Cost: we may sell something that needs a registration PortfolioSight does not have.
 5. **Add a "Request access" form to the page that strangers see today?** It asks for an email address, which person they are (question 1), and how they heard.
    - y (recommended). Cost: a spec, a plan and a small build. The site would store email addresses for the first time, so it needs a privacy line.
    - n. Cost: no lead form and no source until launch. Jeff keeps both by hand.
-6. **Remove the footer line that names three other products?**
-   - y (recommended). It follows the 2026-12-29 ruling. Cost: a small change, plus a recorded change to a frozen check that expects those links (spec:552; `assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_48_plain_language_disclaimer.py:440`).
-   - n. Cost: the page keeps naming other products against the ruling.
-7. **Do the tester questions name the planned prices?**
-   - a (recommended): no. Ask what they use and pay for today. Cost: no price signal from testers until the button of decision 8 exists.
+6. **Do the tester questions name the planned prices?**
+   - a (recommended): no. Ask what they use and pay for today. Cost: no price signal from testers until the button of decision 7 exists.
    - b: yes, name $20 and $100. Cost: friends say yes to be kind, and it looks like demand.
-8. **Build the $20 tier only after a set number of people press "Tell me when it is ready"?** Jeff sets the number.
+7. **Build the $20 tier only after a set number of people press "Tell me when it is ready"?** Jeff sets the number.
    - y (recommended). Cost: the tier comes later. The button itself needs a small build after launch.
    - n. Cost: the tier may be built for nobody.
 
