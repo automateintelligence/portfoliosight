@@ -705,6 +705,7 @@ def npx(tmp_path, monkeypatch) -> Npx:
         f'started_in=$(pwd); cd "{folder}" || exit 99\n'
         'echo call >> calls; echo "$started_in" > cwd\n'
         'for a in "$@"; do echo "$a"; done > args\n'
+        'printf %s "$CLOUDFLARE_API_BASE_URL" > api_base\n'
         "cat > stdin; cat stdin; cat stdin >&2\n"
         'exit "$(cat code)"\n'
     )
@@ -1366,6 +1367,20 @@ def test_the_full_list_goes_to_wrangler_on_stdin_only(env, mock, lists, npx, cap
     )
     assert "second-full" not in out.out + out.err
     assert_no_secret(out.out + out.err)
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_the_secret_goes_to_the_same_api_as_the_access_resources(
+    env, mock, npx, monkeypatch, override
+):
+    # wrangler reads its own setting, and falls back to the real account without it
+    monkeypatch.delenv("CLOUDFLARE_API_BASE_URL", raising=False)
+    if override:
+        monkeypatch.setenv("CLOUDFLARE_API_BASE", "http://wrong.invalid/v4")
+        monkeypatch.setenv("CLOUDFLARE_API_BASE_URL", "http://wrong.invalid/v4")
+    account(mock)
+    assert access_mod.main(["--apply", *(["--api-base", BASE] if override else [])]) == 0
+    assert npx.seen("api_base") == BASE
 
 
 def test_an_empty_full_file_writes_a_single_comma(env, mock, npx, capsys):

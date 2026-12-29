@@ -47,6 +47,10 @@ class Client:
         self._secrets = tuple(s for s in (token, *secrets) if s)
         self._session = requests.Session()
 
+    @property
+    def base(self) -> str:
+        return self._base
+
     def redact(self, text: str) -> str:
         for secret in self._secrets:
             text = text.replace(secret, REDACTED)

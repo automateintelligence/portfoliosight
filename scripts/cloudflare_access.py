@@ -621,8 +621,11 @@ class SecretError(RuntimeError):
     """The Worker secret was not written, after the Access resources were."""
 
 
-def write_full_secret(addresses: Sequence[str]) -> None:
+def write_full_secret(addresses: Sequence[str], api_base: str) -> None:
     """Set the Worker secret of the full level, with the value on wrangler's stdin only.
+
+    ``api_base`` is the API the Access resources were written to. wrangler reads it from its own
+    setting and would use the real account without it.
 
     An empty list is written as a single comma, which names nobody. What wrangler prints is
     dropped, because it could repeat the value; its exit code is reported.
@@ -634,6 +637,7 @@ def write_full_secret(addresses: Sequence[str]) -> None:
             text=True,
             capture_output=True,
             cwd=WEB,
+            env={**os.environ, "CLOUDFLARE_API_BASE_URL": api_base},
             timeout=WRANGLER_TIMEOUT_S,
             check=False,
         ).returncode
@@ -679,7 +683,7 @@ def run(client: api.Client, config: Config, apply: bool) -> None:
     (app_step,) = plan(existing_app, [app_body], config.recorded)
     _execute(client, base, app_step, apply, current[APP_NAME])
     if apply:
-        write_full_secret(config.full)
+        write_full_secret(config.full, client.base)
     line = {
         "resource": "worker secret",
         "op": "write",
