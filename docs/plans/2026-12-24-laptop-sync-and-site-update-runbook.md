@@ -72,6 +72,10 @@ The commit: main after #259 and #242 are merged; Marshal gives the SHA.
 (#249, #250, #251, #252, #255, #258) do not touch these folders. Anything else merged later is not
 covered. If the commit changes, repeat step D on it.
 
+Only the withheld list keeps a symbol hidden for good: one that is hidden because it is late is
+taken, and shown, on the first day QSE vouches it within 3 sessions. ACONW came in that way on
+2026-12-29, unchecked; it, ACAN, ACDSF and ACSAF are on the list since then.
+
 The day comes from Marshal. QSE's 185 dates were checked on 2026-12-28 (condition met).
 
 **Times (Pacific).** Run steps A to E on a weekday between 09:55 and 17:00, and start no real sync
@@ -208,8 +212,8 @@ Not before all of these:
 4. The KS-001 build hold is cleared and no KnowledgeSight deploy runs.
 5. Each hidden symbol that the new nightly would show has an answer. It recalculates every status
    with the 10-session rule (`portfoliosight/jobs/nightly.py:206`). On the catalog of 2026-12-28 it
-   would show ACDSF, ACMB, ACONW, CBSH, EWZ and WRB, which are hidden today. IP stays hidden by the
-   withheld list. Compare again on the day.
+   would show ACMB, CBSH, EWZ and WRB, which are hidden today. IP, ACAN, ACDSF, ACONW and ACSAF
+   stay hidden by the withheld list. Compare again on the day.
 
 Funds QSE does not expect to vouch, or not yet (2026-12-24):
 
