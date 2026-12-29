@@ -57,6 +57,7 @@ def _run(script: str, tmp_path: Path, settings: str | None, *args: str, root: Pa
         f'for a in "$@"; do echo "$a"; done; }} > "{record}"\n'
         f'echo "${{PS_ACCESS_CLIENT_ID-unset}}|${{PS_ACCESS_CLIENT_SECRET-unset}}"'
         f' > "{record}.token"\n'
+        f'echo "${{PS_ACCESS_LISTS_DIR-unset}}" > "{record}.lists"\n'
     )
     fake.chmod(0o755)
     env_file = tmp_path / "settings.env"
@@ -97,6 +98,20 @@ def test_runner_starts_playwright_from_web_with_the_settings(script, tmp_path):
     assert token == "|".join(TOKEN.values())
     printed = proc.stdout + proc.stderr
     assert all(value not in printed for value in (SECRET, *TOKEN.values()))
+
+
+@pytest.mark.parametrize("line", ["", "PS_ACCESS_LISTS_DIR=/made/up/folder\n"])
+def test_the_preview_runner_says_where_the_level_files_are(line, tmp_path):
+    """preview.spec.ts takes the expected rules of the Access policy from the two level files."""
+    settings = f"PS_BASE_URL=http://site.test\nPS_GATE_SECRET={SECRET}\n" + "".join(
+        f"{name}={value}\n" for name, value in TOKEN.items()
+    )
+    proc, seen = _run("smoke_preview.sh", tmp_path, settings + line)
+    assert proc.returncode == 0, proc.stderr
+    assert seen is not None
+    folder = (tmp_path / "record.lists").read_text().strip()
+    default = f"{tmp_path}/.secrets/portfoliosight-access"  # HOME is the test's own folder
+    assert folder == ("/made/up/folder" if line else default)
 
 
 @pytest.mark.parametrize("script", sorted(RUNNERS))
