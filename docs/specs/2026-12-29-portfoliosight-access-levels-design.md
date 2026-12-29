@@ -1,6 +1,6 @@
 # PortfolioSight access levels by login email: design spec
 
-Status: draft, waits for the owner's approval. Owner's direction, 2026-12-29: chosen login emails
+Status: **approved by the owner on 2026-12-29**. Owner's direction, 2026-12-29: chosen login emails
 get the 100-fund limit, and each privilege level has its own file of emails, not a list in
 `portfoliosight.env`.
 
@@ -78,8 +78,9 @@ The page accepts the new tier and uses its `menu_max`. The funds list says "Up t
 - A large new menu takes longer to build (measured in the engines spec 6.2: 31 s for 100 funds on
   KS-001). The result is cached.
 - Moving an address out of `full.txt` lowers the limit once the new secret is live. Removing it
-  from both files stops new logins; the login spec 4.3 says how long an open session lasts and how
-  to end it.
+  from both files stops new logins. The login spec 4.3 says how long an open session lasts (one
+  month); the runbook's step 4c
+  (`docs/plans/2026-10-13-ks001-cloudflare-runbook.md`, "To remove one") says how to end it.
 
 ## 7. Expectations
 
@@ -95,7 +96,8 @@ The page accepts the new tier and uses its `menu_max`. The funds list says "Up t
 
 ## 8. Rollout and the way back
 
-1. Create the two files from the current list, remove `PS_ACCESS_EMAILS`, run `--dry-run`, then
+1. Create the two files from the current list (owner's choice, 2026-12-29: all three current
+   testers start at the full level, so `testers.txt` starts empty), remove `PS_ACCESS_EMAILS`, run `--dry-run`, then
    `--apply`. The live Worker does not read the new secret, so nothing changes for a visitor yet.
 2. Deploy the website with the owner's yes. The same deploy carries PR #250 (the retired `?k=` link).
 3. Run `scripts/smoke_preview.sh` and `scripts/smoke.sh`. A full address signs in and sees
