@@ -294,3 +294,39 @@ describe("admin link and tier", () => {
     }
   });
 });
+
+describe("tierOf: who gets the full level (access levels spec 4)", () => {
+  const FULL = "full@example.org";
+  const level = async (email: string | null, list: string | undefined, cookie = "") => {
+    const admin = await import("../worker/admin");
+    return admin.tierOf(new Request(`${SITE}/`, { headers: { cookie } }), { PS_ADMIN_SECRET: ADMIN, PS_GATE_SECRET: GATE, PS_FULL_EMAILS: list }, email);
+  };
+
+  beforeEach(installTimingSafeEqual);
+
+  it("is full for an address equal to an entry, wherever it stands and whatever its case in the secret", async () => {
+    for (const list of [FULL, `${FULL},b@example.org`, `a@example.org,${FULL},b@example.org`, `a@example.org,${FULL}`, "Full@Example.ORG"]) {
+      expect(await level(FULL, list), list).toBe("full");
+    }
+  });
+
+  it("is public for an address that only contains an entry, or is part of one (F3)", async () => {
+    const near = ["xfull@example.org", "full@example.org.evil.test", "full@example.orgx", "ull@example.org", "full@example.or", "full", "@example.org", "example.org", " full@example.org", "full@example.org ", "full+x@example.org", `${FULL},b@example.org`, ",", ""];
+    for (const email of near) expect(await level(email, `${FULL},b@example.org`), email).toBe("public");
+  });
+
+  it("is public without a verified address, whatever the secret holds", async () => {
+    for (const list of [FULL, "", ",", "null", "undefined", undefined]) expect(await level(null, list), String(list)).toBe("public");
+  });
+
+  it("a malformed secret names nobody, not even its good entries (F2)", async () => {
+    const malformed = ["", ",", ",,", `${FULL},`, `,${FULL}`, `${FULL}, b@example.org`, ` ${FULL}`, `${FULL}\n`, `${FULL}\nb@example.org`, `${FULL};b@example.org`, `["${FULL}"]`, `"${FULL}"`, `${FULL},nonsense`, `${FULL},b@localhost`, `${FULL},*`, "*", "*@example.org", "@example.org"];
+    for (const list of [undefined, ...malformed]) expect(await level(FULL, list), JSON.stringify(list)).toBe("public");
+  });
+
+  it("an admin cookie wins, with or without the full level", async () => {
+    expect(await level(FULL, FULL, adminCookie)).toBe("admin");
+    expect(await level(null, undefined, adminCookie)).toBe("admin");
+    expect(await level(FULL, FULL, "ps_admin=x")).toBe("full");
+  });
+});

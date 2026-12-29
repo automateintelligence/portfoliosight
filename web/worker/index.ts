@@ -6,7 +6,8 @@
 //      a credential, a static 403 page and nothing else;
 //   3. `/api/*`: reads come straight from R2; `POST /api/tensors`, `POST /api/range`,
 //      `GET /api/health` and a tensor that R2 does not hold are forwarded to the origin (with
-//      `x-ps-tier: admin` only for a verified admin cookie, engines spec §6.2);
+//      `x-ps-tier: admin` only for a verified admin cookie, engines spec §6.2, or a verified
+//      address of the full level, access levels spec 4);
 //      `POST /api/share`, `GET /api/tier` and `/api/ticker-requests` (a POST records tickers
 //      people asked for that the site does not serve; a GET lists them for an admin and is a
 //      404 for anyone else) are handled here; every other `/api/` path or method is a 404;
@@ -136,13 +137,14 @@ const servedIdsOf = (env: Env): ServedIdsFn => async () => {
 /**
  * Forwards to the origin's `/v1/<rest>` with exactly the headers of spec §9.3. Nothing else of
  * the visitor's request (cookies, query, other headers) goes upstream, and only the body,
- * status and a short list of headers come back.
+ * status and a short list of headers come back. `email` (the verified login address, or `null`)
+ * decides the tier and is not sent.
  */
-async function forward(request: Request, env: Env, rest: string, body?: Uint8Array, method = request.method): Promise<Response> {
+async function forward(request: Request, env: Env, email: string | null, rest: string, body?: Uint8Array, method = request.method): Promise<Response> {
   if (!env.PS_GATE_SECRET) return unavailable();
   const headers = new Headers({ "x-ps-gate": env.PS_GATE_SECRET, accept: "application/json" });
   // the API trusts the tier only beside the gate secret; a visitor's own x-ps-tier never goes up
-  if (await isAdmin(request, env)) headers.set(TIER_HEADER, "admin");
+  if ((await tierOf(request, env, email)) !== "public") headers.set(TIER_HEADER, "admin");
   const ip = request.headers.get("CF-Connecting-IP");
   if (ip !== null) headers.set("CF-Connecting-IP", ip);
   const contentType = request.headers.get("content-type");
@@ -163,7 +165,7 @@ async function forward(request: Request, env: Env, rest: string, body?: Uint8Arr
   return new Response(upstream.body, { status: upstream.status, headers: out });
 }
 
-async function serveTensor(request: Request, env: Env, segments: string[]): Promise<Response> {
+async function serveTensor(request: Request, env: Env, email: string | null, segments: string[]): Promise<Response> {
   if (segments.length !== 3) return notFound();
   const [generation, hash, lookback] = segments;
   // checked on the raw path segments, before any R2 read or origin call
@@ -176,12 +178,12 @@ async function serveTensor(request: Request, env: Env, segments: string[]): Prom
     // tensor that is not stored is asked for upstream with GET and only its status passed on
     const stored = await env.DATA.head(`${rest}.json`);
     if (stored !== null) return fromR2(stored, CACHE_TENSOR);
-    const answer = await forward(request, env, rest, undefined, "GET");
+    const answer = await forward(request, env, email, rest, undefined, "GET");
     await answer.body?.cancel().catch(() => undefined);
     return new Response(null, { status: answer.status, headers: answer.headers });
   }
   const object = await env.DATA.get(`${rest}.json`);
-  return object === null ? forward(request, env, rest) : fromR2(object, CACHE_TENSOR);
+  return object === null ? forward(request, env, email, rest) : fromR2(object, CACHE_TENSOR);
 }
 
 /** Asks the one global limiter object. Any failure to get a clear "allowed" refuses the send. */
@@ -223,38 +225,40 @@ function durableRequests(env: Env): TickerRecorderFn {
   };
 }
 
-async function handleApi(request: Request, env: Env, pathname: string): Promise<Response> {
+async function handleApi(request: Request, env: Env, email: string | null, pathname: string): Promise<Response> {
   const rest = pathname.slice("/api/".length);
   const route = `${request.method} ${rest}`;
   if (route === "GET presets") return servePresets(env);
   if (route === "GET symbols") return serveSymbols(env);
-  if (route === "GET health") return forward(request, env, "health");
-  if (route === "GET tier") return serveTier(request, env, env.PS_LOGIN === "access");
+  if (route === "GET health") return forward(request, env, email, "health");
+  if (route === "GET tier") return serveTier(request, env, env.PS_LOGIN === "access", email);
   if (request.method === "POST" && FORWARDED_POSTS.has(rest)) {
     const body = await readBodyLimited(request, MAX_FORWARD_BODY_BYTES);
     if (body === null) return jsonError(413, "payload_too_large", "The request body is over 16 KB");
-    return forward(request, env, rest, body);
+    return forward(request, env, email, rest, body);
   }
   if (route === "POST ticker-requests") return handleTickerRequest(request, durableRequests(env), servedIdsOf(env));
   // the list is the admin's: anyone else gets the answer of an unknown path
   if (route === "GET ticker-requests") return (await isAdmin(request, env)) ? listTickerRequests(env.TICKER_REQUESTS) : notFound();
-  if (route === "POST share") return handleShare(request, env, durableLimiter(env), menuMax(env, await tierOf(request, env)));
+  if (route === "POST share") return handleShare(request, env, durableLimiter(env), menuMax(env, await tierOf(request, env, email)));
   if ((request.method === "GET" || request.method === "HEAD") && rest.startsWith("tensors/")) {
-    return serveTensor(request, env, rest.split("/").slice(1));
+    return serveTensor(request, env, email, rest.split("/").slice(1));
   }
   return notFound();
 }
 
+/** A gate's answer: `refusal` is `null` when the request may pass; `email` is the verified login address, if any. */
+type Gate = { refusal: Response | null; email: string | null };
+
 /**
- * The tester login's gate (otp-login spec 4.5): `null` when the Access assertion verifies,
- * otherwise the refusal. It replaces the preview gate: `x-ps-gate` is not a credential here.
+ * The tester login's gate (otp-login spec 4.5): no refusal when the Access assertion verifies. It replaces the preview gate: `x-ps-gate` is not a credential here.
  * The log line names the reason class only, never a claim (spec 4.10).
  */
-async function accessGate(request: Request, env: Env, isApi: boolean): Promise<Response | null> {
+async function accessGate(request: Request, env: Env, isApi: boolean): Promise<Gate> {
   const verdict = await verifyAccess(request, env, { fetchCerts: (url, init) => fetch(url, init), nowMs: () => Date.now() });
-  if (verdict.ok) return null;
+  if (verdict.ok) return { refusal: null, email: verdict.email };
   console.warn(`access: ${verdict.reason}`);
-  return accessRefusal(verdict.reason, isApi);
+  return { refusal: accessRefusal(verdict.reason, isApi), email: null };
 }
 
 export default {
@@ -266,14 +270,15 @@ export default {
     if (url.hostname !== APEX_HOST) return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
 
     const isApi = url.pathname === "/api" || url.pathname.startsWith("/api/");
-    let response = env.PS_LOGIN === "access" ? await accessGate(request, env, isApi) : await previewGate(request, env);
+    const gate: Gate = env.PS_LOGIN === "access" ? await accessGate(request, env, isApi) : { refusal: await previewGate(request, env), email: null };
+    let response = gate.refusal;
     if (response === null) {
       if (!isApi) {
         const link = request.method === "GET" || request.method === "HEAD" ? await adminLink(request, env) : null;
         return link ?? env.ASSETS.fetch(env.PS_LOGIN === "access" ? forAssets(request) : request);
       }
       try {
-        response = await handleApi(request, env, url.pathname);
+        response = await handleApi(request, env, gate.email, url.pathname);
       } catch {
         // no detail: an error message may quote a URL or a key
         console.error("api: request failed");
