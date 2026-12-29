@@ -9,6 +9,12 @@ Worker-built login), 4.4 (sign-out ends the session across the team's applicatio
 hostname), 4.7 (rotation by token name), 4.11 and the new 4.12 (the Access app and policies are
 created by a script, question 6b), 5 (kept as the future path), 6.3, 7 steps 1 and 4, 9, 11.
 
+Changes of 2026-12-29, for the access levels
+(`docs/specs/2026-12-29-portfoliosight-access-levels-design.md`, "access levels spec"): the invited
+addresses moved from the setting `PS_ACCESS_EMAILS` to two files, one per level (4.1, 4.10, 4.11,
+4.12, 6.3), and the Worker uses the verified address for the menu limit too (4.5). Sections 7 and
+11 keep the old setting's name as the record of what was done and answered.
+
 Source of the request: `ROADMAP.md:49-50` ("Tester access: a SecuritySight-style login
 (authorized email domains, one-time code, 30-day session) replaces the private-preview link
 when testers are invited"), restating run rule 10 of
@@ -130,8 +136,9 @@ content). Its policies, in evaluation order:
 
 Nothing else is allowed: Access denies by default. The identity provider is One-time PIN
 only; no Google, GitHub or other provider is attached to the app. The list of domains and
-addresses lives in the Access policy, in the laptop env file that feeds the script of 4.12
-(`PS_ACCESS_DOMAINS`, `PS_ACCESS_EMAILS`) and in the owner's private notes, never in this repo.
+addresses lives in the Access policy, in what feeds the script of 4.12 on the laptop (the domains
+in the env file's `PS_ACCESS_DOMAINS`, the addresses in the two level files of 4.11) and in the
+owner's private notes, never in this repo.
 
 Expected scale: a few dozen testers. Cloudflare's free Zero Trust plan allows 50 users and
 blocks the 51st at login; a seat is taken by each person who has authenticated to any
@@ -198,7 +205,8 @@ style of `preview.ts` (plain Node loadable, nothing from `cloudflare:*`):
   cached per isolate for 5 minutes; an unknown `kid` refetches once, then refuses. A certs
   fetch that fails or is not JSON refuses the request (503 `login_unavailable`), never passes.
 - Who passed: the claim `email` (a person) or `common_name` (the service token of 4.7). The
-  Worker uses neither for anything but the pass decision (4.10).
+  Worker uses them for the pass decision and, since 2026-12-29, the `email` of a person for the
+  menu limit (access levels spec 4); for nothing else (4.10).
 - Placement in `web/worker/index.ts:474-500`: after the host check and before everything
   else. When `PS_LOGIN` is `"access"`, `verifyAccess` replaces the preview gate: a refusal
   answers pages with a 401 HTML page in the style of the preview page ("Sign in to
@@ -297,8 +305,9 @@ run again.
   (`web/worker/index.ts:367-375`), so KS-001 never learns a tester's address. Refusal logs
   say only the reason class ("access: missing", "access: invalid", "access: certs"), as
   `share.ts` logs only "mail service unreachable".
-- The tester list is in the Access policy and the laptop env file, not in git, the bundle, the
-  Worker config or the runbook (the runbook records the domain rule by name only if the owner
+- The tester list is in the Access policy, the laptop env file (domains) and the two level files
+  (addresses), and the addresses of the full level are also in the Worker secret
+  `PS_FULL_EMAILS`; none of it is in git, the bundle, the committed Worker config or the runbook (the runbook records the domain rule by name only if the owner
   agrees; addresses never). The script of 4.12 prints counts, never a domain or an address, and
   redacts both from any error it relays.
 - The bundle hygiene test (`web/tests/bundle-hygiene.test.ts:9`) adds `PS_ACCESS`,
@@ -314,12 +323,14 @@ run again.
 | Worker secret | `PS_ACCESS_AUD` | secret | the app's audience tag |
 | `~/.secrets/portfoliosight.env` | `PS_ACCESS_CLIENT_ID`, `PS_ACCESS_CLIENT_SECRET` | laptop only | the smoke service token |
 | `~/.secrets/portfoliosight.env` | `PS_ACCESS_TEAM_DOMAIN`, `PS_ACCESS_AUD` | laptop only | the same two values, for `wrangler secret put` and the production test |
-| `~/.secrets/portfoliosight.env` | `PS_ACCESS_DOMAINS`, `PS_ACCESS_EMAILS` | laptop only | the tester list for the script of 4.12: comma-separated allowed domains (without `@`) and individually invited addresses (may be empty) |
+| Worker secret | `PS_FULL_EMAILS` | secret, written by the script of 4.12 | the addresses of `full.txt`, comma-separated; a single comma when there are none |
+| `~/.secrets/portfoliosight.env` | `PS_ACCESS_DOMAINS` | laptop only | for the script of 4.12: comma-separated allowed domains, without `@` (may be empty) |
+| `~/.secrets/portfoliosight-access/` | `testers.txt`, `full.txt` | laptop only | the individually invited addresses, one a line, by level (access levels spec 2); both files must exist, either may be empty. They replace `PS_ACCESS_EMAILS`, which the script refuses while it is set. `PS_ACCESS_LISTS_DIR` names another folder (tests) |
 | `~/.secrets/portfoliosight.env` | `PS_ACCESS_APP_ID`, `PS_ACCESS_SMOKE_POLICY_ID`, `PS_ACCESS_TESTERS_POLICY_ID` | laptop only | the ids of what the script created, its only notion of ownership (4.12); empty before the first `--apply` |
 | `~/.secrets/portfoliosight.env` | `PS_ACCESS_CLIENT_ID_NEXT` | laptop only, during a rotation | the incoming token's Client ID, admitted beside the current one until the swap is done (4.7) |
 | `~/.secrets/portfoliosight.env` | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_BASE` | already there | what `scripts/cloudflare_rules.py` uses today; the script of 4.12 uses the same |
 | Cloudflare dashboard | the OTP provider check, the service token | owner's hands | section 7 steps 1 and 3 |
-| `scripts/cloudflare_access.py` | the Access app and its two policies | laptop, question 6b | section 7 step 4, 4.12 |
+| `scripts/cloudflare_access.py` | the Access app, its two policies and `PS_FULL_EMAILS` | laptop, question 6b | section 7 step 4, 4.12 |
 
 No new secret goes to KS-001. The Cloudflare API token needs no change under question 6b: the
 account token already has `Access: Apps and Policies Write` and `Zero Trust Write` (checked
@@ -334,14 +345,16 @@ for those; the script's dry run tells, and a 403 there names the permission to a
 `scripts/cloudflare_access.py [--dry-run | --apply] [--api-base URL]`, written after
 `scripts/cloudflare_rules.py` and on the same `scripts/cloudflare_api.py` client. Without
 `--apply` nothing is written: the plan is printed, one JSON line per resource. Running it twice
-changes nothing the second time.
+changes nothing in Access the second time. After the Access resources, `--apply` always writes the
+Worker secret `PS_FULL_EMAILS` (access levels spec 3), because Cloudflare does not return its value.
 
 - **Settings** (environment, from the laptop env file): `CLOUDFLARE_API_TOKEN`,
-  `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_BASE`, `PS_ACCESS_DOMAINS`, `PS_ACCESS_EMAILS`, and
+  `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_BASE`, `PS_ACCESS_DOMAINS`, and
   the three id lines of "Ownership" below (may be empty), `PS_ACCESS_CLIENT_ID` (the smoke
-  token of 4.7) and, during a rotation only, `PS_ACCESS_CLIENT_ID_NEXT`. A
-  domain containing `@` or whitespace, an address without exactly one `@`, or an empty
-  `PS_ACCESS_DOMAINS` with an empty `PS_ACCESS_EMAILS` is refused before any call.
+  token of 4.7) and, during a rotation only, `PS_ACCESS_CLIENT_ID_NEXT`. The addresses come from
+  `testers.txt` and `full.txt` (4.11). Refused before any call: a domain containing `@` or
+  whitespace, a missing file, a line that is not one whole address (named by file and line number),
+  an address in both files, no domain and no address at all, or `PS_ACCESS_EMAILS` still set.
 - **Reads first.** The identity providers (`GET /accounts/<id>/access/identity_providers`): exactly
   one of type `onetimepin`, else stop. The service tokens (`GET /accounts/<id>/access/service_tokens`,
   which returns each token's `id` and `client_id`, never the secret): exactly one enabled token
@@ -385,7 +398,7 @@ changes nothing the second time.
     a rotation), no require, no exclude, `session_duration` unset (the application's).
   - Reusable policy `Testers`: decision `allow`, include one
     `{"email_domain": {"domain": <domain>}}` per domain and one `{"email": {"email":
-    <address>}}` per address, nothing else.
+    <address>}}` per address of either level file, nothing else.
   - Application `PortfolioSight`: `type` `self_hosted`, `domain` `portfoliosight.ai`,
     `destinations` `[{"type": "public", "uri": "portfoliosight.ai"}]` (one entry, no path, no
     wildcard, no `www`), `session_duration` `720h`, `allowed_idps` `[<the OTP provider's id>]`,
@@ -562,7 +575,7 @@ hostname is listed once by the API with the policy names of 4.1 and `session_dur
 question 6b), and matches the desired state of 4.12 exactly: public destinations
 `["portfoliosight.ai"]` and no other app covering it, `Smoke tests` with only `service_token`
 rules, as many as Client IDs in the env file, `Testers` with only `email_domain` and `email`
-rules, as many as the env file's domains and addresses, require and exclude empty on both. No
+rules, as many as the env file's domains and the level files' addresses, require and exclude empty on both. No
 test enters a code or opens a keyed link.
 
 ### 6.4 Static

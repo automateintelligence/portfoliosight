@@ -10,7 +10,7 @@
 // header on the site's own hosts. No test enters a code.
 import fs from "node:fs";
 import path from "node:path";
-import { WEB, accessAppProblems, countListed, env, expect, redact, run, test } from "./helpers";
+import { WEB, accessAppProblems, countAddresses, countListed, env, expect, redact, run, test } from "./helpers";
 
 const VAR = "PS_PRIVATE_PREVIEW";
 const LOGIN = "PS_LOGIN";
@@ -149,9 +149,11 @@ test("the deployed PS_LOGIN equals the committed one", async () => {
 });
 
 test("the Access app is on the apex only, with the two policies and a month's session", async ({ site }) => {
-  // Reads the account's applications with the account token; the policies' Client ID and the tester lists
-  // come from the same settings file as the script that wrote them (spec 4.12). Nothing is written.
+  // Reads the account's applications with the account token; the policies' Client ID and the tester domains
+  // come from the same settings file, and the addresses from the same two level files, as the script that
+  // wrote them (spec 4.12; access levels spec 2). Nothing is written.
   env("PS_ACCESS_CLIENT_ID");
+  const lists = env("PS_ACCESS_LISTS_DIR");
   const answer = await fetch(`${env("CLOUDFLARE_API_BASE")}/accounts/${env("CLOUDFLARE_ACCOUNT_ID")}/access/apps?per_page=1000`, {
     headers: { authorization: `Bearer ${env("CLOUDFLARE_API_TOKEN")}` },
   });
@@ -166,7 +168,7 @@ test("the Access app is on the apex only, with the two policies and a month's se
     apex: new URL(site.origin).hostname,
     clientIds: process.env.PS_ACCESS_CLIENT_ID_NEXT?.trim() ? 2 : 1,
     domains: countListed(process.env.PS_ACCESS_DOMAINS),
-    emails: countListed(process.env.PS_ACCESS_EMAILS),
+    emails: countAddresses(...["testers.txt", "full.txt"].map((name) => fs.readFileSync(path.join(lists, name), "utf8"))),
   });
   // Counts and fixed words only; the account holds other people's addresses, and none is ever printed.
   expect(problems.map((problem) => redact(problem)), "differences between the Access application and its desired state").toEqual([]);

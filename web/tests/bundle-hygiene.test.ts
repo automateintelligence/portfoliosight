@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // The site bundle is public: it must carry no gate header name, no origin host, no mail
 // configuration, no third-party font host (spec 9.3, 9.4; DoD 25) and no login configuration
 // (otp-login spec 4.10, 6.4).
-const FORBIDDEN = ["x-ps-gate", "PS_GATE_SECRET", "api.portfoliosight.ai", "MAILCHANNELS", "mailchannels", "fonts.googleapis.com", "fonts.gstatic.com", "ps_preview", "PS_ACCESS", "CF-Access-Client", "cloudflareaccess.com"];
+const FORBIDDEN = ["x-ps-gate", "PS_GATE_SECRET", "api.portfoliosight.ai", "MAILCHANNELS", "mailchannels", "fonts.googleapis.com", "fonts.gstatic.com", "ps_preview", "PS_ACCESS", "PS_FULL_EMAILS", "CF-Access-Client", "cloudflareaccess.com"];
 let out = "";
 let files: { name: string; text: string }[] = [];
 
