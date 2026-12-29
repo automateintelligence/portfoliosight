@@ -7,7 +7,8 @@ every task. Website only: the API is not changed or deployed.
 ## Task 1: the text (spec 4)
 
 - [ ] `web/tests/copy.test.ts`: the forbidden-word and account-word checks also cover every help
-  string; the diversification text is exact; button names in the text are the ones the page uses.
+  string; the diversification text is exact; the welcome says what an allocation is; button names in
+  the text are the ones the page uses.
 - [ ] `web/src/help/pages.ts`: the welcome and the four steps as data.
 
 ## Task 2: "Start with an empty list" (spec 7)
@@ -38,7 +39,6 @@ every task. Website only: the API is not changed or deployed.
 
 ## Task 6: finish
 
-- [ ] Demo spec 3.1, 3.3 and 3.4 point to the spec; `ROADMAP.md` lists the intro and the two
-  planned versions.
+- [ ] Demo spec 3.1, 3.3 and 3.4 point to the spec; `ROADMAP.md` lists the intro.
 - [ ] Codex review, lint, typecheck, all web tests, the local browser tests. Merge and deploy on the
   owner's word. Way back: `cd web && npx wrangler rollback`.

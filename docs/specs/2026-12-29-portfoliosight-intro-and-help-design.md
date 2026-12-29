@@ -1,14 +1,17 @@
 # PortfolioSight intro and Help: design spec
 
-Status: draft, waits for the owner's approval. Owner's direction, 2026-12-29.
+Status: draft, the owner is reviewing it. Owner's direction, 2026-12-29. Decided the same day: the
+"Start with an empty list" button (section 7), the planned versions (section 4), and an audience that
+is not limited to 401(k) investors.
 
 Extends `docs/specs/2026-10-13-portfoliosight-demo-design.md` ("demo spec") 3.1 and 3.4.
 
 ## 1. Why, and for whom
 
-PortfolioSight is a free website for anyone who has an IRA or 401(k) and does not know which
-investments to choose. Many people freeze at that choice and choose nothing. The intro must get a
-new person past that point without adding to a page that already shows a lot.
+PortfolioSight is a free website for anyone who has an IRA or 401(k) or any other investment account and does not know which investments to choose. Many people freeze at that choice and choose nothing. The intro must get a new person past that point without adding to a page that already shows a lot.
+
+An **allocation** is how a person's money is split between investments, such as 60% in stocks and 40%
+in bonds. The intro is for anyone who is choosing one: for a new account, or to change an old one.
 
 - **Novice** (the test reader is 78 and finds a bank's website hard): can enter or upload a
   portfolio, reads Good and Bad and the Stress tests, and finds a mix with a loss she could live with.
@@ -29,7 +32,7 @@ product, any marketing, a video or an animated tour.
 First visit                               After scrolling, or after "Show me how" or Help
 ┌ PortfolioSight  [preset][Help][⇪][◐] ┐  ┌ PortfolioSight  [preset][Help][⇪][◐] ┐
 │ Welcome to PortfolioSight            │  │┌ Help ────── x ┐┌ chart ───────────┐ │
-│ New job, new 401(k) ...              │  ││ Step 1 of 4   ││                  │ │
+│ Opening a new account, or ...        │  ││ Step 1 of 4   ││                  │ │
 │ [Show me how]  [Skip]                │  ││ Find a mix... ││            ●     │ │
 │ ┌ chart ───────────────────────────┐ │  ││ 1. ...        ││                  │ │
 │ │                                  │ │  ││ 2. ...        │└ risk slider ─────┘ │
@@ -54,12 +57,12 @@ opens the section it talks about. **{n}** is the visitor's own limit, 30 or 100.
 
 > **Welcome to PortfolioSight**
 >
-> New job, new 401(k), and a long list of funds? Many people don't know what to choose, so they
+> Opening a new account, or rethinking an old one? Many people don't know what to choose, so they
 > choose nothing.
 >
-> PortfolioSight is a free website that helps you explore your choices. See what a mix of
-> investments might gain in a good year, what it might lose in a bad one, and how other mixes of
-> the same investments compare.
+> PortfolioSight is a free website that helps you explore your **allocation**: how your money is
+> split between investments, such as 60% in stocks and 40% in bonds. See what a mix might gain in a
+> good year, what it might lose in a bad one, and how other mixes of the same investments compare.
 >
 > Historical math, not investment advice.
 >
@@ -149,9 +152,9 @@ opens the section it talks about. **{n}** is the visitor's own limit, 30 or 100.
 >
 > > **Free now:** up to 30 tickers.
 > >
-> > **Planned, $20 a year:** up to 100 tickers, a comparison of your original and new portfolios
-> > over time, and an email every three months with the trades that bring your portfolio back to
-> > the mix you chose.
+> > **Planned, $20 a year:** up to 100 tickers, a page that compares the balance of your original
+> > portfolio with the mix you chose, and an email every three months with that comparison and
+> > something new to learn.
 > >
 > > **Planned, $100 a year:** how long your balance could last in retirement, using your own
 > > assumptions.
@@ -198,8 +201,10 @@ changes only the list being edited; choosing an example at the top brings that e
 - The browser tests of the first screen run as a returning visitor. Their limits do not change.
 - Demo spec M8 (never advice, never hide the disclaimer) and M10 (no payments or scheduled emails)
   stay. The planned versions are only named.
-- The site says that no output is a recommendation to buy or sell. So the planned email is described
-  as trades back to the mix the visitor chose, not as "what to buy and sell".
+- The site says that no output is a recommendation to buy or sell. So the planned email reports and
+  teaches, and never lists trades. Trades stay on the page, where the visitor opens them.
+- The pricing page and its "Request access" form are separate work with their own spec. When they
+  exist, "Free and planned versions" links to them.
 
 ## 9. Expectations
 
