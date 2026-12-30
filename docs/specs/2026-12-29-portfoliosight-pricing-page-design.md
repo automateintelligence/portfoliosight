@@ -119,5 +119,6 @@ the app upon login with OTP."
   Stress tests are left out of it: made-up results for real crises would mislead.
 - **The login's cookie:** Cloudflare passes its assertion only at the addresses it guards, so for pages and files
   the Worker reads the same signed assertion from the browser's `CF_Authorization` cookie, with every
-  check of the login spec 4.5. The API and the owner's list never accept the cookie alone.
+  check of the login spec 4.5. When Cloudflare set none (it sets none for the test account), `/login`
+  puts the assertion it verified into that cookie; Cloudflare's logout clears it. The API and the owner's list never accept the cookie alone.
 - **M4** Without a login no file or data of the app is served, only what this section names.
