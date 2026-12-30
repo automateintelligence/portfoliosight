@@ -231,27 +231,14 @@ Owner's direction, 2026-12-29: a visitor uses the chart and sees the Stress test
   three crises stay side by side with short names (2008, 2020, 2022).
 - Funds & amounts, Trades and Settings keep their place and look.
 
-## 9. A portfolio keeps its name
-
-Seen by the owner on 2026-12-29: the page changed to "Custom portfolio" after "Reset limits".
-
-- **Reset limits** sets the same limits as today, the general rule, which for Example Portfolio 2 is at
-  most 25% in one fund. Only the name changes: it stays Example Portfolio 2. Today it is lost because that
-  portfolio has its own limits (40% a fund, 10% a single stock), and the address cannot say "the general rule instead". The
-  address then says it. Picking Example Portfolio 2 again brings its own limits back.
-- **Showing amounts in %** does not change the portfolio, so its name stays too. Today "%" turns Example
-  Portfolio, which has dollar amounts, into a custom one, because the address cannot say "in percent".
-  The address then says it.
-- Changing an amount or a fund still makes a custom portfolio. Changing a limit keeps the name, as today.
-
-## 10. Changes to earlier rules
+## 9. Changes to earlier rules
 
 - Demo spec 3.1 "One viewport, no scrolling needed to use the product" holds for a returning
   visitor. A new visitor's first screen starts with the welcome.
 - The browser tests of the first screen run as a returning visitor. Their size limits do not change.
 - Two checks say that all four sections start closed: the locked check A-PS-41 and live check DoD-03.
   Stress tests now starts open, so both change for that one section. This needs the owner's yes.
-- Demo spec 3.1 (the row of buttons), 3.3 (Stress tests as a section) and 8.1 (the address) change.
+- Demo spec 3.1 (the row of buttons) and 3.3 (Stress tests as a section) change.
 - Demo spec M8 (never advice, never hide the disclaimer) and M10 (no payments or scheduled emails)
   stay. The planned versions are only named.
 - The site says that no output is a recommendation to buy or sell. So the planned email reports and
@@ -259,14 +246,13 @@ Seen by the owner on 2026-12-29: the page changed to "Custom portfolio" after "R
 - The pricing page and its "Request access" form are separate work with their own spec. When they
   exist, "Free and planned versions" links to them.
 
-## 11. Expectations
+## 10. Expectations
 
 - **S1** A new visitor sees the welcome first, scrolls, and gets step 1 beside the chart.
 - **S2** With the panel open, each slider and section can be used at 1024, 1280, 1440 and 390 px.
 - **S3** A returning visitor sees today's page plus Help, and no welcome.
 - **S5** At 1920 x 1080 a returning visitor moves a slider and sees Selected mix and all three crises
   change without scrolling.
-- **S6** Reset limits and "%" leave the name of a ready-made portfolio as it is.
 - **S4** A novice puts in a portfolio by typing or with the template, using only step 3. **The
   owner checks this with a real person.**
 - **F1** Storage is refused: the page works.

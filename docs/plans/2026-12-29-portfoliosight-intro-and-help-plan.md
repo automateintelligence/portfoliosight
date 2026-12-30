@@ -39,23 +39,15 @@ every task. Website only: the API is not changed or deployed.
   `web/src/styles/app.css`. The buttons keep their test names (`chip-...`).
 - [ ] With the owner's yes only: A-PS-41 and DoD-03 expect Stress tests to start open.
 
-## Task 6: a portfolio keeps its name (spec 9)
-
-- [ ] `web/tests/reducer.test.ts`, `web/tests/url.test.ts` and a Settings test: Reset limits on Example
-  Portfolio 2 gives the general rule and keeps the name, also after a reload; "%" on Example Portfolio keeps the name, also after a reload;
-  an edited amount or fund still makes a custom portfolio. Existing tests stay as they are.
-- [ ] `web/src/sections/Settings.tsx`, `web/src/state/store.ts`, `web/src/state/url.ts`. The Worker reads the
-  same address code, so its share tests run too.
-
-## Task 7: in a real browser
+## Task 6: in a real browser
 
 - [ ] `web/e2e/local/`: existing tests start as a returning visitor (setup only; no expected value
-  changes). New: S1 to S3, S5, S6 and M1 at 1024, 1280, 1440, 1920 and 390 px in all four themes, no sideways
+  changes). New: S1 to S3, S5 and M1 at 1024, 1280, 1440, 1920 and 390 px in all four themes, no sideways
   scroll, touch targets at least 44 px. `web/e2e/smoke.spec.ts` also starts as a returning visitor.
 - [ ] Screenshots at each width for the owner.
 
-## Task 8: finish
+## Task 7: finish
 
-- [ ] Demo spec 3.1, 3.3, 3.4 and 8.1 point to the spec; `ROADMAP.md` lists the intro.
+- [ ] Demo spec 3.1, 3.3 and 3.4 point to the spec; `ROADMAP.md` lists the intro.
 - [ ] Codex review, lint, typecheck, all web tests, the local browser tests. Merge and deploy on the
   owner's word. Way back: `cd web && npx wrangler rollback`.
