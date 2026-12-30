@@ -102,7 +102,7 @@ ${Object.entries(options)
   .join("\n")}
 </fieldset>`;
 
-const form = (filled: Filled, refused: string | null) => `<form id="request" method="post" action="${REQUEST_PATH}">
+const form = (filled: Filled, refused: string | null) => `<form id="request" method="post" action="${REQUEST_PATH}#request">
 <h2>Request access</h2>
 ${refused === null ? "" : `<p class="refused" role="alert">${refused}</p>\n`}<label for="email">Your email</label>
 <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required value="${escapeHtml(filled.email)}">

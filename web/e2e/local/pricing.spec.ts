@@ -114,6 +114,7 @@ test("a request that was not saved says so and keeps what was typed", async ({ p
     await fill(page);
     await send(page).click();
     await expect(page.getByRole("alert")).toContainText(text);
+    await expect(page.getByRole("alert"), "on the screen, not under the versions").toBeInViewport();
     await expect(page.getByLabel("Your email")).toHaveValue("ann@example.com");
     await expect(page.locator("input[name=version]:checked")).toHaveValue("y20");
     await shot(page, `390-4-${state}`);

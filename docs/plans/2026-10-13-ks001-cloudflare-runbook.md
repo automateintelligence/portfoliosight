@@ -832,6 +832,9 @@ Without them `scripts/cloudflare_access.py` refuses to run, because it does not 
 application. Then run `scripts/smoke_preview.sh`: it checks that these two paths are open and that
 nothing beside them is. If any other path answers without a login, run `--close` at once.
 
+After `--close`, empty `PS_ACCESS_PUBLIC_APP_ID` in the env file and keep the policy's id: the live
+check then expects the two paths to be closed.
+
 ### Step 1. Readiness (owner, dashboard, no change to the site)
 
 Spec 7 step 1. Nothing on the site changes.

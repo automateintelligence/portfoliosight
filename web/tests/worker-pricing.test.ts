@@ -264,6 +264,11 @@ describe("the form", () => {
 describe("the owner's list", () => {
   it("is not found for a signed-in person who is not the admin, and the store is not asked", async () => {
     const m = await setUp({ login: true });
+    // from the link in the email the browser leaves the cookie out: the page asks again from the site itself
+    const linked = await m.call("/admin/requests", { headers: { "sec-fetch-site": "cross-site" } });
+    expect([linked.status, m.touched]).toEqual([200, []]);
+    expect(await linked.text()).toContain('http-equiv="refresh" content="0;url=/admin/requests"');
+    for (const path of ["/admin/requests.csv", "/admin/requests/delete"]) expect((await m.call(path, { headers: { "sec-fetch-site": "cross-site" } })).status, path).toBe(404);
     for (const [method, path] of [["GET", "/admin/requests"], ["GET", "/admin/requests.csv"], ["POST", "/admin/requests/delete"]]) {
       expect((await m.call(path, { method, headers: { origin: SITE, cookie: "ps_admin=wrong" } })).status, path).toBe(404);
     }

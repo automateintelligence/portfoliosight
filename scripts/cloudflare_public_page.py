@@ -99,6 +99,7 @@ def run(client: api.Client, account_id: str, ids: Mapping[str, str], mode: str) 
             raise ValueError(f"'{access.PUBLIC_APP_NAME}' has other paths than ours; nothing done")
         client.call("DELETE", f"{base}/apps/{app['id']}")
         _report(client, "delete", True, access.PUBLIC_APP_NAME, str(app["id"]))
+        print(f"now empty {access.PUBLIC_APP_SETTING} in the settings file; keep {POLICY_SETTING}")
         return
 
     login = next((a for a in apps if str(a.get("id")) == ids["PS_ACCESS_APP_ID"]), None)

@@ -63,10 +63,20 @@ function csv(rows: AccessRequestRow[]): Response {
   });
 }
 
+/**
+ * A link in an email comes from another site, and the browser then leaves out the admin cookie
+ * (SameSite=Strict, admin.ts). This page asks for the list again from the site itself. It says
+ * nothing about the list, so every signed-in visitor may get it.
+ */
+const again = () => new Response(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${REQUESTS_LIST_PATH}"><title>PortfolioSight</title><a href="${REQUESTS_LIST_PATH}">Open the list</a>`, { status: 200, headers: PAGE_HEADERS });
+
 /** Everything under `/admin/requests`. The caller has checked the login; the admin cookie is checked here, first. */
 export async function handleRequestsAdmin(request: Request, env: AdminEnv & { ACCESS_REQUESTS: DurableObjectNamespace }): Promise<Response> {
-  if (!(await isAdmin(request, env))) return plain(404, "Not found");
   const { pathname } = new URL(request.url);
+  if (!(await isAdmin(request, env))) {
+    const linked = request.method === "GET" && pathname === REQUESTS_LIST_PATH && request.headers.get("sec-fetch-site") === "cross-site";
+    return linked ? again() : plain(404, "Not found");
+  }
   if (request.method === "POST" && pathname === DELETE_PATH) {
     if (request.headers.get("origin") !== SITE_ORIGIN) return plain(403, "Forbidden");
     const bytes = await readBodyLimited(request, 256);
