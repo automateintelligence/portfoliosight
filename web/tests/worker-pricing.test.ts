@@ -77,7 +77,7 @@ async function setUp({ login = false, down = false } = {}) {
     PS_ADMIN_SECRET: ADMIN,
     PS_PRIVATE_PREVIEW: "0",
     PS_LOGIN: login ? "off" : "access",
-    PS_ACCESS_TEAM: "team",
+    PS_ACCESS_TEAM_DOMAIN: "https://unit.cloudflareaccess.com",
     PS_ACCESS_AUD: "aud",
     API_ORIGIN: "https://api.portfoliosight.ai",
     MAILCHANNELS_API_KEY: "key",

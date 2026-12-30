@@ -58,9 +58,10 @@ const PRICING_STYLE = `
 .plan li{margin-top:.35rem}
 form,.done{max-width:36rem;margin-top:2rem;padding:1.25rem;border:1px solid #34343c;border-radius:12px;background:#1c1c21}
 label,legend{font-weight:600}
+legend{padding:0}
 fieldset{margin:1.1rem 0 0;padding:0;border:0}
 input[type=email]{display:block;width:100%;min-height:44px;margin-top:.35rem;padding:0 .75rem;border:1px solid #5a5a66;border-radius:8px;background:#141417;color:inherit;font:inherit}
-.pick{display:flex;align-items:center;gap:.6rem;min-height:44px;font-weight:400;cursor:pointer}
+.pick{display:flex;align-items:center;gap:.6rem;min-height:44px;padding:.35rem 0;line-height:1.35;font-weight:400;cursor:pointer}
 .pick input{flex:none;width:20px;height:20px;margin:0}
 form h2{margin-bottom:1rem}
 form .btn{margin-top:1.1rem}
