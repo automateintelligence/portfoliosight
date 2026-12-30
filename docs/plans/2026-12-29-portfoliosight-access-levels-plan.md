@@ -38,6 +38,7 @@ every task.
 
 ## Task 5: review, merge, rollout (spec 8)
 
-- [ ] Codex review, lint, typecheck, the web tests and the targeted Python tests; the full Python
+- [x] Codex review, lint, typecheck, the web tests and the targeted Python tests; the full Python
   suite in the machine's shared slot. Merge on the owner's word.
-- [ ] Rollout steps 1 to 3 of the spec. The website deploy needs the owner's yes.
+- [x] Rollout steps 1 to 3 of the spec, 2026-12-29 (Worker d92abce8). A sign-in by a person on the full
+  list is still to be seen: the smoke tests cannot enter a login code.
