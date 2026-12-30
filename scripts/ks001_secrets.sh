@@ -13,11 +13,10 @@
 # ssh's stdin, into ~/.secrets/portfoliosight.env with mode 600. The mail keys and the share
 # test recipient must be present on the laptop but are never copied. Only key names are printed.
 #
-# Every other line of the host's file stays as it is. The four keys' old lines go, and the new ones
-# stand at the end. For that to be safe, each line there must be blank, a comment, or one whole
-# NAME=value without anything a shell expands; at any other line the script refuses, names the
-# line's number and changes nothing. The new file takes the old one's place in one step, only after
-# all of it has arrived.
+# On the host only the values of the four keys change, each in its own line; a missing key is added
+# at the end. Each line there must be blank, a comment, or one whole NAME=value without anything a
+# shell expands: at any other line the script refuses, names the line's number and changes nothing.
+# The new file takes the old one's place in one step, after a check that every other line is as before.
 #
 # The host is --host, else PS_KS001_SSH_HOST from the environment, else from the env file.
 set -euo pipefail
@@ -96,11 +95,12 @@ if [ "${#missing[@]}" -gt 0 ]; then
   exit 3
 fi
 
-# Plain characters only: every reader of the host's file then sees the same value.
-PLAIN='^[A-Za-z0-9_./+=:@%,-]+$'
+# One plain value on one line: every reader of the host's file then sees what the laptop's file says.
+plain='[A-Za-z0-9_./+=:@%,-]+'
 for key in "${HOST_KEYS[@]}"; do
-  if ! LC_ALL=C grep -qE "${PLAIN}" <<< "$(read_setting "${key}")"; then
-    echo "${key} in the laptop env file holds a character this script does not send; nothing copied" >&2
+  if ! LC_ALL=C grep -E "^(export )?${key}=" "${ENV_FILE}" | tail -n 1 |
+    LC_ALL=C grep -qE "^[^=]*=(${plain}|\"${plain}\"|'${plain}')"$'\r?$'; then
+    echo "${key} in the laptop env file is not one plain value; nothing copied" >&2
     exit 3
   fi
 done
@@ -120,17 +120,21 @@ keys="CLOUDFLARE_ACCOUNT_ID|CLOUDFLARE_R2_ACCESS_KEY_ID|CLOUDFLARE_R2_SECRET_ACC
 mkdir -p "$dir" || exit 1
 new=
 sent=
-trap 'rm -f "$new" "$sent"' EXIT
+edit=
+trap 'rm -f "$new" "$sent" "$edit"' EXIT
 trap 'exit 1' HUP INT TERM
 new=$(mktemp "$dir/.portfoliosight.env.XXXXXX") || exit 1
 sent=$(mktemp "$dir/.portfoliosight.env.XXXXXX") || exit 1
+edit=$(mktemp "$dir/.portfoliosight.env.XXXXXX") || exit 1
 cat > "$sent" || exit 1
 lines=$(wc -l < "$sent") || exit 1
 good=$(LC_ALL=C grep -cE "^($keys)=[A-Za-z0-9_./+=:@%,-]+\$" "$sent") || good=0
-[ "$lines" -eq 4 ] && [ "$good" -eq 4 ] || {
+names=$(cut -d= -f1 "$sent" | tr '\n' '|') || exit 1
+[ "$lines" -eq 4 ] && [ "$good" -eq 4 ] && [ "$names" = "$keys|" ] || {
   echo "the settings did not all arrive on the host; nothing copied" >&2
   exit 5
 }
+ours="[[:blank:]]*(export[[:blank:]]+)?"
 if [ -e "$file" ] || [ -L "$file" ]; then
   [ -f "$file" ] && [ ! -L "$file" ] || {
     echo "the settings file on the host is not a plain file; nothing copied" >&2
@@ -154,10 +158,25 @@ if [ -e "$file" ] || [ -L "$file" ]; then
       exit 4
       ;;
   esac
-  LC_ALL=C grep -avE "^[[:blank:]]*(export[[:blank:]]+)?($keys)=" "$file" > "$new" 2> /dev/null
-  [ "$?" -le 1 ] || exit 1
+  # one sed command for each key, in a file: a value never stands on a command line
+  sed -E "s/^([^=]*)=(.*)\$/s|^($ours\\1)=.*|\\\\1=\\2|/" "$sent" > "$edit" || exit 1
+  LC_ALL=C sed -E -f "$edit" "$file" > "$new" || exit 1
+  [ -z "$(tail -c 1 "$new")" ] || echo >> "$new" || exit 1
+  before=$(LC_ALL=C grep -avE "^$ours($keys)=" "$file" | cksum)
+  after=$(LC_ALL=C grep -avE "^$ours($keys)=" "$new" | cksum)
+  [ -n "$before" ] && [ "$before" = "$after" ] || {
+    echo "the other settings would not stay as they are; nothing copied" >&2
+    exit 1
+  }
 fi
-cat "$sent" >> "$new" || exit 1
+while IFS= read -r line; do
+  LC_ALL=C grep -aqE "^$ours${line%%=*}=" "$new"
+  case "$?" in
+    0) ;;
+    1) printf '%s\n' "$line" >> "$new" || exit 1 ;;
+    *) exit 1 ;;
+  esac
+done < "$sent"
 mv -f "$new" "$file"
 REMOTE
 

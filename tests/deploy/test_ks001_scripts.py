@@ -119,7 +119,10 @@ class HostBox(SecretsBox):
         super().__init__(base)
         self.host_home = base / "host"
         self.there = self.host_home / ".secrets" / "portfoliosight.env"
-        _write_exe(self.bin / "ssh", f'#!/bin/sh\n{feed} | HOME="{self.host_home}" sh -c "$2"\n')
+        self.host_bin = base / "host-bin"
+        self.host_bin.mkdir()
+        remote = f'HOME="{self.host_home}" PATH="{self.host_bin}:$PATH" sh -c "$2"'
+        _write_exe(self.bin / "ssh", f"#!/bin/sh\n{feed} | {remote}\n")
 
     def hold(self, text: str) -> None:
         self.there.parent.mkdir(parents=True)
@@ -132,65 +135,60 @@ class HostBox(SecretsBox):
 SENT = "".join(f"{key}={VALUES[key]}\n" for key in HOST_KEYS)
 
 
-@pytest.mark.parametrize(
-    "held",
-    [
-        None,
-        "",
-        "export CLOUDFLARE_ACCOUNT_ID=a\nPS_GATE_SECRET=b\n",
-        "  PS_GATE_SECRET=b\nexport\tCLOUDFLARE_ACCOUNT_ID=a\r\n",
-        "PS_GATE_SECRET=\"b/+=\"\nCLOUDFLARE_ACCOUNT_ID='a'",
-    ],
-)
-def test_secrets_replaces_a_host_file_with_only_the_four_keys(tmp_path, held):
-    box = HostBox(tmp_path)
-    if held is not None:
-        box.hold(held)
-    done = box.run()
-    assert done.returncode == 0, done.stderr
-    assert box.there.read_text() == SENT
-    assert box.there.stat().st_mode & 0o777 == 0o600
-    assert box.names() == ["portfoliosight.env"]
-    assert _no_value(done.stdout + done.stderr)
-
-
 OTHER = "PS_ADMIN_SECRET=host-only-value"
+ACCOUNT, R2_ID, R2_SECRET, GATE = (f"{key}={VALUES[key]}\n" for key in HOST_KEYS)
 
 
 @pytest.mark.parametrize(
-    ("held", "kept"),
+    ("held", "expected"),
     [
-        (f"# host\n\nPS_GATE_SECRET=b\n{OTHER}\n# end\n", f"# host\n\n{OTHER}\n# end\n"),
-        (f"export PS_GATE_SECRET='b'\r\n{OTHER}\r\nPS_GATE_SECRET=c\n", f"{OTHER}\r\n"),
-        ("# old\n\nexport CLOUDFLARE_ACCOUNT_ID=a\nPS_GATE_SECRET=b\n", "# old\n\n"),
-        (OTHER, f"{OTHER}\n"),
+        (None, SENT),
+        ("", SENT),
+        (OTHER, f"{OTHER}\n{SENT}"),
+        (f"# host\n\nPS_GATE_SECRET=b\n{OTHER}\n# end\n", f"# host\n\n{GATE}{OTHER}\n# end\n"),
+        ("PS_GATE_SECRET=\"b/+=\"\nCLOUDFLARE_ACCOUNT_ID='a'", GATE + ACCOUNT),
+        (f"  PS_GATE_SECRET=b\r\n{OTHER}\r\n", f"  {GATE}{OTHER}\r\n"),
+        (f"PS_GATE_SECRET=b\n{OTHER}\nPS_GATE_SECRET=\n", f"{GATE}{OTHER}\n{GATE}"),
+        ("export\tCLOUDFLARE_ACCOUNT_ID=a\n", f"export\t{ACCOUNT}"),
         ("PS_GATE_SECRET_OLD=b\nMY_PS_GATE_SECRET=b\n", None),
         ("#PS_GATE_SECRET=b\n# PS_GATE_SECRET=b\n", None),
         ('A=\nB="x y; #\'(&)"\nexport C=\'$(x) `y` "z"\'\nD=https://h/p?q=1,2~*\nA=2\n', None),
         (f"# caf\u00e9 \u2028{OTHER} \\\n", None),
     ],
 )
-def test_secrets_keeps_every_other_line_of_the_host_file(tmp_path, held, kept):
+def test_secrets_changes_only_its_four_settings_on_the_host(tmp_path, held, expected):
     box = HostBox(tmp_path)
-    box.hold(held)
+    if held is not None:
+        box.hold(held)
+    whole = str(held if expected is None else expected)
+    whole += "".join(line for line in (ACCOUNT, R2_ID, R2_SECRET, GATE) if line not in whole)
     for _ in range(2):  # a second run changes nothing
         done = box.run()
         assert done.returncode == 0, done.stderr
-        expected = (held if kept is None else kept) + SENT
-        assert box.there.read_bytes() == expected.encode()
+        assert box.there.read_bytes() == whole.encode()
         assert box.there.stat().st_mode & 0o777 == 0o600
         assert box.names() == ["portfoliosight.env"]
         assert "host-only-value" not in done.stdout + done.stderr
         assert _no_value(done.stdout + done.stderr)
 
 
-def test_secrets_never_writes_into_the_file_that_readers_have_open(tmp_path):
+def test_secrets_puts_the_whole_new_file_in_place_by_one_rename(tmp_path):
     box = HostBox(tmp_path)
-    box.hold(f"PS_GATE_SECRET=b\n{OTHER}\n")
-    with box.there.open() as reader:
-        assert box.run().returncode == 0
-        assert reader.read() == f"PS_GATE_SECRET=b\n{OTHER}\n"
-    assert box.there.read_text() == f"{OTHER}\n{SENT}"
+    held = f"PS_GATE_SECRET=b\n{OTHER}\n"
+    box.hold(held)
+    log = tmp_path / "mv.log"
+    # what a reader could see at that moment, and which file takes the place
+    real = 'PATH="${PATH#*:}"; for last in "$@"; do :; done'
+    look = f'for f in "$@"; do [ -f "$f" ] && {{ ls -i "$f"; cat "$f"; }}; done > "{log}"'
+    _write_exe(box.host_bin / "mv", f'#!/bin/sh\n{real}\n{look}\nexec mv "$@"\n')
+    assert box.run().returncode == 0
+    new = f"{GATE}{OTHER}\n{ACCOUNT}{R2_ID}{R2_SECRET}"
+    assert box.there.read_text() == new
+    inode, seen = log.read_text().split(" ", 1)
+    assert int(inode) == box.there.stat().st_ino
+    staged, _, rest = seen.partition("\n")
+    assert staged != str(box.there)
+    assert rest.startswith(new) and rest.endswith(f"{box.there}\n{held}")
 
 
 @pytest.mark.parametrize("value", ["a; PS_ADMIN_SECRET=x", "a b", "$HOME", "a\\", "a'b", "\u00e9"])
@@ -205,11 +203,34 @@ def test_secrets_sends_no_value_that_a_shell_would_read_differently(tmp_path, va
     assert value not in done.stdout + done.stderr
 
 
-def test_secrets_refuses_four_lines_that_are_not_the_four_settings(tmp_path):
-    box = HostBox(tmp_path, feed="sed s/^PS_GATE_SECRET=/PS_ADMIN_SECRET=/")
-    box.hold(f"{OTHER}\n")
+@pytest.mark.parametrize("line", ['"abc\ncontinued"', "\"'abc'\"", "'abc", 'abc"', '"abc" # note'])
+def test_secrets_sends_no_value_it_cannot_read_exactly(tmp_path, line):
+    box = SecretsBox(tmp_path, drop=("PS_GATE_SECRET",))
+    with box.env_file.open("a") as file:
+        file.write(f"PS_GATE_SECRET={line}\n")
+    done = box.run()
+    assert done.returncode != 0
+    assert not box.called()
+    assert "PS_GATE_SECRET" in done.stderr
+    assert "abc" not in done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(
+    "feed",
+    [
+        "sed s/^PS_GATE_SECRET=/PS_ADMIN_SECRET=/",
+        "sed s/^CLOUDFLARE_[A-Z0-9_]*=/PS_GATE_SECRET=/",
+        "{ cat; printf PS_ADMIN_SECRET=x; }",
+        "{ cat; printf PS_GATE_SECRET=x; }",
+        "{ cat; echo PS_ADMIN_SECRET=x; }",
+    ],
+)
+def test_secrets_refuses_input_that_is_not_the_four_settings(tmp_path, feed):
+    box = HostBox(tmp_path, feed=feed)
+    box.hold(f"{OTHER}\nPS_GATE_SECRET=b\n")
     assert box.run().returncode != 0
-    assert box.there.read_text() == f"{OTHER}\n"
+    assert box.there.read_text() == f"{OTHER}\nPS_GATE_SECRET=b\n"
+    assert box.names() == ["portfoliosight.env"]
 
 
 @pytest.mark.parametrize(
@@ -284,16 +305,45 @@ def test_secrets_keeps_the_host_file_when_the_connection_is_cut(tmp_path, arrive
     assert box.names() == ["portfoliosight.env"]
 
 
-@pytest.mark.parametrize("tool", ["mktemp", "cat", "wc", "grep", "mv"])
-def test_secrets_keeps_the_host_file_when_a_host_command_fails(tmp_path, tool):
-    box = HostBox(tmp_path, feed="head -c 10")
-    if tool != "wc":
-        box = HostBox(tmp_path / "whole")
-    held = f"PS_GATE_SECRET=b\n{OTHER}\n"
+TOOLS = ["mktemp", "cat", "wc", "grep", "sed", "cut", "tr", "cksum", "tail", "mkdir", "mv"]
+
+
+@pytest.mark.parametrize("call", [1, 2, 3, 4, 5, 6, 7])
+@pytest.mark.parametrize("tool", TOOLS)
+def test_secrets_never_loses_a_setting_when_a_host_command_fails(tmp_path, tool, call):
+    """One call of one command writes only its first bytes and fails: old file or whole new one."""
+    box = HostBox(tmp_path)
+    held = f"FIRST=keep1\nPS_GATE_SECRET=b\n{OTHER}\nLAST=keep2\n"
     box.hold(held)
-    _write_exe(box.bin / tool, "#!/bin/sh\nexit 2\n")
-    if tool == "cat":  # the fake ssh itself feeds with cat
-        _write_exe(box.bin / "ssh", f'#!/bin/sh\nHOME="{box.host_home}" sh -c "$2"\n')
+    count = tmp_path / "count"
+    count.write_text("")
+    _write_exe(
+        box.host_bin / tool,
+        f"""#!/bin/sh
+PATH="${{PATH#*:}}"
+printf x >> "{count}"
+[ "$(wc -c < "{count}")" -eq {call} ] || exec {tool} "$@"
+case {tool} in mv | mktemp) ;; *) {tool} "$@" | head -c 14 ;; esac
+exit 2
+""",
+    )
+    done = box.run()
+    if done.returncode == 0:
+        assert box.there.read_text() == (
+            f"FIRST=keep1\n{GATE}{OTHER}\nLAST=keep2\n{ACCOUNT}{R2_ID}{R2_SECRET}"
+        )
+    else:
+        assert box.there.read_text() == held
+    if call == 1 and tool in ("mktemp", "cat", "wc", "grep", "sed", "mv"):
+        assert done.returncode != 0
+    assert box.names() == ["portfoliosight.env"]
+
+
+def test_secrets_keeps_the_host_file_when_a_host_command_loses_lines_without_an_error(tmp_path):
+    box = HostBox(tmp_path)
+    held = f"FIRST=keep1\nPS_GATE_SECRET=b\n{OTHER}\nLAST=keep2\n"
+    box.hold(held)
+    _write_exe(box.host_bin / "sed", '#!/bin/sh\nPATH="${PATH#*:}"\nsed "$@" | grep -v LAST\n')
     assert box.run().returncode != 0
     assert box.there.read_text() == held
     assert box.names() == ["portfoliosight.env"]
