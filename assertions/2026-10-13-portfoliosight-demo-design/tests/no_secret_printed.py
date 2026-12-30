@@ -14,7 +14,8 @@ except those in PUBLIC. A new setting is therefore hidden until someone lists it
 Limits: pieces under eight characters stay, and so does a secret that a program has encoded. Only
 what is printed is filtered, not a file that a check writes; pytest's own report and log files are
 refused. The child's error output comes out with its normal output. Programs that the check leaves
-running are ended with it. Linux only (the child dies with the guard, even when that is killed).
+running are ended with it, unless one has started a session of its own. Linux only (the child and its
+programs end with the guard, even when that is killed).
 
 PYTEST_DONT_REWRITE: the child has loaded this file before pytest starts.
 """
@@ -36,6 +37,7 @@ pytest_plugins = ("no_secret_printed",)
 PIECE = 8
 HIDDEN = "<hidden>"
 DRAIN_S = 10  # how long the last output may take after the child and its programs have ended
+GUARD_DIED = signal.SIGUSR1  # the kernel sends it to the child; the child then ends its group
 FORWARDED = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 CHILD = "import sys; sys.path.insert(0, sys.argv.pop(1)); import no_secret_printed as g; g.child()"
 SECRET_NAME = re.compile(
@@ -108,6 +110,7 @@ def child() -> None:
     """The child's start: pytest with the arguments given, and no second guard."""
     global _filtered
     _filtered = True
+    signal.signal(GUARD_DIED, lambda *_: os.killpg(0, signal.SIGKILL))
     import pytest
 
     sys.exit(pytest.main(sys.argv[1:]))
@@ -122,9 +125,7 @@ def _start(config) -> subprocess.Popen[bytes]:
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         start_new_session=True,  # its own group: a signal reaches it once, through the guard
-        preexec_fn=lambda: libc.prctl(
-            1, signal.SIGKILL
-        ),  # PR_SET_PDEATHSIG: it dies with the guard
+        preexec_fn=lambda: libc.prctl(1, GUARD_DIED),  # PR_SET_PDEATHSIG
     )
 
 
