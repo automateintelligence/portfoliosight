@@ -339,6 +339,37 @@ exit 2
     assert box.names() == ["portfoliosight.env"]
 
 
+@pytest.mark.parametrize(
+    ("held", "answer"),
+    [
+        (f"PS_GATE_SECRET=b\n{OTHER}\n", "would be accepted"),
+        (f"{OTHER}\n\nPS_GATE_SECRET=b c\nreturn\n", "line 3 "),
+        (None, "no settings file"),
+    ],
+)
+def test_secrets_check_host_only_reads_and_names_no_setting(tmp_path, held, answer):
+    box = HostBox(tmp_path)
+    # no gate secret on the laptop: the check must not make one either
+    box.env_file.write_text("PS_KS001_SSH_HOST=box-alias\n")
+    box.host_home.mkdir()
+    if held is not None:
+        box.hold(held)
+        box.there.parent.chmod(0o500)  # nothing can be written there, not even for a moment
+    done = box.run("--check-host")
+    if held is not None:
+        box.there.parent.chmod(0o700)
+        assert box.there.read_text() == held
+        assert box.names() == ["portfoliosight.env"]
+    else:
+        assert list(box.host_home.iterdir()) == []
+    assert (done.returncode == 0) is (answer != "line 3 ")
+    said = done.stdout + done.stderr
+    assert answer in said
+    assert not any(word in said for word in ("host-only-value", "PS_ADMIN", *HOST_KEYS))
+    assert box.env_file.read_text() == "PS_KS001_SSH_HOST=box-alias\n"
+    assert not (box.log / "openssl.args").exists()
+
+
 def test_secrets_never_joins_a_new_line_to_a_last_line_without_an_end(tmp_path):
     box = HostBox(tmp_path)
     box.hold(OTHER)

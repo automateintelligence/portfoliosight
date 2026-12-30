@@ -2,6 +2,7 @@
 # Copy the keys the KS-001 container needs from the laptop env file to the host (spec 9.1).
 #
 #   ks001_secrets.sh [--host ALIAS]
+#   ks001_secrets.sh --check-host [--host ALIAS]
 #   ks001_secrets.sh --ensure-gate-secret
 #
 # Reads $PS_ENV_FILE, else ~/.secrets/portfoliosight.env. If the file has no PS_GATE_SECRET, one
@@ -18,6 +19,9 @@
 # shell expands: at any other line the script refuses, names the line's number and changes nothing.
 # The new file takes the old one's place in one step, after a check that every other line is as before.
 #
+# --check-host only reads: it says whether the host's file would be accepted, or the number of the
+# refused line, and writes nothing on either side.
+#
 # The host is --host, else PS_KS001_SSH_HOST from the environment, else from the env file.
 set -euo pipefail
 
@@ -27,7 +31,7 @@ HOST_KEYS=(CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_R2_ACCESS_KEY_ID
 LAPTOP_ONLY_KEYS=(PS_SHARE_TEST_RECIPIENT MAILCHANNELS_API_KEY MAILCHANNELS_DKIM_PRIVATE_KEY)
 
 usage() {
-  echo "usage: ks001_secrets.sh [--host ALIAS] | --ensure-gate-secret" >&2
+  echo "usage: ks001_secrets.sh [--check-host] [--host ALIAS] | --ensure-gate-secret" >&2
   exit 64
 }
 
@@ -48,12 +52,17 @@ read_setting() {
 
 host="${PS_KS001_SSH_HOST:-}"
 ensure_only=0
+check_only=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --host)
       [ "$#" -ge 2 ] || usage
       host="$2"
       shift 2
+      ;;
+    --check-host)
+      check_only=1
+      shift
       ;;
     --ensure-gate-secret)
       ensure_only=1
@@ -66,6 +75,56 @@ done
 if [ ! -r "${ENV_FILE}" ]; then
   echo "the env file is missing or unreadable; nothing done" >&2
   exit 3
+fi
+
+# Runs on the host, first for both modes, and only reads.
+IFS= read -r -d '' check << 'REMOTE' || true
+dir=~/.secrets
+file="$dir/portfoliosight.env"
+keys="CLOUDFLARE_ACCOUNT_ID|CLOUDFLARE_R2_ACCESS_KEY_ID|CLOUDFLARE_R2_SECRET_ACCESS_KEY|PS_GATE_SECRET"
+if [ -e "$file" ] || [ -L "$file" ]; then
+  [ -f "$file" ] && [ ! -L "$file" ] || {
+    echo "the settings file on the host is not a plain file; nothing copied" >&2
+    exit 4
+  }
+  cr=$(printf '\r')
+  bare="[]A-Za-z0-9_./+=:@%,?*~^{}[-]*"
+  double="\"[]A-Za-z0-9_./+=:@%,?*~^{}[ !#&'();<>|-]*\""
+  single="'[]A-Za-z0-9_./+=:@%,?*~^{}[ !#&\"();<>|\$\`-]*'"
+  whole="^[[:blank:]]*((export[[:blank:]]+)?[A-Za-z_][A-Za-z0-9_]*=($bare|$double|$single)[[:blank:]]*)?$cr?\$|^[[:blank:]]*#"
+  # grep: 0 is a match, 1 is none, above 1 is an error. -a: a file with odd bytes is still text.
+  LC_ALL=C grep -aqvE "$whole" "$file" 2> /dev/null
+  case "$?" in
+    1) ;;
+    0)
+      echo "line $(LC_ALL=C grep -anvE "$whole" "$file" | head -n 1 | cut -d: -f1) of the settings file on the host is not one plain setting; nothing copied" >&2
+      exit 4
+      ;;
+    *)
+      echo "the settings file on the host could not be read; nothing copied" >&2
+      exit 4
+      ;;
+  esac
+fi
+REMOTE
+
+need_host() {
+  [ -n "${host}" ] || host="$(read_setting PS_KS001_SSH_HOST)"
+  if [ -z "${host}" ]; then
+    echo "PS_KS001_SSH_HOST (or --host) must be set; nothing copied" >&2
+    exit 3
+  fi
+}
+
+if [ "${check_only}" = 1 ]; then
+  need_host
+  ssh "${host}" "${check}"'
+if [ -e "$file" ]; then
+  echo "the settings file on the host would be accepted; nothing was changed"
+else
+  echo "there is no settings file on the host; nothing was changed"
+fi' < /dev/null
+  exit 0
 fi
 
 if [ -z "$(read_setting PS_GATE_SECRET)" ]; then
@@ -105,18 +164,11 @@ for key in "${HOST_KEYS[@]}"; do
   fi
 done
 
-[ -n "${host}" ] || host="$(read_setting PS_KS001_SSH_HOST)"
-if [ -z "${host}" ]; then
-  echo "PS_KS001_SSH_HOST (or --host) must be set; nothing copied" >&2
-  exit 3
-fi
+need_host
 
-# Runs on the host. Any doubt (odd line, link, unreadable file, short input) ends before the mv.
+# Runs on the host after the check. Any doubt ends before the mv.
 IFS= read -r -d '' remote << 'REMOTE' || true
 umask 077
-dir=~/.secrets
-file="$dir/portfoliosight.env"
-keys="CLOUDFLARE_ACCOUNT_ID|CLOUDFLARE_R2_ACCESS_KEY_ID|CLOUDFLARE_R2_SECRET_ACCESS_KEY|PS_GATE_SECRET"
 mkdir -p "$dir" || exit 1
 new=
 sent=
@@ -137,28 +189,6 @@ names=$(cut -d= -f1 "$sent" | tr '\n' '|') || exit 1
 ours="[[:blank:]]*(export[[:blank:]]+)?"
 old=/dev/null
 if [ -e "$file" ] || [ -L "$file" ]; then
-  [ -f "$file" ] && [ ! -L "$file" ] || {
-    echo "the settings file on the host is not a plain file; nothing copied" >&2
-    exit 4
-  }
-  cr=$(printf '\r')
-  bare="[]A-Za-z0-9_./+=:@%,?*~^{}[-]*"
-  double="\"[]A-Za-z0-9_./+=:@%,?*~^{}[ !#&'();<>|-]*\""
-  single="'[]A-Za-z0-9_./+=:@%,?*~^{}[ !#&\"();<>|\$\`-]*'"
-  whole="^[[:blank:]]*((export[[:blank:]]+)?[A-Za-z_][A-Za-z0-9_]*=($bare|$double|$single)[[:blank:]]*)?$cr?\$|^[[:blank:]]*#"
-  # grep: 0 is a match, 1 is none, above 1 is an error. -a: a file with odd bytes is still text.
-  LC_ALL=C grep -anvE "$whole" "$file" > "$new" 2> /dev/null
-  case "$?" in
-    1) ;;
-    0)
-      echo "line $(cut -d: -f1 "$new" | head -n 1) of the settings file on the host is not one plain setting; nothing copied" >&2
-      exit 4
-      ;;
-    *)
-      echo "the settings file on the host could not be read; nothing copied" >&2
-      exit 4
-      ;;
-  esac
   # Two sed commands for each key, in a file: a value never stands on a command line. The line loses
   # its indent, because the small parsers in scripts/ read only "KEY=" and "export KEY=".
   sed -E -e h \
@@ -192,6 +222,6 @@ REMOTE
 # The values travel on stdin only; the remote command line holds no value.
 for key in "${HOST_KEYS[@]}"; do
   printf '%s=%s\n' "${key}" "$(read_setting "${key}")"
-done | ssh "${host}" "${remote}"
+done | ssh "${host}" "${check}${remote}"
 
 echo "copied to the host: ${HOST_KEYS[*]}"
