@@ -100,7 +100,8 @@ tickers others asked for, or anyone's portfolio, and cannot reach SecuritySight.
 - **S1** A stranger sends the form, types the code and is in the app. On a phone and a desktop.
 - **S2** The same person comes back after a day and is still signed in; after Sign out they are not.
 - **S3** A tester on the full list signs in on the new page and has 100 tickers.
-- **F1** The mail service or the store fails: the page says so, and nobody gets in.
+- **F1** The store fails: the page says so, and nobody gets in. The mail fails: nobody gets in, and the page
+  already says "No mail after a few minutes? Ask for a new code."
 - **F2** A sixth try with the right code is refused.
 - **M1** Without a session no app file, API answer or data is served. A test calls every address.
 - **M2** The sign-in answers the same for a listed and an unknown address: text, status, cookies, and no wait for the mail.
