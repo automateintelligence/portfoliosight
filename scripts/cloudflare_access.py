@@ -8,9 +8,10 @@ and the Worker itself guards the rest. ``--whole-site`` puts the login in front 
 again. Beside it, the two reusable policies it uses: ``Smoke tests`` (Service Auth, the smoke
 service token) and ``Testers`` (Allow, the tester domains and the addresses of both level files).
 Then two Worker secrets: ``PS_TESTER_EMAILS``, who else may use the site's own sign-in (the testers
-and the domains, a domain as ``@example.org``), and ``PS_FULL_EMAILS``, who gets the full level. Without ``--apply`` nothing is written: the plan is printed, one JSON line per resource.
-Running it again changes nothing in Access; Cloudflare does not return a secret's value, so the
-secrets are written on every ``--apply``.
+and the domains, a domain as ``@example.org``), and ``PS_FULL_EMAILS``, who gets the full level.
+Without ``--apply`` nothing is written: the plan is printed, one JSON line per resource. Running it
+again changes nothing in Access; Cloudflare does not return a secret's value, so the secrets are
+written on every ``--apply``.
 
 The addresses are in two files, one address a line (blank lines and lines that start with ``#`` are
 ignored): ``testers.txt`` and ``full.txt``, in ``~/.secrets/portfoliosight-access`` unless
