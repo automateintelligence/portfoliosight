@@ -478,6 +478,12 @@ describe("PS_LOGIN access: the gate", () => {
     const worker = await loadWorker();
     const res = await get(worker, loginEnv().env, `${SITE}/login?u=tsp`, assertion());
     expect([res.status, res.headers.get("location")]).toEqual([302, "/?u=tsp"]);
+    // the cookie it leaves opens the app; one that Cloudflare set already is left alone
+    const cookie = res.headers.get("set-cookie")!;
+    expect(cookie).toMatch(/^CF_Authorization=[\w.-]+; Path=\/; Secure; HttpOnly; SameSite=Lax$/);
+    expect(await (await get(worker, loginEnv().env, `${SITE}/`, { cookie: cookie.split(";")[0] })).text()).toContain("SITE-PAGE");
+    const has = assertion();
+    expect((await get(worker, loginEnv().env, `${SITE}/login`, { ...has, cookie: `CF_Authorization=${has["Cf-Access-Jwt-Assertion"]}` })).headers.get("set-cookie")).toBeNull();
     expect((await get(worker, loginEnv().env, `${SITE}/login?//evil.example`, assertion())).headers.get("location")).toBe("/?//evil.example");
     await expectLoginPage(await get(worker, loginEnv().env, `${SITE}/login`), 401);
   });

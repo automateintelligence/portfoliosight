@@ -288,7 +288,7 @@ export default {
     if (response?.status === 401 && url.pathname === "/" && (request.method === "GET" || request.method === "HEAD")) return landingPage(url.search);
     if (response === null) {
       if (!isApi) {
-        if (url.pathname === SIGN_IN_PATH) return signedIn(url.search);
+        if (url.pathname === SIGN_IN_PATH) return signedIn(request, url.search);
         const link = request.method === "GET" || request.method === "HEAD" ? await adminLink(request, env) : null;
         if (link === null && isRequestsAdmin(url.pathname)) return handleRequestsAdmin(request, env);
         return link ?? env.ASSETS.fetch(env.PS_LOGIN === "access" ? forAssets(request) : request);

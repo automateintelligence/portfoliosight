@@ -140,6 +140,9 @@ async function signatureVerifies(key: JsonWebKey, signingInput: string, signatur
   }
 }
 
+/** The browser's copy of the assertion, or `null`. */
+export const accessCookie = (request: Request): string | null => ACCESS_COOKIE.exec(request.headers.get("cookie") ?? "")?.[1] ?? null;
+
 /**
  * Spec 4.5: whether the request carries a valid Access assertion for this app. `cookie`: the browser's
  * copy of it counts too, with the same checks. Never throws.
@@ -150,7 +153,7 @@ export async function verifyAccess(request: Request, env: AccessEnv, deps: Acces
     const audience = env.PS_ACCESS_AUD;
     if (issuer === null || !audience) return refuse("certs");
 
-    const assertion = request.headers.get(ACCESS_HEADER) ?? (cookie ? ACCESS_COOKIE.exec(request.headers.get("cookie") ?? "")?.[1] : null);
+    const assertion = request.headers.get(ACCESS_HEADER) ?? (cookie ? accessCookie(request) : null);
     if (!assertion) return refuse("missing");
     const parts = assertion.split(".");
     if (parts.length !== 3) return refuse("invalid");

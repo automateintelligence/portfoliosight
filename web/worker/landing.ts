@@ -5,6 +5,7 @@
 //
 // This module must load in plain Node (unit tests).
 
+import { ACCESS_HEADER, accessCookie } from "./access";
 import { htmlPage, PAGE_HEADERS, PAGE_STYLE, PRICING_PATH } from "./pricing";
 import { escapeHtml } from "./share";
 
@@ -52,5 +53,14 @@ export function landingPage(search: string): Response {
   return new Response(htmlPage("PortfolioSight", PAGE_STYLE + STYLE, body), { status: 200, headers });
 }
 
-/** After Cloudflare's login: to the app, with the view the visitor came for. */
-export const signedIn = (search: string) => new Response(null, { status: 302, headers: { location: `/${search}`, "cache-control": "no-store" } });
+/**
+ * After Cloudflare's login: to the app, with the view the visitor came for. The app's pages need the
+ * login's cookie. Cloudflare sets it for a person and not for a service token, so when it is not there
+ * the verified assertion of this request goes into it, under Cloudflare's own name: its logout clears it.
+ */
+export function signedIn(request: Request, search: string): Response {
+  const headers = new Headers({ location: `/${search}`, "cache-control": "no-store" });
+  const assertion = request.headers.get(ACCESS_HEADER);
+  if (assertion !== null && accessCookie(request) !== assertion) headers.set("set-cookie", `CF_Authorization=${assertion}; Path=/; Secure; HttpOnly; SameSite=Lax`);
+  return new Response(null, { status: 302, headers });
+}
