@@ -31,8 +31,8 @@ No other demand changed.
 
 Posts that arrive in the very same moment pass Cloudflare: it does not count that fast. The app's own limit is what
 holds then. Measured live: 25 at once in 0.6 s, none stopped by the edge, 5 accepted, 20 refused by the app. 25 over
-4.9 s: the edge stopped 3, the app accepted 5. The edge's limit is 20 in 10 seconds, so its count ran 2 posts late;
-the margin of this check is 3 posts.
+4.9 s, two runs: the edge stopped 3 and 5, the app accepted 5. The edge's limit is 20 in 10 seconds, so its count runs
+up to 2 posts late; the smallest margin seen for this check is 3 posts.
 
 ## Results on 2026-12-30
 
@@ -46,7 +46,7 @@ the margin of this check is 3 posts.
 | A-PS-62 | pass | data refused, a fund missing |
 | A-PS-63 | pass | old date, a fund missing |
 | A-PS-64 | **not run: it sends a real mail** | login refused, wrong address accepted, mail fails, wrong or no notice, unknown mode |
-| A-PS-68 | pass, twice | no edge limit, polling limited, 0 or more than 5 accepted, other errors, login refused |
+| A-PS-68 | pass, three times | no edge limit, polling limited, 0 or more than 5 accepted, only the edge stops, other errors, login refused |
 
 The wrong answers came from a go-between that passes requests to the real site and changes one answer; A-PS-68 ran
 against made-up answers only. A-PS-64 passes on a right answer in both modes, with mail answers made up. Its first
