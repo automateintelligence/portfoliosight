@@ -40,6 +40,8 @@ from pathlib import Path
 
 import pytest
 
+pytest_plugins = ("test_no_secret_printed",)  # prints no secret
+
 ROOT = Path(__file__).resolve().parents[3]
 SITE = "https://portfoliosight.ai"
 API = "https://api.portfoliosight.ai"

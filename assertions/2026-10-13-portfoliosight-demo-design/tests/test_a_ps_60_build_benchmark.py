@@ -39,6 +39,8 @@ from pathlib import Path
 
 import pytest
 
+pytest_plugins = ("test_no_secret_printed",)  # prints no secret
+
 ROOT = Path(__file__).resolve().parents[3]
 RUNBOOK = ROOT / "docs" / "plans" / "2026-10-13-ks001-cloudflare-runbook.md"
 SITE = "https://portfoliosight.ai"

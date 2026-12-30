@@ -32,6 +32,8 @@ from datetime import date
 
 import pytest
 
+pytest_plugins = ("test_no_secret_printed",)  # prints no secret
+
 API_HEALTH = "https://api.portfoliosight.ai/v1/health"
 WWW_URL = "https://www.portfoliosight.ai/?u=tsp"
 APEX_TARGET = "https://portfoliosight.ai/?u=tsp"

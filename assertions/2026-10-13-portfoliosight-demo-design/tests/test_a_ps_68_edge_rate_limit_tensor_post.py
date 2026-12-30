@@ -1,11 +1,12 @@
 """A-PS-68 — the edge rate-limits `POST /api/tensors` and leaves polling alone.
 
-Claim: 25 `POST /api/tensors` within 10 s from one IP (with the header) produce at least one 429
+Claim: 25 `POST /api/tensors` within 10 s from one IP (with the header and the test login) produce at least one 429
 that lacks `x-ps-source` (edge, not application), and 25 `GET /api/tensors/{G}/{hash}/5y` within
 10 s produce no edge 429.
 
-Runs from the laptop against production with the standard library only. Needs `PS_GATE_SECRET`
-and `CLOUDFLARE_API_TOKEN`; a missing variable is a failure naming it.
+Runs from the laptop against production with the standard library only. Needs `PS_GATE_SECRET`,
+the live checks' test login (`PS_ACCESS_CLIENT_ID`, `PS_ACCESS_CLIENT_SECRET`; since the tester login
+the key alone gets no data) and `CLOUDFLARE_API_TOKEN`; a missing variable is a failure naming it.
 
 Dependency: the rate-limiting rule `ps-tensor-post` (spec 9.4), looked up through the Cloudflare
 rulesets API; an authentication/permission error there fails with `BLOCKED:`.
@@ -35,6 +36,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import pytest
+
+pytest_plugins = ("test_no_secret_printed",)  # prints no secret
 
 SITE = "https://portfoliosight.ai"
 API = "https://api.portfoliosight.ai"
@@ -259,10 +262,20 @@ def _classify(responses: list[_Resp]) -> dict[str, int]:
     return counts
 
 
-def _default_preset(secret: str) -> tuple[str, bytes]:
+def _signed_in() -> dict[str, str]:
+    """The key and the live checks' test login: since the tester login the data needs both."""
+    return {
+        "x-ps-gate": _env("PS_GATE_SECRET"),
+        "CF-Access-Client-Id": _env("PS_ACCESS_CLIENT_ID"),
+        "CF-Access-Client-Secret": _env("PS_ACCESS_CLIENT_SECRET"),
+        "Accept": "application/json",
+    }
+
+
+def _default_preset(headers: dict[str, str]) -> tuple[str, bytes]:
     """The default preset's 5y tensor URL and the POST body that names the same menu."""
     resp = _reached(
-        _http("GET", SITE + "/api/presets", {"x-ps-gate": secret, "Accept": "application/json"}),
+        _http("GET", SITE + "/api/presets", headers),
         "GET /api/presets with the header",
     )
     assert resp.status == 200, f"GET /api/presets with the header: status {resp.status}"
@@ -293,10 +306,9 @@ def test_a_ps_68_dependency_rule_ps_tensor_post_is_enabled():
 
 
 def test_a_ps_68_two_bursts_post_is_limited_at_the_edge_and_polling_is_not():
-    secret = _env("PS_GATE_SECRET")
+    read_headers = _signed_in()
     _env("CLOUDFLARE_API_TOKEN")
-    tensor_url, post_body = _default_preset(secret)
-    read_headers = {"x-ps-gate": secret, "Accept": "application/json"}
+    tensor_url, post_body = _default_preset(read_headers)
     write_headers = {**read_headers, "Content-Type": "application/json"}
 
     # Polling burst first, so the edge's 10 s block on the POST path cannot touch it.

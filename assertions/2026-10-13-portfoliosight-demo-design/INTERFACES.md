@@ -31,6 +31,8 @@ the docstring is authoritative for that test.
   `CLOUDFLARE_R2_ACCESS_KEY_ID`, `CLOUDFLARE_R2_SECRET_ACCESS_KEY`, `PS_SHARE_TEST_RECIPIENT`.
   A-PS-32 and A-PS-52 also need them, to scan for leaked values. The ssh host is
   `PS_KS001_SSH_HOST` (default `KS-001-jeff`).
+- A check that reads a real secret loads the guard `tests/test_no_secret_printed.py` (`pytest_plugins`) and
+  names it in its manifest command. The guard hides every secret in what pytest prints.
 - A missing tool, secret, fixture or permission is a failure, never a skip. Messages that start
   with `BLOCKED:` mean an outside dependency, not a product defect; the gate still reads red.
 - **ruff and pyright must exclude `assertions/`.** A-PS-01 and A-PS-65 run `ruff check .`,
