@@ -5,7 +5,7 @@
 // This module must load in plain Node (unit tests): Workers types are used as ambient types only
 // and nothing is imported from `cloudflare:*`.
 
-import { parseAccessRequest, recordAccessRequest, SITUATIONS, SOURCES, VERSIONS, type AccessRequest } from "./accessRequests";
+import { MAX_REQUESTS_PER_VISITOR_DAY, parseAccessRequest, recordAccessRequest, SITUATIONS, SOURCES, VERSIONS, type AccessRequest } from "./accessRequests";
 import { escapeHtml, readBodyLimited, sendMail, SITE_ORIGIN, visitorAddress, type ShareEnv } from "./share";
 
 export interface PricingEnv extends ShareEnv {
@@ -150,7 +150,7 @@ export function pricingPage(request: Request, free = false): Response {
   return page(200, form({ ...EMPTY, version: Object.hasOwn(VERSIONS, version) ? version : EMPTY.version }, null, free));
 }
 
-const LIMITED = "You have sent 3 requests today, or we have reached today's limit. This one was not saved. Please try again tomorrow.";
+const LIMITED = `You have sent ${MAX_REQUESTS_PER_VISITOR_DAY} requests today, or we have reached today's limit. This one was not saved. Please try again tomorrow.`;
 const FAILED = "Your request was not saved. Please try again later.";
 
 /**

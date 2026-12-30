@@ -21,7 +21,7 @@ export const SESSION_S = 30 * 24 * 3600;
 export const CODE_S = 15 * 60;
 export const MAX_TRIES = 5;
 export const MAX_CODES_VISITOR_ADDRESS_HOUR = 5;
-export const MAX_CODES_VISITOR_DAY = 10;
+export const MAX_CODES_VISITOR_DAY = 20;
 export const MAX_CODES_ADDRESS_HOUR = 10;
 /** Each of the two shares: everyone, and browsers that signed in with the address before. */
 export const MAX_MAILS_DAY = 200;

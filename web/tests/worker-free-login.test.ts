@@ -329,7 +329,7 @@ describe("the code (M4, F2)", () => {
 });
 
 describe("the limits", () => {
-  it("one visitor: a code a minute and five an hour for an address, ten a day", async () => {
+  it("one visitor: a code a minute and five an hour for an address, twenty a day", async () => {
     const m = await setUp();
     const b = m.browser("203.0.113.1");
     expect((await b.ask(TESTER)).status).toBe(303);
@@ -342,11 +342,11 @@ describe("the limits", () => {
       later(MINUTE);
     }
     expect((await b.ask(TESTER)).status).toBe(429);
-    for (let n = 6; n <= 10; n += 1) expect((await b.ask(`a${n}@staff.example.org`)).status, String(n)).toBe(303);
-    const more = await b.ask("a11@staff.example.org");
+    for (let n = 6; n <= 20; n += 1) expect((await b.ask(`a${n}@staff.example.org`)).status, String(n)).toBe(303);
+    const more = await b.ask("a21@staff.example.org");
     expect([more.status, await alert(more)]).toEqual([429, "That is too many codes for now. Please try again later."]);
     later(DAY);
-    expect((await b.ask("a11@staff.example.org")).status).toBe(303);
+    expect((await b.ask("a21@staff.example.org")).status).toBe(303);
   });
 
   it("one address: ten an hour from everyone together; an IPv6 network is one visitor", async () => {

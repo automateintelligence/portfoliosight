@@ -27,7 +27,7 @@ export type AccessRequest = { email: string; version: keyof typeof VERSIONS; sit
 export type AccessRequestRow = AccessRequest & { id: number; day: string };
 export type RecordResult = "new" | "repeat" | "limited" | "failed";
 
-export const MAX_REQUESTS_PER_VISITOR_DAY = 3;
+export const MAX_REQUESTS_PER_VISITOR_DAY = 20;
 export const MAX_REQUESTS_PER_DAY = 200;
 const RESULTS: ReadonlySet<unknown> = new Set(["new", "repeat", "limited"]);
 
