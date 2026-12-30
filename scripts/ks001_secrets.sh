@@ -112,21 +112,25 @@ new=$(mktemp "$dir/.portfoliosight.env.XXXXXX") || exit 1
 trap 'rm -f "$new"' EXIT
 trap 'exit 1' HUP INT TERM
 cat > "$new" || exit 1
-if [ "$(wc -l < "$new")" -ne 4 ]; then
+lines=$(wc -l < "$new") || exit 1
+[ "$lines" -eq 4 ] || {
   echo "the settings did not all arrive on the host; nothing copied" >&2
   exit 5
-fi
+}
 if [ -e "$file" ] || [ -L "$file" ]; then
   other=0
   if [ -f "$file" ] && [ ! -L "$file" ]; then
-    LC_ALL=C grep -qvE "^[[:space:]]*((export[[:space:]]+)?($keys)=($chars|\"$chars\"|'$chars')[[:space:]]*|#.*)?\$" "$file" 2> /dev/null
+    cr=$(printf '\r')
+    key="(export[[:blank:]]+)?($keys)=($chars|\"$chars\"|'$chars')[[:blank:]]*"
+    # only printable ASCII in a comment: any other byte could end the line for another reader
+    LC_ALL=C grep -qvE "^[[:blank:]]*($key|#[[:print:][:blank:]]*)?$cr?\$" "$file" 2> /dev/null
     other=$?
   fi
   # grep -v: 1 means no other line; 0 means there is one; above 1 means it could not read the file
-  if [ "$other" -ne 1 ]; then
+  [ "$other" -eq 1 ] || {
     echo "the settings file on the host holds other settings, or could not be checked (issue #279); nothing copied" >&2
     exit 4
-  fi
+  }
 fi
 mv -f "$new" "$file"
 REMOTE

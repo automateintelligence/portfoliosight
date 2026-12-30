@@ -167,12 +167,17 @@ def test_secrets_replaces_a_host_file_with_only_the_four_keys(tmp_path, held):
         "PS_GATE_SECRET=b\\\nhost-only-value\n",
         "PS_GATE_SECRET=b\rPS_ADMIN_SECRET=host-only-value\n",
         "PS_GATE_SECRET_OLD=host-only-value\n",
+        *(
+            f"# settings{separator}PS_ADMIN_SECRET=host-only-value\n"
+            for separator in ("\r", "\v", "\f", "\x1c", "\x85", "\u2028", "\0")
+        ),
     ],
 )
 def test_secrets_never_deletes_other_settings_of_the_host(tmp_path, held):
     box = HostBox(tmp_path)
     box.hold(held)
     before = box.there.read_bytes()
+    assert b"host-only-value" in before
     done = box.run()
     assert done.returncode != 0
     assert box.there.read_bytes() == before
@@ -211,6 +216,20 @@ def test_secrets_refuses_a_host_file_that_is_a_link(tmp_path, target_there):
 def test_secrets_keeps_the_host_file_when_the_connection_is_cut(tmp_path, arrived):
     box = HostBox(tmp_path, feed=f"head -c {arrived}")
     box.hold("PS_GATE_SECRET=b\n")
+    assert box.run().returncode != 0
+    assert box.there.read_text() == "PS_GATE_SECRET=b\n"
+    assert box.names() == ["portfoliosight.env"]
+
+
+@pytest.mark.parametrize("tool", ["mktemp", "cat", "wc", "grep", "mv"])
+def test_secrets_keeps_the_host_file_when_a_host_command_fails(tmp_path, tool):
+    box = HostBox(tmp_path, feed="head -c 10")
+    if tool != "wc":
+        box = HostBox(tmp_path / "whole")
+    box.hold("PS_GATE_SECRET=b\n")
+    _write_exe(box.bin / tool, "#!/bin/sh\nexit 2\n")
+    if tool == "cat":  # the fake ssh itself feeds with cat
+        _write_exe(box.bin / "ssh", f'#!/bin/sh\nHOME="{box.host_home}" sh -c "$2"\n')
     assert box.run().returncode != 0
     assert box.there.read_text() == "PS_GATE_SECRET=b\n"
     assert box.names() == ["portfoliosight.env"]
