@@ -418,7 +418,7 @@
       "entry": "a634ce3f33ab6e7ba6f8e349da10957cdeb88c6fc1501c446a9d0959efcd50ce",
       "files": {
         "assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py": "d44f69ae2b720b67d5b2bc1fdf6efcaa19cda205ede73df8fda1b398c432b251",
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_68_edge_rate_limit_tensor_post.py": "50555266286c02183210743aba5f5cfd142b2da23d72566c7ff2f6a29a037c0d"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_68_edge_rate_limit_tensor_post.py": "e158d8e2aab644907b29b40de1876498c98c47e07303e0563dc9c5604517f60a"
       }
     }
   },
