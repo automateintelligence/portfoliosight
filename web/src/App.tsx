@@ -173,6 +173,7 @@ function Page({ interaction }: { interaction: Interaction }) {
     return () => window.removeEventListener("scroll", look);
   }, [welcomeOn]);
   const showHow = () => {
+    setWelcomeOn(false);
     goHelp(1);
     glideTo(document.querySelector("main"), "start");
   };
@@ -200,7 +201,9 @@ function Page({ interaction }: { interaction: Interaction }) {
   );
   const themeEpoch = useThemeEpoch(state.theme);
   const [chartRef, size] = useSize();
-  const [open, setOpen] = useState<Record<Exclude<SectionId, "stress">, boolean>>({ funds: false, trades: false, settings: false });
+  /** How much of the chart's top the axis title and the legend take; the plot starts under them. */
+  const [head, setHead] = useState(0);
+  const [open, setOpen] = useState<Record<SectionId, boolean>>({ funds: false, trades: false, stress: true, settings: false });
   const [scrollTo, setScrollTo] = useState<{ id: SectionId; n: number } | null>(null);
   const [share, setShare] = useState<string | null>(null);
 
@@ -274,8 +277,8 @@ function Page({ interaction }: { interaction: Interaction }) {
         if (plotW - need > 120) extent.xMax = Math.max(extent.xMax, extent.xMin + (reach * plotW) / (plotW - need));
       }
     }
-    return makeScales(size.width, size.height, extent, phone);
-  }, [tensor, size.width, size.height, currentStats, lookbackGhosts, state.details, phone, state.theme]);
+    return makeScales(size.width, size.height, extent, phone, head);
+  }, [tensor, size.width, size.height, head, currentStats, lookbackGhosts, state.details, phone, state.theme]);
 
   // The same menu with every limit lifted, drawn like a ghost whenever the limits bind and the visitor
   // has not turned the line off in Settings (its label and legend key go with it). It does not
@@ -329,7 +332,7 @@ function Page({ interaction }: { interaction: Interaction }) {
   const showSection = useCallback(
     (id: SectionId) => {
       if (id === "funds" && wide) setSideOpen(true);
-      else if (id !== "stress") setOpen((prev) => ({ ...prev, [id]: true }));
+      else setOpen((prev) => ({ ...prev, [id]: true }));
       setScrollTo((prev) => ({ id, n: (prev?.n ?? 0) + 1 }));
     },
     [wide, setSideOpen],
@@ -537,6 +540,7 @@ function Page({ interaction }: { interaction: Interaction }) {
             notice={notice}
             busy={busy}
             cellMix={cellMix}
+            onHead={setHead}
             onRiskPixel={onRiskPixel}
             onDivDrag={onDivDrag}
             onNudge={onNudge}
@@ -607,7 +611,7 @@ function Page({ interaction }: { interaction: Interaction }) {
         )}
 
         {view && tensor ? (
-          <Stress tensor={tensor} wSel={view.weights} wNow={mix?.weights ?? null} details={state.details} phone={phone} shown={scrollTo?.id === "stress" ? scrollTo.n : 0} />
+          <Stress tensor={tensor} wSel={view.weights} wNow={mix?.weights ?? null} details={state.details} phone={phone} open={open.stress} onToggle={() => setOpen((p) => ({ ...p, stress: !p.stress }))} shown={scrollTo?.id === "stress" ? scrollTo.n : 0} />
         ) : (
           <p className="advice">{plain.advice}</p>
         )}

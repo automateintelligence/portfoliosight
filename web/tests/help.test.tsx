@@ -92,6 +92,7 @@ it("scrolling the welcome away opens step 1 once, without taking focus; closed, 
 it("Show me how opens step 1; Next and Back walk the steps; Done ends the intro", () => {
   render(<App />);
   fireEvent.click(screen.getByText("Show me how"));
+  expect(welcome(), "the welcome goes away").toBeNull();
   for (let i = 0; i < steps.length; i++) {
     expect(within(panel()!).getByText(`Step ${i + 1} of 5`)).toBeTruthy();
     expect(within(panel()!).getByText(steps[i].title)).toBeTruthy();
@@ -192,7 +193,7 @@ const mixOf = (a: number, share: number) => tensor.universe.funds.map((_, k) => 
 const crisis = () => screen.getByTestId("stress-gfc2008");
 
 it("the strip shows each crisis for both mixes and follows the selected one", () => {
-  const show = (w: number[]) => <Stress tensor={tensor} wSel={w} wNow={only(old)} details={false} phone={false} shown={0} />;
+  const show = (w: number[]) => <Stress tensor={tensor} wSel={w} wNow={only(old)} details={false} phone={false} open onToggle={() => undefined} shown={0} />;
   const view = render(show(only(old)));
   expect(screen.getByTestId("section-stress").getAttribute("aria-expanded")).toBe("true");
   expect(document.querySelectorAll('[data-testid^="stress-"]')).toHaveLength(3);
@@ -206,8 +207,21 @@ it("the strip shows each crisis for both mixes and follows the selected one", ()
   expect(crisis().querySelector(".big")!.textContent).toContain(`${Math.abs(tensor.stress.gfc2008.r[other]! * 100).toFixed(1)}%`);
 });
 
+it("Stress tests starts open, closes and opens at its title, and its button in the top bar opens it", async () => {
+  seen();
+  render(<App />);
+  const strip = await screen.findByTestId("section-stress", undefined, { timeout: 5000 });
+  const toggle = screen.getByTestId("toggle-stress");
+  const cards = () => strip.querySelector<HTMLElement>(".crises")!;
+  expect([strip.getAttribute("aria-expanded"), toggle.getAttribute("aria-expanded"), cards().hidden]).toEqual(["true", "true", false]);
+  fireEvent.click(toggle);
+  expect([strip.getAttribute("aria-expanded"), toggle.getAttribute("aria-expanded"), cards().hidden]).toEqual(["false", "false", true]);
+  fireEvent.click(screen.getByTestId("chip-stress"));
+  expect([strip.getAttribute("aria-expanded"), cards().hidden]).toEqual(["true", false]);
+});
+
 it("a figure for part of a mix is marked, with the sentence one click away; a mix that mostly did not exist has no number", () => {
-  render(<Stress tensor={tensor} wSel={mixOf(young, 0.3)} wNow={only(young)} details={false} phone={false} shown={0} />);
+  render(<Stress tensor={tensor} wSel={mixOf(young, 0.3)} wNow={only(young)} details={false} phone={false} open onToggle={() => undefined} shown={0} />);
   const missing = tensor.stress.gfc2008.r.filter((v) => v === null).length;
   expect(within(crisis()).getByText("part of the mix")).toBeTruthy();
   const note = within(crisis()).getByText(`${missing} of ${n} funds (30.0% of the mix) didn't exist yet; result is for the rest.`);
@@ -219,7 +233,7 @@ it("a figure for part of a mix is marked, with the sentence one click away; a mi
   expect(note.className).not.toBe("sr-only");
   expect(crisis().textContent).toContain("Your starting mix: not enough of it existed then to say.");
   cleanup();
-  render(<Stress tensor={tensor} wSel={only(young)} wNow={null} details={false} phone shown={0} />);
+  render(<Stress tensor={tensor} wSel={only(young)} wNow={null} details={false} phone open onToggle={() => undefined} shown={0} />);
   expect(crisis().textContent).toContain("Not enough of this mix existed then to say.");
   expect(crisis().textContent).not.toMatch(/\d%/);
 });

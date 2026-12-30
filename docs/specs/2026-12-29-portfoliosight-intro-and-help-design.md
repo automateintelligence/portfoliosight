@@ -49,7 +49,8 @@ One panel serves the intro and Help, so there is one text to keep right and no s
 
 ## 4. The text
 
-Neutral voice. Body text is 16 px (the page uses 14 px). Text in square
+Neutral voice. The welcome's text is 16 px. The panel's text is 14 px, the size of the Stress tests title,
+so that step 1 fits without scrolling (owner, 2026-12-29). Text in square
 brackets is a real button on the page. Each step has at most one that opens or points out the section
 it talks about: "Open Funds & amounts" opens that section, and "Show Stress tests" scrolls to the
 Stress tests strip and outlines it for a moment. **{n}** is the visitor's own limit, 30 or 100.
@@ -171,7 +172,7 @@ Stress tests strip and outlines it for a moment. **{n}** is the visitor's own li
 - **The panel opens by itself once per visit**, when the welcome is half scrolled away
   under the top bar. Closed, it does not open by itself again. It takes no keyboard focus and does not
   move the page up or down. The welcome stays where it is until the next visit, so nothing jumps.
-- **"Show me how"** opens step 1 and scrolls to the chart. **"Skip"** removes the welcome.
+- **"Show me how"** removes the welcome, opens step 1 and scrolls to the chart (owner, 2026-12-29). **"Skip"** removes the welcome.
 - **Help** opens a list of the six topics (welcome and the five steps). Clicking it again, the x,
   or Escape inside the panel closes it. Focus goes to the panel's title and back to Help.
 - A visitor who opens a shared link for the first time sees the welcome above the shared view.
@@ -216,11 +217,14 @@ Owner's direction, 2026-12-29: a visitor uses the chart and sees the Stress test
   the bar that always stays at the top, followed by Help. The portfolio picker, share and look are at
   the right (owner's order, 2026-12-29). They do what they do today. Trades shows only when a starting mix exists. The picker still shows the name of the portfolio
   in use.
-- **Stress tests strip.** It sits directly under Selected mix and is always open. The title is at the
+- **Stress tests strip.** It sits directly under Selected mix and is open when the page loads. Its title closes
+  and opens it, and the top bar's button opens it (owner, 2026-12-29). The title is at the
   left and the three crises are in a row to its right, each with the selected mix and, when there is
   one, the starting mix. The figures follow the sliders.
 - **Missing history is never hidden.** A figure for only part of a mix is marked "part of the mix", and
   the full sentence of today is one click away. A mix that mostly did not exist still shows no number.
+- **Legend.** It is a row above the plot, under the axis title, so nothing on the chart is behind it. A
+  fund's ticker never covers the name of a line (owner, 2026-12-29).
 - **Room.** The row of buttons under the chart goes away, and the chart gives up the rest of the height,
   never below its smallest size of today (330 px). "Historical math, not investment advice" stays on the
   first screen. On a laptop with a low screen the strip can still need a short scroll; screenshots at

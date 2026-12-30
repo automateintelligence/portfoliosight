@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { Tensor } from "../api/tensor";
 import { diversificationLine, lookbackLine, plain, primaryLineName, technical } from "../copy";
 import { pct, signedPct } from "../format";
@@ -25,11 +25,14 @@ type Props = {
   busy: boolean;
   /** The mix computed for cell (j, k) and its actual statistics, or null for an empty cell. */
   cellMix: (j: number, k: number) => { weights: number[]; stats: Stats } | null;
+  /** The height the axis title and the legend take, from the chart's top edge to where the plot may start. */
+  onHead: (px: number) => void;
   onRiskPixel: (px: number) => void;
   onDivDrag: (dy: number, start: boolean) => void;
   onNudge: (ds: number, dt: number) => void;
 };
 
+const HEAD_GAP = 12; // px between the legend and the plot
 const GHOST_REACH = 7; // px from a ghost line within which the pointer names it
 const PINNED_ID = "mix-card-pinned";
 
@@ -44,7 +47,7 @@ function segDist2(px: number, py: number, ax: number, ay: number, bx: number, by
   return qx * qx + qy * qy;
 }
 
-/** What each mark on the chart is. Inside the chart on desktop, a row under it on a phone. */
+/** What each mark on the chart is. In the legend above the plot on desktop, a row under the chart on a phone. */
 export function MarkKeys({ hasCurrent, hasGhosts, hasNoLimits, compact = false }: { hasCurrent: boolean; hasGhosts: boolean; hasNoLimits: boolean; compact?: boolean }) {
   return (
       <ul className="keys">
@@ -90,28 +93,40 @@ export function MarkKeys({ hasCurrent, hasGhosts, hasNoLimits, compact = false }
 
 /**
  * The colour map's key. On a phone it is the title and the swatch row only: its technical line,
- * like the axes' own, is in the details under the chart. A pinned card in the top-left covers it.
+ * like the axes' own, is in the details under the chart. On a phone a pinned card in the top-left covers it.
  */
-function Legend({ scales, phone, details, covered, hasCurrent, hasGhosts, hasNoLimits }: { scales: ChartScales; phone: boolean; details: boolean; covered: boolean; hasCurrent: boolean; hasGhosts: boolean; hasNoLimits: boolean }) {
+function Legend({ phone, details, covered, hasCurrent, hasGhosts, hasNoLimits }: { phone: boolean; details: boolean; covered: boolean; hasCurrent: boolean; hasGhosts: boolean; hasNoLimits: boolean }) {
   return (
-    <div className={covered ? "legend is-covered" : "legend"} data-testid="chart-legend" style={{ left: scales.plot.left + (phone ? 8 : 18), top: scales.plot.top + (phone ? 0 : 4) }}>
+    <div className={covered ? "legend is-covered" : "legend"} data-testid="chart-legend">
       <p className="legend-title">{plain.heatLegend}</p>
-      {details && !phone && <p className="legend-tech">{technical.heatLegend}</p>}
       <div className="ramp" aria-hidden="true">
         <span>{plain.heatLess}</span>
         <span className="ramp-bar" style={{ background: "var(--heat-legend)" }} />
         <span>{plain.heatMore}</span>
       </div>
       {!phone && <MarkKeys hasCurrent={hasCurrent} hasGhosts={hasGhosts} hasNoLimits={hasNoLimits} />}
+      {details && !phone && <p className="legend-tech">{technical.heatLegend}</p>}
     </div>
   );
 }
 
 /** The chart: canvas heatmap and frontier, SVG markers, DOM labels. */
 export const Chart = forwardRef<HTMLDivElement, Props>(function Chart(
-  { tensor, view, scales, ghosts, frontierEnb, current, details, phone, themeEpoch, reveal, notice, busy, cellMix, onRiskPixel, onDivDrag, onNudge },
+  { tensor, view, scales, ghosts, frontierEnb, current, details, phone, themeEpoch, reveal, notice, busy, cellMix, onHead, onRiskPixel, onDivDrag, onNudge },
   ref,
 ) {
+  const headRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el) return;
+      const measure = () => onHead(el.offsetTop + el.offsetHeight + HEAD_GAP);
+      measure();
+      if (typeof ResizeObserver === "undefined") return;
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    },
+    [onHead],
+  );
   const funds = useMemo(
     () => (details && tensor ? tensor.universe.funds.map((f, i) => ({ id: f.id, sigma: tensor.sigma[i], mu: tensor.mu_s[i] })) : null),
     [details, tensor],
@@ -295,15 +310,17 @@ export const Chart = forwardRef<HTMLDivElement, Props>(function Chart(
       {ready && (
         <>
           <Heatmap tensor={tensor} frontierEnb={frontierEnb} ghosts={ghosts} scales={scales} themeEpoch={themeEpoch} reveal={reveal} />
-          <p className="chart-label y-title" data-testid="y-title">
-            {plain.yAxis}
-            {details && !phone && <span className="tech">{technical.yAxis}</span>}
-          </p>
+          <div className="chart-head" ref={headRef}>
+            <p className="chart-label y-title" data-testid="y-title">
+              {plain.yAxis}
+              {details && !phone && <span className="tech">{technical.yAxis}</span>}
+            </p>
+            <Legend phone={phone} details={details} covered={phone && pinBox?.corner === "top-left"} hasCurrent={current !== null} hasGhosts={lookbackGhosts > 0} hasNoLimits={ghosts.length > lookbackGhosts} />
+          </div>
           <p className="chart-label x-title" data-testid="x-title" style={{ top: scales.plot.bottom + (phone ? X_TITLE_GAP.phone : X_TITLE_GAP.desktop) }}>
             {plain.xAxis}
             {details && !phone && <span className="tech">{technical.xAxis}</span>}
           </p>
-          <Legend scales={scales} phone={phone} details={details} covered={pinBox?.corner === "top-left"} hasCurrent={current !== null} hasGhosts={lookbackGhosts > 0} hasNoLimits={ghosts.length > lookbackGhosts} />
           {overlay}
           {pinnedCard}
         </>

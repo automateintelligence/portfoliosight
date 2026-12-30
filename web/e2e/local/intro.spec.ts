@@ -222,6 +222,50 @@ test("S4 a portfolio typed in with step 3 alone: empty list, two tickers, amount
   await expect(page.getByTestId("strip-sub")).toHaveText("over one year on your $10,000");
 });
 
+test("nothing on the chart is behind the legend or on a line's name, with Details on, in every look", async ({ page }) => {
+  await returning(page);
+  for (const { width, height } of [...SIZES, { width: 1366, height: 768 }]) {
+    await page.setViewportSize({ width, height });
+    for (const theme of THEMES) {
+      const where = `${width} ${theme}`;
+      await ready(page, `t=${theme}&x=1`);
+      await expect(page.locator(".fund-dot").first()).toBeVisible();
+      const seen = await page.getByTestId("chart").evaluate((el) => {
+        const boxes = (q: string) => [...el.querySelectorAll(q)].map((n) => ({ name: `${q} ${(n.textContent ?? "").slice(0, 24)}`, r: n.getBoundingClientRect() })).filter((b) => b.r.width > 0);
+        const touch = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const legend = boxes(".legend-title, .ramp, .legend .keys li, .legend-tech");
+        const marks = boxes(".fund-dot circle:not(.fund-hit), .fund-dot text, [data-testid^='frontier-label-']");
+        const names = boxes("[data-testid^='frontier-label-']");
+        const tickers = boxes(".fund-dot text");
+        return {
+          legend: legend.length,
+          behind: legend.flatMap((l) => marks.filter((m) => touch(l.r, m.r)).map((m) => `${m.name} behind ${l.name}`)),
+          onName: names.flatMap((n) => tickers.filter((t) => touch(n.r, t.r)).map((t) => `${t.name} on ${n.name}`)),
+          outside: legend.filter((l) => l.r.right > el.getBoundingClientRect().right).map((l) => l.name),
+        };
+      });
+      expect(seen.legend, where).toBeGreaterThan(1);
+      expect(seen.behind, where).toEqual([]);
+      expect(seen.onName, where).toEqual([]);
+      expect(seen.outside, where).toEqual([]);
+    }
+  }
+});
+
+test("Show me how takes the welcome away, and step 1 fits in the side panel without scrolling", async ({ page }) => {
+  for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await ready(page);
+    await page.getByText("Show me how").click();
+    await expect(page.getByTestId("welcome")).toHaveCount(0);
+    await settled(page);
+    const body = page.locator(".help-body");
+    expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight), `${width} x ${height}: step 1 fits`).toBeLessThanOrEqual(0);
+    const size = (q: string) => page.locator(q).first().evaluate((el) => getComputedStyle(el).fontSize);
+    expect(await size(".help-body p"), "the size of the Stress tests title").toBe(await size(".stress .heading"));
+  }
+});
+
 test("F2 the welcome and Help work when the chart cannot load", async ({ page, request }) => {
   await request.post("/__mock/config", { data: { noGeneration: true } });
   await page.goto("/");
