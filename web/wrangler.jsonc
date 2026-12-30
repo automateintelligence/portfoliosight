@@ -14,12 +14,14 @@
   "durable_objects": {
     "bindings": [
       { "name": "SHARE_LIMITER", "class_name": "ShareLimiter" },
-      { "name": "TICKER_REQUESTS", "class_name": "TickerRequests" }
+      { "name": "TICKER_REQUESTS", "class_name": "TickerRequests" },
+      { "name": "ACCESS_REQUESTS", "class_name": "AccessRequests" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["ShareLimiter"] },
-    { "tag": "v2", "new_sqlite_classes": ["TickerRequests"] }
+    { "tag": "v2", "new_sqlite_classes": ["TickerRequests"] },
+    { "tag": "v3", "new_sqlite_classes": ["AccessRequests"] }
   ],
   "routes": [
     { "pattern": "portfoliosight.ai", "custom_domain": true },

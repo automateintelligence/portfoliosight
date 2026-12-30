@@ -207,6 +207,18 @@ it("the strip shows each crisis for both mixes and follows the selected one", ()
   expect(crisis().querySelector(".big")!.textContent).toContain(`${Math.abs(tensor.stress.gfc2008.r[other]! * 100).toFixed(1)}%`);
 });
 
+it("Pricing is in the top bar and in Help, and both open the pricing page", () => {
+  seen();
+  render(<App />);
+  expect(screen.getByTestId("pricing-link").getAttribute("href")).toBe("/pricing");
+  expect(screen.getByTestId("pricing-link").textContent).toBe("Pricing");
+  fireEvent.click(helpButton());
+  fireEvent.click(within(within(panel()!).getByRole("list")).getByText("Go further."));
+  const link = within(panel()!).getByText("See pricing");
+  expect(link.getAttribute("href")).toBe("/pricing");
+  expect(link.closest("details")!.querySelector("summary")!.textContent).toBe("Free and planned versions");
+});
+
 it("the title of Stress tests closes and opens the strip", () => {
   const onToggle = vi.fn();
   const show = (open: boolean) => <Stress tensor={tensor} wSel={only(old)} wNow={null} details={false} phone={false} open={open} onToggle={onToggle} shown={0} />;

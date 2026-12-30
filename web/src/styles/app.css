@@ -652,7 +652,8 @@ button {
   padding-left: 18px;
 }
 
-.help-body > .btn {
+.help-body > .btn,
+.help-fold > .btn {
   margin-top: 10px;
   font-size: 14px;
 }
@@ -2341,6 +2342,10 @@ a.btn {
   transition: background var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
 }
 
+a.chip {
+  text-decoration: none;
+}
+
 .chip:hover {
   border-color: var(--accent);
   color: var(--text);
@@ -2363,10 +2368,9 @@ a.btn {
   padding: 0 10px;
 }
 
-/* The two wide looks near 1024 px: the glyph stands for the name, so no button is squeezed. */
-@media (min-width: 1024px) and (max-width: 1099px) {
-  [data-theme="hud"] .wordmark span,
-  [data-theme="grid"] .wordmark span {
+/* From 1024 to 1199 px the glyph stands for the name, so no button is squeezed. */
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .wordmark span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -3500,7 +3504,8 @@ a.btn {
   }
 
   .stress-toggle,
-  .help-body > .btn {
+  .help-body > .btn,
+  .help-fold > .btn {
     min-height: 44px;
   }
 

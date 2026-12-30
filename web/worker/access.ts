@@ -25,6 +25,8 @@ export interface AccessDeps {
 }
 
 export const ACCESS_HEADER = "Cf-Access-Jwt-Assertion";
+/** The same assertion as the browser holds it, for addresses that Cloudflare's login does not stand in front of. */
+const ACCESS_COOKIE = /(?:^|;\s*)CF_Authorization=([^;]+)/;
 export const CERTS_PATH = "/cdn-cgi/access/certs";
 export const CERTS_TTL_MS = 5 * 60_000;
 
@@ -138,14 +140,17 @@ async function signatureVerifies(key: JsonWebKey, signingInput: string, signatur
   }
 }
 
-/** Spec 4.5: whether the request carries a valid Access assertion for this app. Never throws. */
-export async function verifyAccess(request: Request, env: AccessEnv, deps: AccessDeps): Promise<AccessVerdict> {
+/**
+ * Spec 4.5: whether the request carries a valid Access assertion for this app. `cookie`: the browser's
+ * copy of it counts too, with the same checks. Never throws.
+ */
+export async function verifyAccess(request: Request, env: AccessEnv, deps: AccessDeps, cookie = false): Promise<AccessVerdict> {
   try {
     const issuer = configuredIssuer(env);
     const audience = env.PS_ACCESS_AUD;
     if (issuer === null || !audience) return refuse("certs");
 
-    const assertion = request.headers.get(ACCESS_HEADER);
+    const assertion = request.headers.get(ACCESS_HEADER) ?? (cookie ? ACCESS_COOKIE.exec(request.headers.get("cookie") ?? "")?.[1] : null);
     if (!assertion) return refuse("missing");
     const parts = assertion.split(".");
     if (parts.length !== 3) return refuse("invalid");

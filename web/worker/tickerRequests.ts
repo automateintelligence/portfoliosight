@@ -116,7 +116,7 @@ export function visitorNetwork(ip: string): string {
   return `${prefix.map((group) => parseInt(group, 16).toString(16)).join(":")}::/64`;
 }
 
-async function sha256Hex(text: string): Promise<string> {
+export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

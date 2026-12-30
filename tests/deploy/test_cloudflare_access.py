@@ -127,12 +127,32 @@ def test_smoke_token_refusals_never_carry_the_client_id(tokens, client_ids):
     assert CLIENT_ID not in str(caught.value) and NEXT_CLIENT_ID not in str(caught.value)
 
 
+LOGIN_URIS = [f"{HOSTNAME}/login", f"{HOSTNAME}/api", f"{HOSTNAME}/admin"]
+
+
+def test_the_login_covers_its_own_addresses_or_the_whole_site_and_nothing_else():
+    """The landing page, 2026-12-29: Cloudflare's login stands in front of three addresses."""
+    assert access_mod.build_app(OTP_ID, uid(1), uid(2), [HOSTNAME])["domain"] == HOSTNAME
+    for uris in (LOGIN_URIS, [HOSTNAME]):
+        ours = app(uid(3), "PortfolioSight", uris)
+        access_mod.refuse_covering_apps([ours])
+        access_mod.check_recorded("application", "PortfolioSight", uid(3), ours)
+        with pytest.raises(ValueError, match="where only the one"):
+            access_mod.refuse_covering_apps([ours, app(uid(4), "Facility", uris)])
+    for uris in (LOGIN_URIS[:2], [*LOGIN_URIS, f"{HOSTNAME}/x"], [HOSTNAME, *LOGIN_URIS]):
+        wrong = app(uid(3), "PortfolioSight", uris)
+        with pytest.raises(ValueError, match="nothing done"):
+            access_mod.refuse_covering_apps([wrong])
+        with pytest.raises(ValueError, match="nothing done"):
+            access_mod.check_recorded("application", "PortfolioSight", uid(3), wrong)
+
+
 def test_app_body_is_exactly_the_spec_app():
     assert access_mod.build_app(OTP_ID, uid(1), uid(2)) == {
         "name": "PortfolioSight",
         "type": "self_hosted",
-        "domain": HOSTNAME,
-        "destinations": [{"type": "public", "uri": HOSTNAME}],
+        "domain": LOGIN_URIS[0],
+        "destinations": [{"type": "public", "uri": uri} for uri in LOGIN_URIS],
         "session_duration": "720h",
         "allowed_idps": [OTP_ID],
         "auto_redirect_to_identity": True,

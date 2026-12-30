@@ -421,6 +421,8 @@ export function pacingDelayMs(sentAt: readonly number[], now: number, count = 1)
 export const ACCESS_SESSION = "720h";
 export const SMOKE_POLICY = "Smoke tests";
 export const TESTERS_POLICY = "Testers";
+/** What Cloudflare's login stands in front of (scripts/cloudflare_access.py `LOGIN_URIS`). */
+export const LOGIN_PATHS = ["/login", "/api", "/admin"];
 
 /** What the environment file and the two level files say the account holds: the apex, and how many of each kind of rule. */
 export type AccessExpectation = { apex: string; clientIds: number; domains: number; emails: number };
@@ -511,7 +513,8 @@ function ourAppProblems(app: Record<string, unknown>, want: AccessExpectation): 
   if (app.type !== "self_hosted") problems.push("the application's type is not self_hosted");
   if (app.session_duration !== ACCESS_SESSION) problems.push(`the application's session_duration is not ${ACCESS_SESSION}`);
   const uris = accessAppUris(app);
-  if (uris.length !== 1) problems.push(`the application protects ${uris.length} distinct hostnames or paths, not 1`);
+  const extra = uris.filter((uri) => !LOGIN_PATHS.some((path) => uri === want.apex.toLowerCase() + path)).length;
+  if (extra > 0 || uris.length !== LOGIN_PATHS.length) problems.push(`the application protects ${uris.length} distinct hostnames or paths, ${extra} of them not the login's own`);
   const nonPublic = (Array.isArray(app.destinations) ? app.destinations : []).filter((destination) => !isRecord(destination) || (destination.type ?? "public") !== "public").length;
   if (nonPublic > 0) problems.push(`non-public destinations on the application: ${nonPublic}, not 0`);
   const policies = Array.isArray(app.policies) ? app.policies : [];
@@ -527,11 +530,11 @@ function ourAppProblems(app: Record<string, unknown>, want: AccessExpectation): 
  * and the desired state of spec 4.12, as sentences that carry counts and fixed words only: never an
  * address, a domain, a name or an id of the account. Empty when the account matches.
  *
- * An allow-list: the one application on the apex has exactly that hostname, type self_hosted, a
+ * An allow-list: the one application on the apex has exactly LOGIN_PATHS, type self_hosted, a
  * session of ACCESS_SESSION, and exactly two policies in order, `Smoke tests` (decision
  * non_identity, only service_token rules, one per Client ID) and `Testers` (decision allow, only
  * email_domain and email rules, as many of each as the environment and the level files list), require and exclude
- * empty; and no other application protects the apex with a path, or www, or api, or any pattern
+ * empty; and no other application protects the apex or a path of it, or www, or api, or any pattern
  * that matches one of those three hosts (the one-hostname rule of scripts/cloudflare_access.py).
  * The listing is trusted only when it is one page.
  */
@@ -547,13 +550,17 @@ export function accessAppProblems(listing: unknown, want: AccessExpectation): st
   const onApex: Record<string, unknown>[] = [];
   let covering = 0;
   for (const app of listing.result as Record<string, unknown>[]) {
-    for (const uri of accessAppUris(app)) {
-      const { host, path } = splitUri(uri);
-      if (host === apex && path === "") onApex.push(app);
-      else if (host === apex || family.some((member) => globMatches(host, member))) covering += 1;
+    const uris = accessAppUris(app);
+    if (uris.some((uri) => LOGIN_PATHS.some((path) => uri === apex + path))) {
+      onApex.push(app);
+      continue;
+    }
+    for (const uri of uris) {
+      const { host } = splitUri(uri);
+      if (host === apex || family.some((member) => globMatches(host, member))) covering += 1;
     }
   }
-  if (covering > 0) problems.push(`hostnames of applications that cover the site's hosts beyond its exact hostname: ${covering}`);
+  if (covering > 0) problems.push(`hostnames of applications that cover the site's hosts beyond the login's own addresses: ${covering}`);
   if (onApex.length !== 1) problems.push(`applications on the site's hostname: ${onApex.length}, not 1`);
   else problems.push(...ourAppProblems(onApex[0], want));
   return problems;

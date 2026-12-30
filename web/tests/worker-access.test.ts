@@ -436,9 +436,55 @@ describe("PS_LOGIN access: the gate", () => {
     return html;
   };
 
+  /** The landing page: no app, no data, nothing set. */
+  const expectLanding = async (res: Response) => {
+    expect([res.status, res.headers.get("cache-control"), res.headers.get("set-cookie")]).toEqual([200, "no-store", null]);
+    const html = await res.text();
+    expect(html).toContain(">Sign In</a>");
+    expect(html).not.toMatch(/<script|SITE-PAGE|example\.org/);
+    return html;
+  };
+
+  it("without a login the home page is the landing page, and keeps a shared view for after the login", async () => {
+    const worker = await loadWorker();
+    for (const [headers, method] of [[{}, "GET"], [{ "Cf-Access-Jwt-Assertion": token(person({ exp: NOW - 1 })) }, "GET"], [{ cookie: "CF_Authorization=x.y.z" }, "GET"], [{}, "HEAD"]] as [Record<string, string>, string][]) {
+      const e = loginEnv();
+      const html = await expectLanding(await get(worker, e.env, `${SITE}/?u=tsp&x="><b>`, headers, method));
+      expect(html).toContain('href="/login?u=tsp&amp;x=%22%3E%3Cb%3E"');
+      expect(html.match(/href="\/pricing">Sign Up/g)).toHaveLength(2);
+      expect([e.assetCalls, e.dataGets]).toEqual([[], []]);
+    }
+    const e = loginEnv();
+    await expectLoginPage(await get(worker, e.env, `${SITE}/`, {}, "POST"), 401);
+    for (const path of ["/landing-chart.png", "/landing-chart-phone.png"]) expect((await get(worker, e.env, SITE + path)).status, path).toBe(200);
+    expect(e.assetCalls).toHaveLength(2);
+  });
+
+  it("the login's cookie opens the app's pages and files, and never the API or the owner's list", async () => {
+    const worker = await loadWorker();
+    const cookie = { cookie: `a=b; CF_Authorization=${token(person())}; c=d` };
+    for (const path of ["/", "/?u=tsp", "/assets/app.js"]) expect(await (await get(worker, loginEnv().env, SITE + path, cookie)).text(), path).toContain("SITE-PAGE");
+    for (const path of ["/api/presets", "/api/tier", "/admin/requests", "/admin/requests.csv"]) {
+      const e = loginEnv();
+      expect((await get(worker, e.env, SITE + path, cookie)).status, path).toBe(401);
+      expect([e.assetCalls, e.dataGets], path).toEqual([[], []]);
+    }
+    for (const claims of [person({ exp: NOW - 1 }), person({ aud: "other" }), person({ iss: "https://other.cloudflareaccess.com" })]) {
+      await expectLoginPage(await get(worker, loginEnv().env, `${SITE}/assets/app.js`, { cookie: `CF_Authorization=${token(claims)}` }), 401);
+    }
+  });
+
+  it("the login's address leads to the app, with the view, and only after the login", async () => {
+    const worker = await loadWorker();
+    const res = await get(worker, loginEnv().env, `${SITE}/login?u=tsp`, assertion());
+    expect([res.status, res.headers.get("location")]).toEqual([302, "/?u=tsp"]);
+    expect((await get(worker, loginEnv().env, `${SITE}/login?//evil.example`, assertion())).headers.get("location")).toBe("/?//evil.example");
+    await expectLoginPage(await get(worker, loginEnv().env, `${SITE}/login`), 401);
+  });
+
   it("login_on_page_without_assertion_is_a_401_page", async () => {
     const worker = await loadWorker();
-    for (const path of ["/", "/assets/app.js", "/?u=tsp"]) {
+    for (const path of ["/index.html", "/assets/app.js", "/login?u=tsp"]) {
       const e = loginEnv();
       const html = await expectLoginPage(await get(worker, e.env, SITE + path), 401);
       expect(html).toContain("This site is open to invited testers. ");
@@ -476,7 +522,7 @@ describe("PS_LOGIN access: the gate", () => {
     for (const preview of ["1", "0"]) {
       for (const method of ["POST", "PUT", "DELETE", "HEAD", "OPTIONS"]) {
         const e = loginEnv({ PS_PRIVATE_PREVIEW: preview });
-        expect((await get(worker, e.env, `${SITE}/`, {}, method)).status, `${preview} ${method}`).toBe(401);
+        expect((await get(worker, e.env, `${SITE}/index.html`, {}, method)).status, `${preview} ${method}`).toBe(401);
         expect((await get(worker, e.env, `${SITE}/api/tensors`, {}, method)).status, `${preview} ${method}`).toBe(401);
         expect(e.assetCalls).toEqual([]);
       }
@@ -566,7 +612,8 @@ describe("PS_LOGIN access: the gate", () => {
   ])("login_on_ignores_the_preview_credentials: %s", async (_name, url, headers) => {
     const worker = await loadWorker();
     const e = loginEnv();
-    await expectLoginPage(await get(worker, e.env, url, headers), 401);
+    await expectLanding(await get(worker, e.env, url, headers));
+    await expectLoginPage(await get(worker, e.env, url.replace(`${SITE}/`, `${SITE}/index.html`), headers), 401);
     const api = await get(worker, e.env, url.replace(`${SITE}/`, `${SITE}/api/presets`), headers);
     expect(api.status).toBe(401);
     expect(e.assetCalls).toEqual([]);
@@ -588,9 +635,9 @@ describe("PS_LOGIN access: the gate", () => {
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(`${SITE}/?u=tsp`);
     expect(res.headers.get("set-cookie")).toContain(`${adminCookie};`);
-    // without the login, the admin link is refused like any other page
+    // without the login, the admin link opens nothing: the landing page
     const anonymous = await get(worker, e.env, `${SITE}/?admin=${ADMIN}`);
-    expect(anonymous.status).toBe(401);
+    await expectLanding(anonymous.clone());
     expect(anonymous.headers.get("set-cookie")).toBeNull();
   });
 

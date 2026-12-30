@@ -188,6 +188,10 @@ shows, the look switch is one button at every width, to leave it room.
 
 ### 4.5 The Worker verifies every request (fail closed)
 
+**Since 2026-12-30** (pricing page spec, section 8): `/` without a login is the public landing page, the
+login application covers `/login`, `/api` and `/admin` instead of the whole hostname (4.12), and for the
+app's pages and files the assertion may come from the `CF_Authorization` cookie.
+
 New module `web/worker/access.ts`, modelled on
 `~/programming/securitysight/frontend/functions/api/[[path]].js:1-74` and written in the
 style of `preview.ts` (plain Node loadable, nothing from `cloudflare:*`):

@@ -4,6 +4,8 @@
 
 **Goal:** a stranger opens `portfoliosight.ai/pricing` without a login and sends a request; the owner gets an email and a list.
 
+> **Changed 2026-12-30** (spec section 8): the owner put a landing page at `/`. There is no second Cloudflare application: the login covers `/login`, `/api` and `/admin` only (`scripts/cloudflare_access.py`), the form posts to `/request-access`, and task 4 below was replaced by that. Way back: `scripts/cloudflare_access.py --apply --whole-site`.
+
 **Architecture:** the Worker renders the page and handles the form itself, before its login gate, for two exact paths. A new Durable Object keeps the requests. A second Cloudflare Access application with a bypass rule opens the same two paths at the edge. The owner's list is on a third address that stays behind the login.
 
 **Tech stack:** Cloudflare Worker (TypeScript), SQLite Durable Object, vitest with sql.js, Playwright, Python (`scripts/cloudflare_access.py`). No new dependency.
@@ -114,24 +116,25 @@ export function isOpenRoute(method: string, pathname: string): boolean;         
 
 ### Task 4: The second Cloudflare application
 
-**Files:** modify `scripts/cloudflare_access.py`, `docs/plans/2026-10-13-ks001-cloudflare-runbook.md` (the one-application rule, step 4, readback); test `tests/deploy/test_cloudflare_access.py`.
+**Files:** create `scripts/cloudflare_public_page.py` (a separate script, so a change to the login list never touches the public page); modify `scripts/cloudflare_access.py` (accepts that one application), `web/e2e/smoke-lib.ts` (the same exception in the live check), `docs/plans/2026-10-13-ks001-cloudflare-runbook.md`; tests `tests/deploy/test_cloudflare_public_page.py`, `web/tests/smoke-lib.test.ts`.
 
-**Interfaces, produces:** application `PortfolioSight public` with exactly the URIs `portfoliosight.ai/pricing` and `portfoliosight.ai/api/access-requests`; policy `Public pages` (`decision: bypass`, include everyone); settings `PS_ACCESS_PUBLIC_APP_ID`, `PS_ACCESS_PUBLIC_POLICY_ID`.
+**Interfaces, produces:** application `PortfolioSight public` with exactly the URIs `portfoliosight.ai/pricing` and `portfoliosight.ai/api/access-requests`; policy `PortfolioSight public pages` (`decision: bypass`, include everyone); settings `PS_ACCESS_PUBLIC_APP_ID`, `PS_ACCESS_PUBLIC_POLICY_ID`.
 
 - [ ] **Step 1: failing tests**
-  - Dry run prints both new resources and writes nothing. Apply creates policy, then application. A second apply changes nothing.
+  - Dry run prints both new resources and writes nothing. Apply creates policy, then application. A second apply changes nothing. `--close` deletes the application only.
   - `refuse_covering_apps` accepts the application only with the recorded id, our name and exactly the two URIs. It still refuses: a third path, `portfoliosight.ai/*`, the apex, `www.`, `api.`, the right paths under another id.
   - The login application's body is unchanged. A bypass policy linked to the login application is refused.
-- [ ] **Step 2:** `.venv/bin/python -m pytest tests/deploy/test_cloudflare_access.py -q`: FAIL. **Step 3:** implement with the existing `plan`, `_execute` and `check_recorded`. **Step 4:** PASS, then ruff and pyright. **Step 5:** runbook text; commit.
+- [ ] **Step 2:** `.venv/bin/python -m pytest tests/deploy/test_cloudflare_public_page.py tests/deploy/test_cloudflare_access.py -q`: FAIL. **Step 3:** implement. **Step 4:** PASS, then ruff and pyright. **Step 5:** runbook text; commit.
 
 ### Task 5: Link, browser tests, pictures
 
-**Files:** modify `web/src/help/pages.ts:133-142`, its unit test, `web/e2e/smoke.spec.ts` (add DoD-32), `scripts/smoke.sh` (its count), `README.md`, `ROADMAP.md`; create `web/e2e/local/pricing.spec.ts` (serves the Worker's page HTML, no network).
+**Files:** modify `web/src/help/pages.ts:133-142`, its unit test, `web/e2e/preview.spec.ts` (the live check; the frozen check A-PS-65 allows only DoD-01 to 31 in `smoke.spec.ts`), `README.md`, `ROADMAP.md`; create `web/e2e/local/pricing.spec.ts` (serves the Worker's page HTML, no network).
 
 - [ ] **Step 1: failing tests**
-  - "Free and planned versions" in Help links to `/pricing`.
+  - "Free and planned versions" in Help has a "See pricing" button that opens `/pricing`.
+  - The top bar has a "Pricing" item that opens `/pricing`, at each width and in each look (owner, 2026-12-29). `web/src/App.tsx` changes for it.
   - At 390, 1024 and 1366 px: no sideways scroll; each "Request access" goes to the form with its version chosen; the form can be filled and sent with the keyboard.
-  - DoD-32, live, no login token: `GET /pricing` 200; a POST with a wrong Origin 403 with the Worker's own answer (proves the door without storing); `/`, `/api/presets`, `/pricing/x` and `/admin/requests` do not answer 200 (M1).
+  - Live, no login token, once opened: `GET /pricing` 200; a JSON POST 415 with the Worker's own answer (proves the door without storing); `/`, `/api/presets`, `/pricing/x` and `/admin/requests` do not answer 200 (M1).
 - [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** PASS. **Step 5:** pictures at 390 and 1366 px, empty, filled, sent and refused, to the owner. Commit.
 
 ### Task 6: Review and go live
@@ -139,8 +142,8 @@ export function isOpenRoute(method: string, pathname: string): boolean;         
 - [ ] Codex loop, `make ci-local` or lint, typecheck and tests, full Python suite in a slot from Marshal, bot threads.
 - [ ] The owner sees the pictures and says yes to the merge and to opening the door.
 - [ ] Merge, `make deploy-frontend`. The login still covers everything.
-- [ ] Access script dry run, then `--apply`; add the two ids it prints to the settings file.
-- [ ] DoD-32 and the smoke test. If any other path answers without a login: delete the public application at once, which closes the door, and report.
+- [ ] `scripts/cloudflare_public_page.py --dry-run`, then `--apply`; add the two ids it prints to the settings file.
+- [ ] `scripts/smoke_preview.sh` and the smoke test. If any other path answers without a login: delete the public application at once, which closes the door, and report.
 - [ ] The owner sends one real request from a phone without a login, gets the email, sees it in the list and deletes it (S1, S2).
 
-Way back: delete the application `PortfolioSight public` (the page closes, the rows stay), then `npx wrangler rollback`. Cloudflare may refuse a rollback across the new store's migration; then deploy the commit before it with the binding kept.
+Way back: `scripts/cloudflare_public_page.py --close` (the page closes, the rows stay), then `npx wrangler rollback`. Cloudflare may refuse a rollback across the new store's migration; then deploy the commit before it with the binding kept.

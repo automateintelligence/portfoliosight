@@ -55,7 +55,8 @@ method are in `docs/reviews/`.
 - Example Portfolio 2's starting mix: today an equal share (about 5.26%) in each of its 19
   holdings, a placeholder until the owner picks a mix from the chart (`data/presets.json`).
 - Pricing page with a "Request access" button that opens a short form (owner decision 2026-12-29;
-  design in PR #270). Today the login covers every page, so part of the site must become public for it.
+  design in PR #270). The landing page at `/`, `/pricing` and its form are the only parts of the
+  site without a login (runbook, "The public pages").
 - Paid tier, $20 a year (planned): up to 100 funds, a page that compares the balance of the original
   portfolio with the chosen mix, and a quarterly email with that comparison and something to learn. It
   sends no trades. Built once at least 10 people request it; the goal is 50 (owner decision 2026-12-29).

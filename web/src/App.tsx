@@ -1,4 +1,4 @@
-import { BarChart3, ChevronDown, CircleHelp, ExternalLink, ListChecks, LogOut, PanelRightClose, PanelRightOpen, Settings as SettingsIcon, Share2, ArrowLeftRight } from "lucide-react";
+import { BarChart3, ChevronDown, CircleHelp, ExternalLink, ListChecks, LogOut, PanelRightClose, PanelRightOpen, Settings as SettingsIcon, Share2, Tag, ArrowLeftRight } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Chart, MarkKeys } from "./chart/Chart";
 import { NO_LIMITS } from "./chart/Heatmap";
@@ -13,7 +13,7 @@ import { ThemeSwitch } from "./controls/ThemeSwitch";
 import { LOGOUT_PATH } from "./api/http";
 import { disclaimer, family, lookbackLine, lookbackNames, plain, primaryLineName, rateWaitLine } from "./copy";
 import { HelpPanel } from "./help/HelpPanel";
-import { helpWords } from "./help/pages";
+import { helpWords, PRICING_PATH } from "./help/pages";
 import { introSeen, markIntroSeen, Welcome } from "./help/Welcome";
 import { fundsWithPrices } from "./math/amounts";
 import { portfolioMath, type YearRange } from "./math/portfolio";
@@ -501,6 +501,13 @@ function Page({ interaction }: { interaction: Interaction }) {
     </a>
   );
 
+  const pricing = (
+    <a className="chip" href={PRICING_PATH} data-testid="pricing-link">
+      <Tag size={15} aria-hidden="true" />
+      <span>{helpWords.pricing}</span>
+    </a>
+  );
+
   return (
     <div className={help ? "app help-open" : "app"}>
       <header className="hdr">
@@ -524,6 +531,7 @@ function Page({ interaction }: { interaction: Interaction }) {
             <CircleHelp size={phone ? 18 : 15} aria-hidden="true" />
             {!phone && <span>{helpWords.help}</span>}
           </button>
+          {wide && pricing}
           <div className="hdr-tools">
             <PresetMenu presets={presets} active={state.preset} compact={phone} onSelect={pickPreset} onCustom={() => showSection("funds")} />
             <button type="button" className="btn btn-icon" data-testid="share-open" aria-label="Share this view" onClick={openShare}>
@@ -537,6 +545,7 @@ function Page({ interaction }: { interaction: Interaction }) {
       {!wide && (
         <nav className="chips chips-bar" aria-label={SECTIONS_LABEL}>
           {sectionButtons}
+          {pricing}
           {signOut}
         </nav>
       )}

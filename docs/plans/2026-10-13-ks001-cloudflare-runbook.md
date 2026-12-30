@@ -799,7 +799,8 @@ actually enforcing.
 
 For PortfolioSight that means:
 
-- Exactly one Access application, on the hostname `portfoliosight.ai`, no path, no wildcard.
+- Exactly one Access application, on `portfoliosight.ai/login`, `/api` and `/admin`, no wildcard
+  (until 2026-12-30 on the whole hostname; see "The public pages" below).
 - Never one on `www.portfoliosight.ai` (a Worker 301 to the apex, no content), never on
   `api.portfoliosight.ai` (the tunnel hostname the Worker fetches with `x-ps-gate`; an app there
   would answer the Worker's own upstream requests with a login redirect and the page would get
@@ -809,6 +810,21 @@ For PortfolioSight that means:
   `contabo-backend` tunnel (step 5 above) for the same reason.
 - When an address that is on the list gets no code, the first check is readback 5, not the
   policy: which app is enforcing.
+
+### The public pages
+
+The landing page `/`, the pricing page `/pricing` and its form are open to everyone
+(docs/specs/2026-12-29-portfoliosight-pricing-page-design.md, sections 4 and 8). Cloudflare's login covers
+`/login`, `/api` and `/admin`; the Worker guards the rest. The owner's list of requests is
+`https://portfoliosight.ai/admin/requests`. To put the login in front of every page again, or to open
+the public pages again:
+
+```
+set -a; . ~/.secrets/portfoliosight.env; set +a
+python scripts/cloudflare_access.py --apply --whole-site   # everything behind the login
+python scripts/cloudflare_access.py --apply                # the public pages open
+scripts/smoke_preview.sh                                   # what is open and what is not
+```
 
 ### Step 1. Readiness (owner, dashboard, no change to the site)
 
@@ -1384,7 +1400,8 @@ cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cl
    non-public list unchanged from before step 4c (eye-check any new entry in the dashboard: an
    app on a Worker or a private network cannot govern this hostname, but a new one is a
    question), `uris:
-   ['portfoliosight.ai']` (one entry, no path, no wildcard), type `self_hosted`, session `720h`
+   ['portfoliosight.ai/admin', 'portfoliosight.ai/api', 'portfoliosight.ai/login']` (in any order, no wildcard; one entry
+   `portfoliosight.ai` until 2026-12-30), type `self_hosted`, session `720h`
    (question 3 a), the `aud` start matching the step 4c record, and the policies: `Smoke tests`
    `non_identity` (the API's name for the dashboard's Service Auth) with include keys
    `['service_token']` and `Testers` `allow` with include keys a subset of

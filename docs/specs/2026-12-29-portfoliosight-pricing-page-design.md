@@ -47,7 +47,8 @@ Prices are planned and may change. Historical math, not investment advice.
 After sending: "Thank you. We read every request and will write to you." The answer is the same for a
 new address, a repeated one and one that already has access, so the form tells nobody who is a tester.
 
-The intro's "Free and planned versions" links to this page once it is live.
+Two places on the site open this page once it is live (owner, 2026-12-29): a "Pricing" item in the top
+bar, and a "See pricing" button in Help under "Free and planned versions".
 
 ## 3. Approaches
 
@@ -58,10 +59,10 @@ The intro's "Free and planned versions" links to this page once it is live.
 
 ## 4. How it works
 
-- **Open to everyone: two addresses only.** `/pricing` and the form's own `POST /api/access-requests`.
-  Everything else keeps the login. Two locks change for these exact paths: Cloudflare Access (one
-  more application with a bypass rule, set by `scripts/cloudflare_access.py`) and the Worker's gate
-  (`web/worker/index.ts`, an exact list of paths, closed for anything not on it).
+- **Open to everyone:** the landing page `/` with its two pictures, `/pricing`, and the form's own
+  `POST /request-access` (section 8). Everything else keeps the login: Cloudflare's own login stands in
+  front of `/login`, `/api` and `/admin`, and the Worker's gate (`web/worker/index.ts`), closed for
+  anything not on its list, guards the pages and files of the app.
 - **The page stands alone:** the Worker writes one HTML page with its own styles, because the app's
   files stay behind the login. The page has no JavaScript.
 - **Stored:** email, version, situation, source and day, in a new Durable Object beside
@@ -84,9 +85,6 @@ The intro's "Free and planned versions" links to this page once it is live.
 - The site would store email addresses for the first time. The owner deletes a row on request.
 - A request is a sign of interest, not a sale. Nobody has checked with a lawyer that the paid versions
   need no registration, so the page promises no date.
-- Checked on the real account, 2026-12-29, reading only: HearthSight has public paths with a bypass
-  rule beside a login for its whole hostname. The same shape is used here. The live check after the
-  change proves it for this site.
 - Cloudflare's browser check stays in front of `/pricing`, as for every page of the site.
 
 ## 6. Expectations
@@ -104,3 +102,22 @@ The intro's "Free and planned versions" links to this page once it is live.
 
 1. The page opens to everyone as soon as it is built. The owner sees pictures of it first.
 2. The owner gets an email for each request, plus the list.
+
+## 8. The landing page (owner, 2026-12-30)
+
+The owner: "Make the public URL landing page at https://portfoliosight.ai/ and put a Sign In and Sign Up
+button on it. Sign Up goes to the pricing page too, with the same lead form button. Whip up a landing
+page based on the mission and show a static example of the interactive chart. Sign In takes the user to
+the app upon login with OTP."
+
+- **`/` without a login** is the landing page: the welcome's own words, Sign In, Sign Up, a picture of
+  the chart and three short reasons. With a login it is the app, at the same address.
+- **Sign In** goes to `/login`. Cloudflare asks for the email and the code there, and the Worker then
+  sends the person to the app, with the view of a shared link kept.
+- **Sign Up** goes to `/pricing`.
+- **The picture** is drawn from the test fixture, which has made-up prices, and the page says so. The
+  Stress tests are left out of it: made-up results for real crises would mislead.
+- **The login's cookie:** Cloudflare passes its assertion only at the addresses it guards, so for pages and files
+  the Worker reads the same signed assertion from the browser's `CF_Authorization` cookie, with every
+  check of the login spec 4.5. The API and the owner's list never accept the cookie alone.
+- **M4** Without a login no file or data of the app is served, only what this section names.

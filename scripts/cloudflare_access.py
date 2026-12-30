@@ -2,12 +2,15 @@
 
     python scripts/cloudflare_access.py [--dry-run | --apply] [--api-base URL]
 
-One Access application, ``PortfolioSight``, on the hostname ``portfoliosight.ai`` only, and the two
-reusable policies it uses: ``Smoke tests`` (Service Auth, the smoke service token) and ``Testers``
-(Allow, the tester domains and the addresses of both level files). Then one Worker secret,
-``PS_FULL_EMAILS``: the addresses that get the full level. Without ``--apply`` nothing is written:
-the plan is printed, one JSON line per resource. Running it again changes nothing in Access;
-Cloudflare does not return a secret's value, so the secret is written on every ``--apply``.
+One Access application, ``PortfolioSight``, on ``/login``, ``/api`` and ``/admin`` of
+``portfoliosight.ai`` only: the landing page, the pricing page and the form are open to everyone,
+and the Worker itself guards the rest. ``--whole-site`` puts the login in front of every page
+again. Beside it, the two reusable policies it uses: ``Smoke tests`` (Service Auth, the smoke
+service token) and ``Testers`` (Allow, the tester domains and the addresses of both level files).
+Then one Worker secret, ``PS_FULL_EMAILS``: the addresses that get the full level. Without
+``--apply`` nothing is written: the plan is printed, one JSON line per resource. Running it again
+changes nothing in Access; Cloudflare does not return a secret's value, so the secret is written on
+every ``--apply``.
 
 The addresses are in two files, one address a line (blank lines and lines that start with ``#`` are
 ignored): ``testers.txt`` and ``full.txt``, in ``~/.secrets/portfoliosight-access`` unless
@@ -46,6 +49,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cloudflare_api as api  # noqa: E402
 
 HOSTNAME = "portfoliosight.ai"
+# What Cloudflare's login stands in front of. The first is where it sends people after the login.
+LOGIN_URIS = (f"{HOSTNAME}/login", f"{HOSTNAME}/api", f"{HOSTNAME}/admin")
 SESSION = "720h"
 APP_NAME = "PortfolioSight"
 SMOKE_NAME = "Smoke tests"
@@ -191,12 +196,14 @@ def build_smoke_policy(token_ids: Sequence[str]) -> dict[str, Any]:
     }
 
 
-def build_app(otp_id: str, smoke_id: str, testers_id: str) -> dict[str, Any]:
+def build_app(
+    otp_id: str, smoke_id: str, testers_id: str, uris: Sequence[str] = LOGIN_URIS
+) -> dict[str, Any]:
     return {
         "name": APP_NAME,
         "type": "self_hosted",
-        "domain": HOSTNAME,
-        "destinations": [{"type": "public", "uri": HOSTNAME}],
+        "domain": uris[0],
+        "destinations": [{"type": "public", "uri": uri} for uri in uris],
         "session_duration": SESSION,
         "allowed_idps": [otp_id],
         "auto_redirect_to_identity": True,
@@ -354,6 +361,11 @@ def _app_uris(app: Mapping[str, Any]) -> list[str]:
     return uris
 
 
+def _is_login(app: Mapping[str, Any]) -> bool:
+    """Exactly the addresses of the login, or exactly the whole hostname (``--whole-site``)."""
+    return sorted(_app_uris(app)) in ([HOSTNAME], sorted(LOGIN_URIS))
+
+
 def _label(app: Mapping[str, Any]) -> str:
     return f"'{app.get('name')}' (id {app.get('id')})"
 
@@ -363,16 +375,17 @@ def refuse_covering_apps(apps: Sequence[Mapping[str, Any]]) -> None:
     overlapping: list[str] = []
     on_apex: list[Mapping[str, Any]] = []
     for app in apps:
+        if _is_login(app):
+            on_apex.append(app)
+            continue
         for uri in _app_uris(app):
-            host, path = _split_uri(uri)
-            if host == HOSTNAME and not path:
-                on_apex.append(app)
-            elif host == HOSTNAME or any(fnmatchcase(member, host) for member in FAMILY):
+            host, _path = _split_uri(uri)
+            if host == HOSTNAME or any(fnmatchcase(member, host) for member in FAMILY):
                 overlapping.append(f"{_label(app)} protects '{uri}'")
     if overlapping:
         raise ValueError(
-            f"found {_plural(len(overlapping), 'application')} covering {HOSTNAME} beyond its "
-            f"exact hostname: {'; '.join(overlapping)}; nothing done"
+            f"found {_plural(len(overlapping), 'application')} covering {HOSTNAME} beyond the "
+            f"login's own addresses: {'; '.join(overlapping)}; nothing done"
         )
     others = [app for app in on_apex if app.get("name") != APP_NAME]
     if len(on_apex) > 1 or others:
@@ -402,15 +415,16 @@ def check_recorded(kind: str, name: str, resource_id: str, resource: Mapping[str
     private = [d for d in destinations if not isinstance(d, dict) or d.get("type") != "public"]
     if private:
         raise ValueError(f"{where}: has a destination that is not a public hostname; nothing done")
+    if _is_login(resource):
+        return
     if len(destinations) != 1:
         raise ValueError(
             f"{where}: has {_plural(len(destinations), 'destination')}, expected one; nothing done"
         )
-    if _app_uris(resource) != [HOSTNAME]:
-        raise ValueError(
-            f"{where}: protects {', '.join(_app_uris(resource)) or 'nothing'}, expected only "
-            f"{HOSTNAME}; nothing done"
-        )
+    raise ValueError(
+        f"{where}: protects {', '.join(_app_uris(resource)) or 'nothing'}, expected only "
+        f"{HOSTNAME}; nothing done"
+    )
 
 
 # ---------------------------------------------------------------- the policy ownership check
@@ -651,7 +665,7 @@ def write_full_secret(addresses: Sequence[str], api_base: str) -> None:
         )
 
 
-def run(client: api.Client, config: Config, apply: bool) -> None:
+def run(client: api.Client, config: Config, apply: bool, whole_site: bool = False) -> None:
     base = f"/accounts/{config.account_id}/access"
     providers = _read_list(client, base, "identity_providers")
     tokens = _read_list(client, base, "service_tokens")
@@ -677,7 +691,12 @@ def run(client: api.Client, config: Config, apply: bool) -> None:
     for step in plan(existing, desired, config.recorded):
         ids[step.name] = _execute(client, base, step, apply, current[step.name])
 
-    app_body = build_app(otp_id, ids[SMOKE_NAME] or PENDING_ID, ids[TESTERS_NAME] or PENDING_ID)
+    app_body = build_app(
+        otp_id,
+        ids[SMOKE_NAME] or PENDING_ID,
+        ids[TESTERS_NAME] or PENDING_ID,
+        (HOSTNAME,) if whole_site else LOGIN_URIS,
+    )
     recorded_app = current[APP_NAME]
     existing_app = [recorded_app] if recorded_app is not None else []
     (app_step,) = plan(existing_app, [app_body], config.recorded)
@@ -710,6 +729,11 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument(
         "--apply", action="store_true", help="write the policies, the app and the secret"
     )
+    parser.add_argument(
+        "--whole-site",
+        action="store_true",
+        help="put the login in front of every page, the landing and pricing pages too",
+    )
     parser.add_argument("--api-base", help="Cloudflare API base URL (else CLOUDFLARE_API_BASE)")
     args = parser.parse_args(argv)
 
@@ -724,7 +748,7 @@ def main(argv: list[str] | None = None) -> int:
         return api.EXIT_SETTINGS
 
     try:
-        run(client, config, args.apply)
+        run(client, config, args.apply, args.whole_site)
     except (api.CloudflareError, SecretError, ValueError) as error:
         print(_scrub(client, str(error)), file=sys.stderr)
         return api.EXIT_API

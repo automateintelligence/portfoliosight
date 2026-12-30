@@ -50,6 +50,13 @@ export function HelpText({ blocks, menuMax, onSection }: { blocks: Block[]; menu
         </button>
       );
     }
+    if ("link" in block) {
+      return (
+        <a key={i} className="btn" href={block.link}>
+          {block.label}
+        </a>
+      );
+    }
     return (
       <details key={i} className="help-fold">
         <summary>{block.fold}</summary>
