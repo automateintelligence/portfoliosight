@@ -13,6 +13,10 @@
 # ssh's stdin, into ~/.secrets/portfoliosight.env with mode 600. The mail keys and the share
 # test recipient must be present on the laptop but are never copied. Only key names are printed.
 #
+# It replaces the host's whole file (issue #279: change single lines instead). So it refuses, and
+# changes nothing, unless every line there is a comment, blank, or one of the four keys with a
+# plain value. The new file takes the old one's place only after all of it has arrived.
+#
 # The host is --host, else PS_KS001_SSH_HOST from the environment, else from the env file.
 set -euo pipefail
 
@@ -96,10 +100,44 @@ if [ -z "${host}" ]; then
   exit 3
 fi
 
+# Runs on the host. Any doubt (other line, link, unreadable file, short input) ends before the mv.
+IFS= read -r -d '' remote << 'REMOTE' || true
+umask 077
+dir=~/.secrets
+file="$dir/portfoliosight.env"
+keys="CLOUDFLARE_ACCOUNT_ID|CLOUDFLARE_R2_ACCESS_KEY_ID|CLOUDFLARE_R2_SECRET_ACCESS_KEY|PS_GATE_SECRET"
+chars="[A-Za-z0-9_./+=:@%,-]*"
+mkdir -p "$dir" || exit 1
+new=$(mktemp "$dir/.portfoliosight.env.XXXXXX") || exit 1
+trap 'rm -f "$new"' EXIT
+trap 'exit 1' HUP INT TERM
+cat > "$new" || exit 1
+lines=$(wc -l < "$new") || exit 1
+[ "$lines" -eq 4 ] || {
+  echo "the settings did not all arrive on the host; nothing copied" >&2
+  exit 5
+}
+if [ -e "$file" ] || [ -L "$file" ]; then
+  other=0
+  if [ -f "$file" ] && [ ! -L "$file" ]; then
+    cr=$(printf '\r')
+    key="(export[[:blank:]]+)?($keys)=($chars|\"$chars\"|'$chars')[[:blank:]]*"
+    # only printable ASCII in a comment: any other byte could end the line for another reader
+    LC_ALL=C grep -qvE "^[[:blank:]]*($key|#[[:print:][:blank:]]*)?$cr?\$" "$file" 2> /dev/null
+    other=$?
+  fi
+  # grep -v: 1 means no other line; 0 means there is one; above 1 means it could not read the file
+  [ "$other" -eq 1 ] || {
+    echo "the settings file on the host holds other settings, or could not be checked (issue #279); nothing copied" >&2
+    exit 4
+  }
+fi
+mv -f "$new" "$file"
+REMOTE
+
 # The values travel on stdin only; the remote command line holds no value.
-# shellcheck disable=SC2016  # ~ is meant to expand on the host
 for key in "${HOST_KEYS[@]}"; do
   printf '%s=%s\n' "${key}" "$(read_setting "${key}")"
-done | ssh "${host}" 'umask 077 && mkdir -p ~/.secrets && cat > ~/.secrets/portfoliosight.env && chmod 600 ~/.secrets/portfoliosight.env'
+done | ssh "${host}" "${remote}"
 
 echo "copied to the host: ${HOST_KEYS[*]}"
