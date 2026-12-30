@@ -11,9 +11,10 @@ Why: A-PS-66 demanded the browser check on `/` for everyone, so it failed on the
 
 | Part | Before | After |
 |---|---|---|
-| Must be challenged | `GET /`, `GET /api/presets` | `GET /api/presets`, two app files; `GET /` and `/pricing` with a login cookie (`ps_login`, `ps_session`); `POST` to `/`, `/pricing` and the form's `/request-access` |
-| Must be open | nothing | `GET` of the four public addresses, with no app page, no app file and no data |
-| With the key, and the rule's own settings | as is | unchanged |
+| Must be challenged | `GET /`, `GET /api/presets` | 16 requests: `GET /api/presets` and two app files; `POST` to the form's `/request-access` and to the four public addresses; `GET` of those four with a login cookie (`ps_login`, `ps_session`) |
+| Must be open | nothing | `GET` and `HEAD` of the four public addresses: the right page or picture, no app, no API address, no script but Cloudflare's own |
+| The rule at Cloudflare | on, a browser check, tests the key | also: its text is exactly the approved one |
+| With the key | as is | unchanged |
 
 Weaker in one place only: `GET /` without a login, which the owner opened.
 
@@ -31,11 +32,17 @@ these three reported after the edit, intact after the refreeze. `conductor gate 
 | Public addresses | not there | pass |
 | With the key | fail | fail, not changed |
 
-Against a stand-in for the edge, the check fails when any one of the ten closed requests is let through, and
-when any one of the four public addresses is challenged or serves the app page.
+Against a stand-in for the edge, the check fails when any one of the 16 closed requests is let through, when
+any one of the 8 public requests is challenged, when a page is the app, an error page or names the API, when a
+picture is another one, and when the rule is wider than approved.
 
 ## Still red: the part with the key
 
 `GET /api/presets` with only the key answers 302 to Cloudflare's login, because the tester login guards
 `/api/`. That is another cause, not covered by PS-UI-Q17, so this change leaves it. A-PS-66 as a whole stays
 red until it is decided.
+
+## Another locked check with the same conflict: A-PS-61
+
+It demands 403 on `/` without a key, which PS-UI-Q17 opened. The approval of this change does not name it, so
+it is not changed. It needs its own decision. (Read in its code; not run for this change.)

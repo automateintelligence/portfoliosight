@@ -1,10 +1,10 @@
 """A-PS-66 — a headerless request is Managed-Challenged at the edge, except on the public pages.
 
-Claim: without the `x-ps-gate` header, a request to the API, to an app file, to `/` or `/pricing`
-with a login cookie, or a POST (the form too) receives HTTP 403 with `cf-mitigated: challenge`. Only
-`GET` of `/`, `/pricing` and the two landing pictures without a login is open (owner, PS-UI-Q17,
-2026-12-30), and it carries no app page and no data. With the header, `/` and `/api/presets` receive
-neither the challenge nor the preview page.
+Claim: without the `x-ps-gate` header, a request to the API or an app file, every POST (the form
+too), and a public address with a login cookie receive HTTP 403 with `cf-mitigated: challenge`. Only
+`GET` and `HEAD` of `/`, `/pricing` and the two landing pictures without a login are open (owner,
+PS-UI-Q17, 2026-12-30), and they carry no app page and no data. The live rule is exactly the approved
+one. With the header, `/` and `/api/presets` receive neither the challenge nor the preview page.
 
 Runs from the laptop against production with the standard library only. Needs `PS_GATE_SECRET`
 and `CLOUDFLARE_API_TOKEN` in the environment; a missing variable is a failure naming it.
@@ -30,9 +30,11 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 
+ROOT = Path(__file__).resolve().parents[3]
 SITE = "https://portfoliosight.ai"
 API = "https://api.portfoliosight.ai"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
@@ -243,27 +245,43 @@ def _assert_challenged(resp: _Resp, what: str) -> None:
 
 
 def test_a_ps_66_dependency_rule_ps_challenge_site_is_enabled():
-    _env("PS_GATE_SECRET")
+    secret = _env("PS_GATE_SECRET")
     rule = _require_rule("ps-challenge-site", "http_request_firewall_custom", "managed_challenge")
     keyed_on_header = "x-ps-gate" in str(rule.get("expression") or "")
     assert keyed_on_header, "rule ps-challenge-site does not test the x-ps-gate header"
+    # Compared apart from the assert: the expression holds the secret and must not be printed.
+    as_approved = rule.get("expression") == RULE % secret
+    assert as_approved, "the expression of ps-challenge-site is not the approved one (spec 9.4)"
 
 
-# (method, path, Cookie header). The cookies are no login: their names alone must keep the check.
+PUBLIC_PAGES = ("/", "/pricing")
+PUBLIC_PICTURES = ("/landing-chart.png", "/landing-chart-phone.png")
+PUBLIC = PUBLIC_PAGES + PUBLIC_PICTURES
+# The cookies are no login: their names alone must keep the check.
+LOGIN_COOKIES = ("ps_login=x", "ps_session=x")
+# (method, path, Cookie header)
 CLOSED = (
     ("GET", "/api/presets", ""),
     ("GET", "/index.html", ""),
     ("GET", "/assets/index.js", ""),
-    ("GET", "/", "ps_login=x"),
-    ("GET", "/", "ps_session=x"),
-    ("GET", "/pricing", "ps_login=x"),
-    ("GET", "/pricing", "ps_session=x"),
-    ("POST", "/", ""),
-    ("POST", "/pricing", ""),
     ("POST", "/request-access", ""),
+    *(("POST", path, "") for path in PUBLIC),
+    *(("GET", path, cookie) for path in PUBLIC for cookie in LOGIN_COOKIES),
 )
-PUBLIC_PAGES = ("/", "/pricing")
-PUBLIC_PICTURES = ("/landing-chart.png", "/landing-chart-phone.png")
+# The rule's whole expression (spec 9.4 and `scripts/cloudflare_rules.py`), around the gate secret.
+RULE = (
+    '(http.host in {"portfoliosight.ai" "www.portfoliosight.ai"}) and '
+    'not any(http.request.headers["x-ps-gate"][*] == "%s") and '
+    'not (http.request.method in {"GET" "HEAD"} and http.request.uri.path in '
+    '{"/" "/pricing" "/landing-chart.png" "/landing-chart-phone.png"} '
+    'and not http.cookie contains "ps_login=" and not http.cookie contains "ps_session=")'
+)
+# What only this page has, so that an error page or the other page does not pass for it.
+PAGE_MARK = {"/": 'src="/landing-chart.png"', "/pricing": '<form id="request"'}
+SCRIPT = re.compile(r"<script[^>]*>", re.IGNORECASE)
+EDGE_SCRIPT = (
+    'src="https://static.cloudflareinsights.com/'  # Cloudflare adds its own statistics script
+)
 
 
 def test_a_ps_66_headerless_requests_are_challenged_at_the_edge():
@@ -276,31 +294,41 @@ def test_a_ps_66_headerless_requests_are_challenged_at_the_edge():
         body = b"" if method == "POST" else None
         _assert_challenged(_reached(_http(method, SITE + path, headers, body), what), what)
         checked += 1
-    assert checked == 10
+    assert checked == 16
 
 
 def test_a_ps_66_the_public_pages_are_open_and_hold_no_app_and_no_data():
     checked = 0
-    for path in PUBLIC_PAGES + PUBLIC_PICTURES:
-        what = f"headerless GET {path}"
-        resp = _reached(_http("GET", SITE + path), what)
-        assert resp.status == 200, f"{what}: status {resp.status}, expected 200"
-        assert "cf-mitigated" not in resp.headers, f"{what}: was challenged"
-        assert "x-ps-source" not in resp.headers, f"{what}: carries API data"
-        kind = resp.headers.get("content-type", "")
-        if path in PUBLIC_PICTURES:
-            assert kind == "image/png", f"{what}: content-type {kind!r}, expected image/png"
-            assert resp.body.startswith(b"\x89PNG\r\n"), f"{what}: the body is not a PNG"
-        else:
-            lowered = resp.text.lower()
-            assert kind.startswith("text/html"), f"{what}: content-type {kind!r}, expected HTML"
-            assert "portfoliosight" in " ".join(TITLE.findall(lowered)), f"{what}: wrong page"
-            assert not CHALLENGE_BODY.search(resp.text), f"{what}: a challenge page was served"
-            assert "private preview" not in lowered, f"{what}: the preview page was served"
-            for marker in ("chart-canvas", 'id="root"', "/assets/"):
-                assert marker not in lowered, f"{what}: the app page was served ({marker})"
-        checked += 1
-    assert checked == 4
+    for method in ("GET", "HEAD"):
+        for path in PUBLIC:
+            what = f"headerless {method} {path}"
+            resp = _reached(_http(method, SITE + path), what)
+            assert resp.status == 200, f"{what}: status {resp.status}, expected 200"
+            assert "cf-mitigated" not in resp.headers, f"{what}: was challenged"
+            assert "x-ps-source" not in resp.headers, f"{what}: carries API data"
+            kind = resp.headers.get("content-type", "")
+            expected = "text/html" if path in PUBLIC_PAGES else "image/png"
+            assert kind.startswith(expected), f"{what}: content-type {kind!r}, expected {expected}"
+            if method == "HEAD":
+                assert resp.body == b"", f"{what}: a body was served"
+            elif path in PUBLIC_PICTURES:
+                approved = (ROOT / "web" / "public" / path[1:]).read_bytes()
+                assert resp.body == approved, f"{what}: not the picture in web/public"
+            else:
+                _assert_public_page(resp, path, what)
+            checked += 1
+    assert checked == 8
+
+
+def _assert_public_page(resp: _Resp, path: str, what: str) -> None:
+    text = resp.text
+    assert PAGE_MARK[path] in text, f"{what}: not the expected page (no {PAGE_MARK[path]})"
+    assert not CHALLENGE_BODY.search(text), f"{what}: a challenge page was served"
+    assert "private preview" not in text.lower(), f"{what}: the preview page was served"
+    for marker in ("chart-canvas", 'id="root"', "/assets/", "/api/"):
+        assert marker not in text, f"{what}: the app page or an API address was served ({marker})"
+    foreign = [tag for tag in SCRIPT.findall(text) if EDGE_SCRIPT not in tag]
+    assert not foreign, f"{what}: {len(foreign)} script(s) of its own"
 
 
 def test_a_ps_66_with_the_header_neither_challenge_nor_preview():

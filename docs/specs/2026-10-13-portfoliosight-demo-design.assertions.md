@@ -1580,23 +1580,26 @@ Phase 4 · prod
 
 ### A-PS-66 — a headerless request is Managed-Challenged at the edge, except on the public pages
 Phase 4 · prod (depends on the WAF rule `ps-challenge-site`, which the build creates with the widened token; report blocked, not failed, if the token's `Zone WAF Edit` is withdrawn)
-- **Claim.** Without the `x-ps-gate` header, a request to the API, to an app file, to `/` or
-  `/pricing` with a login cookie, and every `POST`, the request form included, receives HTTP 403 with
-  `cf-mitigated: challenge`. Only `GET` of `/`, `/pricing` and the two landing pictures without a login
-  is open (owner, PS-UI-Q17, 2026-12-30), and it carries no app page and no data. With the header, `/`
-  and `/api/presets` receive neither the challenge nor the preview page.
+- **Claim.** Without the `x-ps-gate` header, a request to the API or an app file, every `POST`, the
+  request form included, and a public address with a login cookie receive HTTP 403 with
+  `cf-mitigated: challenge`. Only `GET` and `HEAD` of `/`, `/pricing` and the two landing pictures
+  without a login are open (owner, PS-UI-Q17, 2026-12-30), and they carry no app page and no data. The
+  live rule is exactly the approved one. With the header, `/` and `/api/presets` receive neither the
+  challenge nor the preview page.
 - **Setup.** A cookieless HTTP client (no Playwright context reuse); the zone's rulesets listed
   through the Cloudflare API with the token to confirm the rule exists and is enabled (this is
   the dependency check, recorded in the test output).
-- **Observation.** Headerless on the ten closed requests: status 403, header `cf-mitigated:
-  challenge`, body is Cloudflare's challenge page (contains `cf-chl` or `challenge-platform`), **no**
-  `x-ps-source` and no "private preview" text (the Worker was never reached), no JSON. Headerless on
-  the four public addresses: status 200, no challenge, the page's `<title>` or a PNG, no
-  `x-ps-source`. With header: `/` gives status 200 and the page's `<title>` or `chart-canvas` marker,
-  `/api/presets` gives the presets; no `cf-mitigated` header. **Must-not-contain:** a 200 for a
-  headerless request that is not on the public list; the app page, its files or data without the
-  header. Fail = any.
-- **Kind.** example (ten closed and four public requests; two paths with the header).
+- **Observation.** The rule's expression equals spec 9.4's (compared without printing it: it holds the
+  secret). Headerless on the sixteen closed requests: status 403, header `cf-mitigated: challenge`, body
+  is Cloudflare's challenge page (contains `cf-chl` or `challenge-platform`), **no** `x-ps-source` and
+  no "private preview" text (the Worker was never reached), no JSON. Headerless `GET` and `HEAD` on the
+  four public addresses: status 200, no challenge, no `x-ps-source`; the landing page with its picture,
+  the pricing page with its form, and the pictures byte for byte as in `web/public`. With header: `/`
+  gives status 200 and the page's `<title>` or `chart-canvas` marker, `/api/presets` gives the presets;
+  no `cf-mitigated` header. **Must-not-contain:** a 200 for a headerless request that is not on the
+  public list; on a public page the app, an app file, an API address or a script other than
+  Cloudflare's own. Fail = any.
+- **Kind.** example (sixteen closed and eight public requests; two paths with the header).
 
 ### A-PS-67 — a headerless request to `api.portfoliosight.ai` is blocked at the edge, before the origin
 Phase 4 · prod (depends on the WAF rule `ps-block-api-direct`; same dependency note as A-PS-66)
