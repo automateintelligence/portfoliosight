@@ -303,6 +303,7 @@ test("the open Funds sidebar ends inside the first screen at every desktop width
       return box.y + box.height;
     };
     await expect.poll(bottom, { message: `${width} px wide: the sidebar's end` }).toBeLessThanOrEqual(900);
+    expect(await page.evaluate(() => window.scrollY), `${width} px wide: not scrolled`).toBe(0);
   }
 });
 
