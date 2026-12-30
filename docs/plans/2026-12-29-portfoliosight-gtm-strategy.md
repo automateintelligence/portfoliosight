@@ -9,7 +9,7 @@ Date: 2026-12-29. Status: draft for Jeff. Internal. This document sends, posts a
 
 ## 1. The strategy
 
-1. **Who:** anyone who is deciding on an allocation, for a new account or to change an old one. An allocation is how money is split between investments, such as stocks, bonds and real estate.
+1. **Who:** anyone who is deciding on an allocation, for a new account or to change an old one. An allocation is how money is split between investments, such as stocks and bonds.
 2. **Problem:** they cannot see what each choice has meant in good years and bad years, so they freeze and choose nothing.
 3. **Offer:** a free page that takes their own list of funds and shows, from real price history, how mixes of those funds behaved at each level of risk. It is education, not advice.
 4. **How they find us:** today only by Jeff's personal invitation. After launch: plain long pages that answer allocation questions, short posts that point to those pages, and one community that Jeff answers by hand. A quarterly email then keeps the name in front of subscribers.
