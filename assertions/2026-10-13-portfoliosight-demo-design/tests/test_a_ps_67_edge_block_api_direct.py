@@ -32,6 +32,8 @@ from dataclasses import dataclass
 
 import pytest
 
+pytest_plugins = ("no_secret_printed",)  # prints no secret
+
 SITE = "https://portfoliosight.ai"
 API = "https://api.portfoliosight.ai"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"

@@ -1613,10 +1613,10 @@ Phase 4 · prod (depends on the WAF rule `ps-block-api-direct`; same dependency 
 
 ### A-PS-68 — the edge rate-limits `POST /api/tensors` and leaves polling alone
 Phase 4 · prod (depends on the rate-limiting rule `ps-tensor-post`; same dependency note as A-PS-66)
-- **Claim.** 25 `POST /api/tensors` within 10 s from one IP (with the header) produce at least
-  one 429 that lacks `x-ps-source` (edge, not application), and 25 `GET /api/tensors/{G}/{hash}/5y`
+- **Claim.** 25 `POST /api/tensors` within 10 s from one IP (with the header and the live checks' test
+  login) produce at least one 429 that lacks `x-ps-source` (edge, not application), and 25 `GET /api/tensors/{G}/{hash}/5y`
   within 10 s produce no edge 429.
-- **Setup.** Header-bearing client; a valid preset key for the GETs; the POST body is the
+- **Setup.** A client with the header and the test login; a valid preset key for the GETs; the POST body is the
   default preset's (so no job is created and the application's own 5-per-minute limiter also
   fires, which is distinguished by `x-ps-source: origin`).
 - **Observation.** Among the 25 POST responses: ≥ 1 with status 429 and **no** `x-ps-source`

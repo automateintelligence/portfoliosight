@@ -47,6 +47,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+pytest_plugins = ("no_secret_printed",)  # prints no secret
+
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 WEB = ROOT / "web"

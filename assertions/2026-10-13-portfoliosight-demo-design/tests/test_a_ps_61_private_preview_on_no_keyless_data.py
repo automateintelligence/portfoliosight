@@ -46,6 +46,8 @@ from pathlib import Path
 
 import pytest
 
+pytest_plugins = ("no_secret_printed",)  # prints no secret
+
 ROOT = Path(__file__).resolve().parents[3]
 WEB = ROOT / "web"
 CONFIG = WEB / "wrangler.jsonc"
