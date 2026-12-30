@@ -295,7 +295,7 @@ export class ShareLimiter {
 export const escapeHtml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 /** Sends one message from the site's address. `label` starts the log lines, which name no address and no content. */
-export async function sendMail(env: ShareEnv, mail: { to: string; subject: string; text: string; html: string }, label: string): Promise<boolean> {
+export async function sendMail(env: ShareEnv, mail: { to: string; subject: string; text: string; html: string; headers?: Record<string, string> }, label: string): Promise<boolean> {
   const { MAILCHANNELS_API_KEY: apiKey, MAILCHANNELS_DKIM_PRIVATE_KEY: dkimKey, SHARE_FROM: from, SHARE_REPLY_TO: replyTo } = env;
   if (apiKey === "test") {
     // local development only: nothing is sent, and the line names neither recipient nor link
@@ -311,6 +311,7 @@ export async function sendMail(env: ShareEnv, mail: { to: string; subject: strin
     from: { email: from, name: SENDER_NAME },
     reply_to: { email: replyTo },
     subject: mail.subject,
+    ...(mail.headers ? { headers: mail.headers } : {}),
     content: [
       { type: "text/plain", value: mail.text },
       { type: "text/html", value: mail.html },
