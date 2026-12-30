@@ -129,7 +129,8 @@ export function isOpenRoute(method: string, pathname: string): boolean;         
 **Files:** modify `web/src/help/pages.ts:133-142`, its unit test, `web/e2e/smoke.spec.ts` (add DoD-32), `scripts/smoke.sh` (its count), `README.md`, `ROADMAP.md`; create `web/e2e/local/pricing.spec.ts` (serves the Worker's page HTML, no network).
 
 - [ ] **Step 1: failing tests**
-  - "Free and planned versions" in Help links to `/pricing`.
+  - "Free and planned versions" in Help has a "See pricing" button that opens `/pricing`.
+  - The top bar has a "Pricing" item that opens `/pricing`, at each width and in each look (owner, 2026-12-29). `web/src/App.tsx` changes for it.
   - At 390, 1024 and 1366 px: no sideways scroll; each "Request access" goes to the form with its version chosen; the form can be filled and sent with the keyboard.
   - DoD-32, live, no login token: `GET /pricing` 200; a POST with a wrong Origin 403 with the Worker's own answer (proves the door without storing); `/`, `/api/presets`, `/pricing/x` and `/admin/requests` do not answer 200 (M1).
 - [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** PASS. **Step 5:** pictures at 390 and 1366 px, empty, filled, sent and refused, to the owner. Commit.

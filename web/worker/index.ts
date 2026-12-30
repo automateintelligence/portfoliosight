@@ -1,18 +1,20 @@
 // The PortfolioSight Worker (spec §9.3). Every request runs it, in this order:
 //
 //   1. host: `www` is redirected to the apex, any other host is a 404;
-//   2. the gate: while `PS_LOGIN` is "access", a valid Cloudflare Access assertion (access.ts,
+//   2. the two routes open to everyone, `GET /pricing` and `POST /api/access-requests` (pricing.ts);
+//   3. the gate: while `PS_LOGIN` is "access", a valid Cloudflare Access assertion (access.ts,
 //      otp-login spec 4.5) and nothing else; otherwise the private preview (spec §9.6): without
 //      a credential, a static 403 page and nothing else;
-//   3. `/api/*`: reads come straight from R2; `POST /api/tensors`, `POST /api/range`,
+//   4. `/api/*`: reads come straight from R2; `POST /api/tensors`, `POST /api/range`,
 //      `GET /api/health` and a tensor that R2 does not hold are forwarded to the origin (with
 //      `x-ps-tier: admin` only for a verified admin cookie, engines spec §6.2, or a verified
 //      address of the full level, access levels spec 4);
 //      `POST /api/share`, `GET /api/tier` and `/api/ticker-requests` (a POST records tickers
 //      people asked for that the site does not serve; a GET lists them for an admin and is a
 //      404 for anyone else) are handled here; every other `/api/` path or method is a 404;
-//   4. a page request with `?admin=` sets or clears the admin cookie and redirects (admin.ts);
-//   5. everything else is a static asset.
+//   5. a page request with `?admin=` sets or clears the admin cookie and redirects (admin.ts);
+//   6. the owner's list of access requests under `/admin/requests` (requestsAdmin.ts);
+//   7. everything else is a static asset.
 //
 // The host check comes first so that a foreign host learns nothing (not even that a preview
 // exists) and the gate header is only ever honoured on the apex.
@@ -22,12 +24,15 @@
 
 import { accessRefusal, forAssets, verifyAccess, type AccessEnv } from "./access";
 import { adminLink, isAdmin, menuMax, serveTier, TIER_HEADER, tierOf, type AdminEnv } from "./admin";
+import { AccessRequests } from "./accessRequests";
+import { handleAccessRequest, isOpenRoute, PRICING_PATH, pricingPage } from "./pricing";
 import { isPreviewOn, previewGate } from "./preview";
+import { handleRequestsAdmin, isRequestsAdmin } from "./requestsAdmin";
 import { handleShare, jsonError, readBodyLimited, ShareLimiter, type ShareEnv, type ShareLimiterFn } from "./share";
 import { handleTickerRequest, listTickerRequests, TickerRequests, type ServedIdsFn, type TickerRecorderFn } from "./tickerRequests";
 
-// wrangler binds SHARE_LIMITER and TICKER_REQUESTS to these classes by name
-export { ShareLimiter, TickerRequests };
+// wrangler binds SHARE_LIMITER, TICKER_REQUESTS and ACCESS_REQUESTS to these classes by name
+export { AccessRequests, ShareLimiter, TickerRequests };
 
 export interface Env extends ShareEnv, AdminEnv, AccessEnv {
   API_ORIGIN: string;
@@ -38,6 +43,7 @@ export interface Env extends ShareEnv, AdminEnv, AccessEnv {
   ASSETS: Fetcher;
   SHARE_LIMITER: DurableObjectNamespace;
   TICKER_REQUESTS: DurableObjectNamespace;
+  ACCESS_REQUESTS: DurableObjectNamespace;
 }
 
 const APEX_HOST = "portfoliosight.ai";
@@ -262,12 +268,14 @@ async function accessGate(request: Request, env: Env, isApi: boolean): Promise<G
 }
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if (url.hostname === WWW_HOST) {
       return new Response(null, { status: 301, headers: { location: `https://${APEX_HOST}${url.pathname}${url.search}` } });
     }
     if (url.hostname !== APEX_HOST) return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+
+    if (isOpenRoute(request.method, url.pathname)) return url.pathname === PRICING_PATH ? pricingPage(request) : handleAccessRequest(request, env, ctx);
 
     const isApi = url.pathname === "/api" || url.pathname.startsWith("/api/");
     const gate: Gate = env.PS_LOGIN === "access" ? await accessGate(request, env, isApi) : { refusal: await previewGate(request, env), email: null };
@@ -275,6 +283,7 @@ export default {
     if (response === null) {
       if (!isApi) {
         const link = request.method === "GET" || request.method === "HEAD" ? await adminLink(request, env) : null;
+        if (link === null && isRequestsAdmin(url.pathname)) return handleRequestsAdmin(request, env);
         return link ?? env.ASSETS.fetch(env.PS_LOGIN === "access" ? forAssets(request) : request);
       }
       try {

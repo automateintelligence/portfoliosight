@@ -47,7 +47,8 @@ Prices are planned and may change. Historical math, not investment advice.
 After sending: "Thank you. We read every request and will write to you." The answer is the same for a
 new address, a repeated one and one that already has access, so the form tells nobody who is a tester.
 
-The intro's "Free and planned versions" links to this page once it is live.
+Two places on the site open this page once it is live (owner, 2026-12-29): a "Pricing" item in the top
+bar, and a "See pricing" button in Help under "Free and planned versions".
 
 ## 3. Approaches
 
