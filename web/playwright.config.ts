@@ -41,8 +41,8 @@ export default defineConfig({
   projects: [
     { name: "local-desktop", testDir: "e2e/local", testIgnore: /screenshots\.spec\.ts/, use: desktop },
     // Checks of desktop-only layout (the strip's bar, the sidebar) carry @desktop-only in their title.
-    // intro.spec.ts and pricing.spec.ts set each width themselves, the phone's too, so they run once, on the desktop project.
-    { name: "local-phone", testDir: "e2e/local", testIgnore: /(screenshots|intro|pricing)\.spec\.ts/, grepInvert: /@desktop-only/, use: phone },
+    // intro.spec.ts, pricing.spec.ts and sign-in.spec.ts set each width themselves, the phone's too, so they run once, on the desktop project.
+    { name: "local-phone", testDir: "e2e/local", testIgnore: /(screenshots|intro|pricing|sign-in)\.spec\.ts/, grepInvert: /@desktop-only/, use: phone },
     { name: "shots-desktop", testDir: "e2e/local", testMatch: /screenshots\.spec\.ts/, use: desktop },
     // The owner-feedback views are desktop views; the phone project takes the first screens only.
     { name: "shots-phone", testDir: "e2e/local", testMatch: /screenshots\.spec\.ts/, grepInvert: /owner feedback 1 views/, use: phone },

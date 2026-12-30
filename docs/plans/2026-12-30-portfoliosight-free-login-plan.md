@@ -2,7 +2,7 @@
 
 **Goal:** who fills in the form is in the free app after one mailed code.
 
-**Architecture:** the Worker renders the pages and checks sessions; one Durable Object holds codes, tries and
+**Architecture:** the Worker renders the pages and checks sessions; the Durable Object of the access requests also holds codes, tries and
 sessions; the app calls `/free/api` when the free cookie is there. Cloudflare's login keeps `/login`, `/api` and
 `/admin`.
 
@@ -29,17 +29,17 @@ sessions; the app calls `/free/api` when the free cookie is there. Cloudflare's 
 ### Task 1: the store
 
 **Files:** create `web/worker/freeLogin.ts`; test `web/tests/worker-free-login.test.ts` (SQLite helper as in
-`worker-pricing.test.ts`); modify `web/wrangler.jsonc` (binding, migration), `web/worker/index.ts` (export).
+`worker-pricing.test.ts`); modify `web/worker/accessRequests.ts` (the tables, delete a whole person).
 
 **Interfaces, produces:**
 - `askCode(ns, {email, ip}) -> {result: "sent", code, ticket} | {result: "paused" | "limited" | "failed"}`
 - `tryCode(ns, {ticket, code}) -> {result: "in", session, email} | {result: "wrong" | "over" | "failed"}`
 - `sessionEmail(ns, session) -> string | null`, `endSession(ns, session)`, `forget(ns, email)` (sessions and open codes)
 
-- [ ] Tests first: each limit of the spec at its last allowed and first refused value; forty tries at once; one use;
+- [x] Tests first: each limit of the spec at its last allowed and first refused value; forty tries at once; one use;
   another browser's request and wrong tries leave a person's code alone; both daily shares; ticket of another browser; 15 minutes; 30 days; stored rows hold no clear value;
   rows older than their use are removed.
-- [ ] Implement, pass, commit.
+- [x] Implement, pass, commit.
 
 ### Task 2: who may come in
 
@@ -48,33 +48,33 @@ sessions; the app calls `/free/api` when the free cookie is there. Cloudflare's 
 `testers.txt`, beside `PS_FULL_EMAILS`); tests beside each.
 
 **Produces:** `mayEnter(env, email) -> boolean`: a request row, the tester list or the full list. Fail closed.
-The owner's Delete removes every row of that address and calls `forget`. The script refuses a domain rule.
+The owner's Delete removes every row of that address and calls `forget`. A domain in Cloudflare's rule goes into the tester list as `@example.org`.
 
-- [ ] Tests first, implement, pass, commit.
+- [x] Tests first, implement, pass, commit.
 
 ### Task 3: pages
 
 **Files:** create `web/worker/signIn.ts`; modify `web/worker/pricing.ts` (after a new or repeated request: code
-page), `web/worker/landing.ts` (Sign In goes to `/signin`), `web/worker/index.ts` (allow list, `/signout`).
+page), `web/worker/landing.ts` (Sign In goes to `/signin`), `web/worker/index.ts` (allow list, `/logout`).
 
-- [ ] Tests first: S1, F1, F2, M2 (same body, status and cookies for a listed and an unknown address, also at a limit and when the mail fails), M4, wrong Origin
+- [x] Tests first: S1, F1, F2, M2 (same body, status and cookies for a listed and an unknown address, also at a limit and when the mail fails), M4, wrong Origin
   refused, the view of a shared link kept through the sign-in.
-- [ ] Implement, pass, commit.
+- [x] Implement, pass, commit.
 
 ### Task 4: the app and its API with a free session
 
-**Interfaces:** `Access = {mode: "cloudflare" | "free", email, tier}` is made once at the entry and passed to every
-handler in place of the cookies.
+**Interfaces:** the level (`Tier`) is decided once at the entry and passed to every handler in place of the
+cookies.
 
 **Files:** modify `web/worker/index.ts` (`/free/api/*` to the same `handleApi`, level from the lists, never admin),
 `web/worker/tickerRequests.ts` (no list there), `web/src/api/http.ts` (address base), `web/src/App.tsx` and
 `web/src/sections/Settings.tsx` (Sign out address), `scripts/cloudflare_rules.py` (the public home page
 only without `ps_session` too; the tensor limit covers `/free/api/tensors`).
 
-- [ ] Tests first: M1 with every known address and spelling, M3, M5, recall after a deleted request with a warm browser cache, a new request after it,
+- [x] Tests first: M1 with every known address and spelling, M3, M5, recall after a deleted request with a warm browser cache, a new request after it,
   full level, a real admin cookie beside a free session (`?admin=`, list, CSV, delete), mixed cookies, tensor addresses
   returned by the API and polled.
-- [ ] Implement, pass, commit.
+- [x] Implement, pass, commit.
 
 ### Task 5: proof and going live
 

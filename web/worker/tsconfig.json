@@ -12,5 +12,5 @@
     "noEmit": true,
     "types": ["@cloudflare/workers-types", "node"]
   },
-  "include": [".", "../src/state/url.ts", "../tests/worker-*.test.ts", "../e2e/local/pricing.spec.ts"]
+  "include": [".", "../src/state/url.ts", "../tests/worker-*.test.ts", "../e2e/local/pricing.spec.ts", "../e2e/local/sign-in.spec.ts"]
 }

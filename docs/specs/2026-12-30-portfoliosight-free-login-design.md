@@ -1,6 +1,6 @@
 # PortfolioSight free access after the form: design spec
 
-Status: draft, waits for the owner's yes. Decided so far: the free version gets a login of its own with a
+Status: approved by the owner on 2026-12-30, testers use the new Sign In too. Decided before: the free version gets a login of its own with a
 code by mail (PS-UI-Q18, a), after KnowledgeSight's pattern (owner, 2026-12-30). Plan:
 `docs/plans/2026-12-30-portfoliosight-free-login-plan.md`. Builds on
 `docs/specs/2026-12-29-portfoliosight-pricing-page-design.md` (landing page, form) and
@@ -33,8 +33,8 @@ The mail: subject "123456 is your PortfolioSight code", the code, "valid for 15 
 | Everyone, today's testers too | The new Sign In page |
 | The owner's pages: `/admin/requests` and the admin link | Cloudflare's login, as today, at `/login` |
 
-Testers keep their level: an address on the full list gets 100 tickers. Both address files are read; the
-domain list of Cloudflare's rule is empty today, and the script refuses to go on if it is not.
+Testers keep their level: an address on the full list gets 100 tickers. Both address files
+and the domain list of Cloudflare's rule count here too.
 
 One browser has one login. The new sign-in ends an old one of Cloudflare in the site's cookies, and `/login`
 ends a free session. **Sign out** ends both.
@@ -49,7 +49,8 @@ ends a free session. **Sign out** ends both.
 
 ## 5. How it works
 
-- **Store:** a new Durable Object `FREE_LOGIN`, one instance. Check and write run without a pause between
+- **Store:** the Durable Object of the access requests, with its own tables, so one step deletes a person's
+  requests, codes and sessions. Check and write run without a pause between
   them, so many tries at the same moment cannot pass a limit. (KnowledgeSight had to add such a store because
   its key-value store counts late.)
 - **Code:** 6 random digits, valid 15 minutes, works once. It belongs to the browser that asked: another
@@ -59,8 +60,8 @@ ends a free session. **Sign out** ends both.
 - **Session:** a random 256-bit value in the HttpOnly, Secure cookie `ps_session`, 30 days. The store keeps
   only hashes of the ticket, code and session, with the address the session belongs to.
 - **Recall:** every request asks the store. The owner's Delete button removes all requests of that person and
-  ends their sessions and open codes, so a later request with that address needs a new code. Answers to a
-  free session are `private, no-store`. What was already downloaded cannot be called back.
+  ends their sessions and open codes, so a later request with that address needs a new code. Answers of
+  the API to a free session are `private, no-store`; the app's files are the same for everyone and hold no data. What was already downloaded cannot be called back.
 - **Level:** the entry decides once what the request may do (free or full, never admin) and passes it to each
   handler. No handler looks at the admin cookie of a free session.
 - **Same answer for everyone:** an unknown address gets the same page, cookies and status. The mail is sent
@@ -70,8 +71,8 @@ ends a free session. **Sign out** ends both.
   and the admin cookie counts for nothing there. The page learns its address base from a second, readable
   cookie that holds no secret; the Worker alone decides what is allowed. Every API address, also those the
   API returns, goes through one function in the page. The limit on tensor requests at Cloudflare covers both.
-- **Allow list of new open addresses:** `GET`/`POST /signin`, `POST /signin/code`, `GET /signout`,
-  `/free/api/*` with a session. Everything else as today.
+- **Allow list of new open addresses:** `GET`/`POST /signin`, `POST /signin/code`,
+  `/free/api/*` with a session. `/logout` is open already and ends both logins. Everything else as today.
 - **The browser check of Cloudflare** stays in front of all of these.
 
 Limits:
@@ -79,7 +80,7 @@ Limits:
 | What | Limit |
 |---|---|
 | Wrong tries for one code | 5, then a new code is needed |
-| Codes asked by one visitor | 1 a minute, 5 an hour for one address, 10 a day in total |
+| Codes asked by one visitor | for one address 1 a minute and 5 an hour, 10 a day in total |
 | Codes for one address, all visitors | 10 an hour |
 | Codes to addresses that never signed in | 200 a day in total |
 | Codes to addresses that signed in before | 200 a day in total, their own share, so strangers cannot use it up |

@@ -104,6 +104,8 @@ bar, and a "See pricing" button in Help under "Free and planned versions".
 
 ## 8. The landing page (owner, 2026-12-30)
 
+Sign In and what follows the form: docs/specs/2026-12-30-portfoliosight-free-login-design.md.
+
 The owner: "Make the public URL landing page at https://portfoliosight.ai/ and put a Sign In and Sign Up
 button on it. Sign Up goes to the pricing page too, with the same lead form button. Whip up a landing
 page based on the mission and show a static example of the interactive chart. Sign In takes the user to

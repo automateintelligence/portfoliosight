@@ -71,13 +71,17 @@ export type TensorAnswer =
   | { kind: "failed"; error: string; retry: boolean; details: Record<string, unknown> | null }
   | { kind: "refused"; status: number; code: string; message: string; details: Record<string, unknown> | null; retryAfterS: number | null };
 
+/** The readable cookie of a login with a mailed code: its API is at `/free/api` (free login spec 5). No credential. */
+const FREE_LOGIN = /(?:^|;\s*)ps_free=1(?:;|$)/;
+const apiAddress = (path: string) => (typeof document !== "undefined" && FREE_LOGIN.test(document.cookie) && path.startsWith("/api/") ? `/free${path}` : path);
+
 /**
  * Every API request. `redirect: "manual"`: an ended login session answers with Cloudflare's 302
  * to its login page, which comes back as an `opaqueredirect` instead of a cross-origin follow
  * that would fail like a network error (otp-login spec 4.8). No API answer redirects otherwise.
  */
 async function call(path: string, init?: RequestInit): Promise<Response> {
-  const res = await fetch(path, { ...init, redirect: "manual", headers: { accept: "application/json", ...(init?.headers ?? {}) } });
+  const res = await fetch(apiAddress(path), { ...init, redirect: "manual", headers: { accept: "application/json", ...(init?.headers ?? {}) } });
   if (res.headers.get("cf-mitigated") === "challenge") throw new ChallengeError();
   if (res.type === "opaqueredirect") throw new ChallengeError();
   if (res.status === 401 && asRecord(asRecord(await jsonOf(res.clone())).error).code === "login_required") throw new ChallengeError();

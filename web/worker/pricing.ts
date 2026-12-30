@@ -103,7 +103,8 @@ ${Object.entries(options)
   .join("\n")}
 </fieldset>`;
 
-const form = (filled: Filled, refused: string | null) => `<form id="request" method="post" action="${REQUEST_PATH}#request">
+/** `free`: who sends the form gets free access by a mailed code. */
+const form = (filled: Filled, refused: string | null, free: boolean) => `<form id="request" method="post" action="${REQUEST_PATH}#request">
 <h2>Request access</h2>
 ${refused === null ? "" : `<p class="refused" role="alert">${refused}</p>\n`}<label for="email">Your email</label>
 <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required value="${escapeHtml(filled.email)}">
@@ -112,7 +113,7 @@ ${radios("situation", "Which is closest to you?", SITUATIONS, filled.situation)}
 ${radios("source", "How did you hear about PortfolioSight?", SOURCES, filled.source)}
 <div class="trap" aria-hidden="true"><label for="${TRAP}">Leave this empty</label><input id="${TRAP}" name="${TRAP}" tabindex="-1" autocomplete="off"></div>
 <button class="btn" type="submit">Send request</button>
-<p class="note">Asking costs nothing and is not an order. We use your email only to answer this request. To have it deleted, write to <a href="mailto:support@automateintelligence.ai">support@automateintelligence.ai</a>.</p>
+<p class="note">Asking costs nothing and is not an order. We use your email only to answer this request${free ? " and to sign you in" : ""}. To have it deleted, write to <a href="mailto:support@automateintelligence.ai">support@automateintelligence.ai</a>.</p>
 </form>`;
 
 const THANKS = `<section class="done" id="request" role="status">
@@ -140,11 +141,11 @@ ${section}`;
 }
 
 /** `GET /pricing`: `?version=` chooses a version in the form, `?sent=1` shows the thanks in its place. */
-export function pricingPage(request: Request): Response {
+export function pricingPage(request: Request, free = false): Response {
   const { searchParams } = new URL(request.url);
   if (searchParams.get("sent") === "1") return page(200, THANKS);
   const version = searchParams.get("version") ?? "";
-  return page(200, form({ ...EMPTY, version: Object.hasOwn(VERSIONS, version) ? version : EMPTY.version }, null));
+  return page(200, form({ ...EMPTY, version: Object.hasOwn(VERSIONS, version) ? version : EMPTY.version }, null, free));
 }
 
 const LIMITED = "You have sent 3 requests today, or we have reached today's limit. This one was not saved. Please try again tomorrow.";
@@ -171,25 +172,26 @@ async function notify(env: PricingEnv, r: AccessRequest): Promise<void> {
 /**
  * `POST /request-access`, the form itself. A new, a repeated and a tester's address get the
  * same answer, so the form tells nobody who is on the list. The answer is a redirect, so a reload
- * does not send again.
+ * does not send again. `next` answers a saved request with the code for free access, while that is on.
  */
-export async function handleAccessRequest(request: Request, env: PricingEnv, ctx: Pick<ExecutionContext, "waitUntil">): Promise<Response> {
-  if (request.headers.get("origin") !== SITE_ORIGIN) return page(403, form(EMPTY, "Please send the form from this page."));
+export async function handleAccessRequest(request: Request, env: PricingEnv, ctx: Pick<ExecutionContext, "waitUntil">, next?: (email: string) => Promise<Response>): Promise<Response> {
+  const free = next !== undefined;
+  if (request.headers.get("origin") !== SITE_ORIGIN) return page(403, form(EMPTY, "Please send the form from this page.", free));
   const mediaType = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-  if (mediaType !== "application/x-www-form-urlencoded") return page(415, form(EMPTY, "Please send the form from this page."));
+  if (mediaType !== "application/x-www-form-urlencoded") return page(415, form(EMPTY, "Please send the form from this page.", free));
   const bytes = await readBodyLimited(request, MAX_BODY_BYTES);
-  if (bytes === null) return page(413, form(EMPTY, "That was too long. Please fill in the form again."));
+  if (bytes === null) return page(413, form(EMPTY, "That was too long. Please fill in the form again.", free));
 
   const fields = new URLSearchParams(new TextDecoder().decode(bytes));
   const sent = new Response(null, { status: 303, headers: { location: `${PRICING_PATH}?sent=1#request`, "cache-control": "no-store" } });
   if (fields.get(TRAP)) return sent;
   const filled: Filled = { email: fields.get("email") ?? "", version: fields.get("version") ?? "", situation: fields.get("situation") ?? "", source: fields.get("source") ?? "" };
   const wanted = parseAccessRequest(fields);
-  if (wanted === null) return page(400, form(filled, "Please check your email address and answer each question."));
+  if (wanted === null) return page(400, form(filled, "Please check your email address and answer each question.", free));
 
   const result = await recordAccessRequest(env.ACCESS_REQUESTS, visitorAddress(request), wanted);
-  if (result === "limited") return page(429, form(filled, LIMITED));
-  if (result === "failed") return page(503, form(filled, FAILED));
+  if (result === "limited") return page(429, form(filled, LIMITED, free));
+  if (result === "failed") return page(503, form(filled, FAILED, free));
   if (result === "new") ctx.waitUntil(notify(env, wanted));
-  return sent;
+  return next === undefined ? sent : next(wanted.email);
 }

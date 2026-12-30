@@ -6,8 +6,11 @@
 // This module must load in plain Node (unit tests).
 
 import { ACCESS_HEADER, LOGIN_COOKIE } from "./access";
+import { clearCookies, FREE_COOKIE, SESSION_COOKIE } from "./freeLogin";
+import { cookieValues } from "./preview";
 import { htmlPage, PAGE_HEADERS, PAGE_STYLE, PRICING_PATH } from "./pricing";
 import { escapeHtml } from "./share";
+import { signInAddress } from "./signIn";
 
 /** Cloudflare's login stands in front of this address; whoever passes it is sent to the app. */
 export const SIGN_IN_PATH = "/login";
@@ -36,10 +39,10 @@ img{display:block;width:100%;height:auto}
 .why p{margin:.4rem 0 0;color:#b9b9c2}
 @media (max-width:719px){.top{gap:.4rem;margin-bottom:2rem}.top .btn{padding:0 .6rem;font-size:.9rem}.name{gap:.35rem;font-size:1rem}.why{grid-template-columns:1fr}}`;
 
-/** `search` is the view a shared link names: it is kept through the login. */
-export function landingPage(search: string): Response {
+/** `search` is the view a shared link names: it is kept through the login. `free`: Sign In is the one with a mailed code. */
+export function landingPage(search: string, free = false): Response {
   const body = `<header class="top"><span class="name">${LOGO}PortfolioSight</span>
-<a class="btn quiet" href="${escapeHtml(SIGN_IN_PATH + search)}">Sign In</a>
+<a class="btn quiet" href="${escapeHtml(free ? signInAddress(search) : SIGN_IN_PATH + search)}">Sign In</a>
 <a class="btn" href="${PRICING_PATH}">Sign Up</a></header>
 <h1>Opening a new account, or rethinking an old one?</h1>
 <p class="lead">Many people don't know what to choose, so they choose nothing. PortfolioSight helps you explore your allocation: how your money is split between investments, such as stocks and bonds.</p>
@@ -58,17 +61,27 @@ export function landingPage(search: string): Response {
 }
 
 const COOKIE = "Path=/; Secure; HttpOnly; SameSite=Lax";
+const hasCookie = (request: Request, name: string) => cookieValues(request.headers.get("cookie"), name).length > 0;
+const hasFreeLogin = (request: Request) => hasCookie(request, SESSION_COOKIE) || hasCookie(request, FREE_COOKIE);
 
 /**
  * After Cloudflare's login: to the app, with the view the visitor came for. The verified assertion goes
- * into the site's own cookie, for the app's pages; it stops counting when the login's 720 hours end.
+ * into the site's own cookie, for the app's pages; it stops counting when the login's 720 hours end. A
+ * login with a mailed code ends here: one browser has one login.
  */
 export function signedIn(request: Request, search: string): Response {
   const headers = new Headers({ location: `/${search}`, "cache-control": "no-store" });
   const assertion = request.headers.get(ACCESS_HEADER);
   if (assertion !== null) headers.set("set-cookie", `${LOGIN_COOKIE}=${assertion}; Max-Age=${720 * 3600}; ${COOKIE}`);
+  if (hasFreeLogin(request)) clearCookies(headers);
   return new Response(null, { status: 302, headers });
 }
 
-/** Sign out: the site's cookie goes, and Cloudflare ends its session. */
-export const signedOut = () => new Response(null, { status: 302, headers: { location: "/cdn-cgi/access/logout", "cache-control": "no-store", "set-cookie": `${LOGIN_COOKIE}=; Max-Age=0; ${COOKIE}` } });
+/** Sign out: the site's cookies go, and Cloudflare ends its session. Who only has a login with a mailed code goes to the landing page. */
+export function signedOut(request: Request): Response {
+  const free = hasFreeLogin(request);
+  const headers = new Headers({ location: free && !hasCookie(request, LOGIN_COOKIE) ? "/" : "/cdn-cgi/access/logout", "cache-control": "no-store" });
+  headers.append("set-cookie", `${LOGIN_COOKIE}=; Max-Age=0; ${COOKIE}`);
+  if (free) clearCookies(headers);
+  return new Response(null, { status: 302, headers });
+}

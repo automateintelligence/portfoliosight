@@ -9,6 +9,7 @@
 // This module must load in plain Node (unit tests): Workers types are used as ambient types only
 // and nothing is imported from `cloudflare:*`.
 
+import { LoginTables } from "./freeLogin";
 import { isBareAddress, jsonError, jsonResponse } from "./share";
 import { sha256Hex, visitorNetwork } from "./tickerRequests";
 
@@ -70,7 +71,7 @@ export async function listAccessRequests(namespace: DurableObjectNamespace): Pro
   }
 }
 
-/** Resolves `true` once the row is gone. */
+/** Deletes every request of the person behind request `id` and ends their sessions; `true` once that is done. */
 export async function deleteAccessRequest(namespace: DurableObjectNamespace, id: number): Promise<boolean> {
   try {
     const res = await storeOf(namespace).fetch("https://access-requests/delete", post({ id }));
@@ -88,6 +89,7 @@ export async function deleteAccessRequest(namespace: DurableObjectNamespace, id:
  */
 export class AccessRequests {
   private readonly sql: SqlStorage;
+  private readonly login: LoginTables;
 
   constructor(state: DurableObjectState, _env: unknown) {
     this.sql = state.storage.sql;
@@ -96,22 +98,25 @@ export class AccessRequests {
     );
     this.sql.exec("CREATE TABLE IF NOT EXISTS visits (day TEXT NOT NULL, visitor TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS day_salt (day TEXT PRIMARY KEY, salt TEXT NOT NULL)");
+    this.login = new LoginTables(this.sql);
   }
 
   async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (request.method === "GET" && pathname === "/list") return jsonResponse(200, this.list());
-    if (request.method !== "POST" || (pathname !== "/record" && pathname !== "/delete")) return jsonError(404, "not_found", "No such path");
+    if (request.method !== "POST" || (pathname !== "/record" && pathname !== "/delete" && !pathname.startsWith("/login/"))) return jsonError(404, "not_found", "No such path");
     let body: unknown;
     try {
       body = await request.json();
     } catch {
       return jsonError(400, "invalid_request", "The body is not JSON");
     }
-    const { id, ip, email, version, situation, source } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+    const fields = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+    if (pathname.startsWith("/login/")) return this.login.handle(pathname, fields);
+    const { id, ip, email, version, situation, source } = fields;
     if (pathname === "/delete") {
       if (!Number.isSafeInteger(id)) return jsonError(400, "invalid_request", "id is required");
-      return jsonResponse(200, { deleted: this.sql.exec("DELETE FROM access_requests WHERE id = ? RETURNING id", id as number).toArray().length === 1 });
+      return jsonResponse(200, { deleted: this.remove(id as number) });
     }
     const wanted = checked(email, version, situation, source);
     if (wanted === null || typeof ip !== "string" || ip.length === 0 || ip.length > 45) return jsonError(400, "invalid_request", "A request and an ip are required");
@@ -139,6 +144,14 @@ export class AccessRequests {
       .exec("INSERT INTO access_requests (email, version, situation, source, day) VALUES (?, ?, ?, ?, ?) ON CONFLICT (email, version) DO NOTHING RETURNING id", r.email, r.version, r.situation, r.source, day)
       .toArray();
     return added.length === 1 ? "new" : "repeat";
+  }
+
+  private remove(id: number): boolean {
+    const [row] = this.sql.exec("SELECT email FROM access_requests WHERE id = ?", id).toArray();
+    if (row === undefined) return false;
+    this.sql.exec("DELETE FROM access_requests WHERE email = ?", String(row.email));
+    this.login.forget(String(row.email));
+    return true;
   }
 
   private list(): AccessRequestRow[] {
