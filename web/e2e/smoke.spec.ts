@@ -11,7 +11,7 @@ import {
   ARTIFACTS, DRY_RUN, EDGE_INJECTED_ORIGINS, REPO, RUNBOOK, WEB, benchmarkRecords, canvasPixels, canvasPrint, channelDistance, chartScales, choosePreset, collapsedPosition,
   decisionDates, env, expect, frontAt, fundRowIds, gateContext, generationDate, idleQueue, losAngelesHour, mixStats, nudge, openApp, openSection,
   levelRangePct, limitsBind, paceTensorPosts, pageWords, param, parsePercent, pickCells, pressDivEnd, python, readmeProblems, rectOf, rgbBasis, riskPosition, ruleMaxPct, run,
-  samePrint, secretValues, sessionWindow, setMenu, settledPrint, shownTensor, sliderDomain, stressOf, test, themeColors, towardDiversified, typeFund,
+  samePrint, secretValues, sessionWindow, setMenu, settledPrint, shownTensor, signIn, sliderDomain, stressOf, test, themeColors, towardDiversified, typeFund,
   universeHash, walkableColumn, watchApi, diversificationText, ROADMAP_ITEMS, type TensorLike,
 } from "./helpers";
 
@@ -826,7 +826,7 @@ test("DoD-15 lookbacks: 10 years redraws and lists the computed exclusions; a gh
   await shownTensor(api, "5y");
   const drawn5y = await settledPrint(page);
   const settings = await openSection(page, "settings");
-  await page.getByTestId("lookback-10y").check({ force: true });
+  await page.getByTestId("lookback-10y").check();
   const tensor = await shownTensor(api, "10y");
   await expect.poll(() => param(page, "lb")).toBe("10y");
   expect(api.gets.filter((item) => item === preset.lookbacks["10y"].url).length, "requests for the preset's 10y tensor").toBe(1);
@@ -873,11 +873,11 @@ test("DoD-15 lookbacks: 10 years redraws and lists the computed exclusions; a gh
   const chart = page.getByTestId("chart");
   await expect(chart).toHaveAttribute("data-ghost-count", "0", { timeout: 15_000 });
   const off = await settledPrint(page);
-  await page.getByTestId("ghost-1y").check({ force: true });
+  await page.getByTestId("ghost-1y").check();
   await expect(chart).toHaveAttribute("data-ghost-count", "1", { timeout: 30_000 });
   await expect.poll(async () => !samePrint(await canvasPrint(page), off), { timeout: 15_000 }).toBe(true);
   await expect.poll(() => param(page, "g")).toBe("1y");
-  await page.getByTestId("ghost-1y").uncheck({ force: true });
+  await page.getByTestId("ghost-1y").uncheck();
   await expect(chart).toHaveAttribute("data-ghost-count", "0");
   await expect.poll(async () => samePrint(await canvasPrint(page), off), { timeout: 15_000 }).toBe(true);
 });
@@ -1012,7 +1012,8 @@ test("DoD-19 the address describes the view: a fresh browser reproduces it, and 
   await choosePreset(page, other.name);
   await expect.poll(() => param(page, "u")).toBe(other.id);
   await openSection(page, "settings");
-  await page.getByTestId("lookback-3y").check({ force: true });
+  // not forced: on a phone the opened section is still scrolling, and the click must wait until it stands still
+  await page.getByTestId("lookback-3y").check();
   await shownTensor(api, "3y");
   await expect.poll(() => param(page, "lb")).toBe("3y");
   const risk = page.getByTestId("risk-slider");
@@ -1036,6 +1037,7 @@ test("DoD-19 the address describes the view: a fresh browser reproduces it, and 
   // A browser that has never seen the site, opened on that address alone.
   const fresh = await browser.newContext({ viewport: page.viewportSize() ?? undefined });
   const foreign = await gateContext(fresh, baseURL as string);
+  await signIn(fresh, baseURL as string);
   const copy = await fresh.newPage();
   await copy.goto(address);
   await expect(copy.getByTestId("point-selected")).toBeVisible({ timeout: 30_000 });
