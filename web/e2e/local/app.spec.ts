@@ -292,6 +292,20 @@ test("recalculate appears only when the fund list changes, and sends the new lis
   await expect(page.getByTestId("use-menu")).toHaveCount(0);
 });
 
+test("the open Funds sidebar ends inside the first screen at every desktop width @desktop-only", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("funds-toggle").click();
+  await expect(page.getByTestId("fund-row-VTI")).toBeVisible();
+  for (const width of [1024, 1152, 1280, 1366, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const bottom = async () => {
+      const box = (await page.getByTestId("section-funds").boundingBox())!;
+      return box.y + box.height;
+    };
+    await expect.poll(bottom, { message: `${width} px wide: the sidebar's end` }).toBeLessThanOrEqual(900);
+  }
+});
+
 test("funds sit in a sidebar beside the chart on a wide screen and in a section on a phone", async ({ page }, testInfo) => {
   await open(page);
   const side = page.getByTestId("section-funds");
