@@ -37,7 +37,7 @@ function chart(view: View, onRiskPixel = vi.fn(), onDivDrag = vi.fn()) {
     notice: null,
     busy: false,
     cellMix: () => null,
-    onHead: () => undefined,
+    onLegend: () => undefined,
     onRiskPixel,
     onDivDrag,
     onNudge: vi.fn(),

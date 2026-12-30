@@ -33,6 +33,8 @@ type Props = {
   cards: Record<MarkId, ReactNode>;
   /** The frontier lines to label, the primary one included. */
   lines: LineEnd[];
+  /** Where the legend is, once it is measured. */
+  legend: Box | null;
   /** Width of one character of a line's name in this theme (`labelCharWidth`). */
   lineCharW: number;
   /** The ghost line under the pointer, redrawn at full strength. */
@@ -70,7 +72,7 @@ const FUND_GAP = 5; // px between a dot and its ticker
 /**
  * Fund tickers that would overlap are not drawn on top of each other: each label goes to the right
  * of its dot, else to its left, else it is hidden (its dot stays, and hovering or tapping the dot
- * names it). `taken` holds the boxes of the frontier lines' names, which a ticker never covers.
+ * names it). `taken` holds the boxes of the lines' names and the legend, which a ticker never covers.
  * Funds are placed in menu order, so the result is the same on every render.
  */
 export function placeFundLabels(funds: { id: string; px: number; py: number }[], width: number, taken: { x0: number; x1: number; y0: number; y1: number }[] = []): FundLabel[] {
@@ -114,7 +116,7 @@ export function placeLabels(lines: LineEnd[], scales: ChartScales, phone: boolea
     const right = !phone && ex + 10 + w <= scales.width - 4;
     const anchor = right ? ("start" as const) : ("end" as const);
     const x = right ? ex + 10 : Math.max(scales.plot.left + w + 2, ex - 2);
-    const y0 = right ? ey + 4 : Math.max(ey - 9, scales.plot.top);
+    const y0 = right ? ey + 4 : ey - 9;
     const span = (lx: number, a: "start" | "end", lw: number) => (a === "start" ? [lx, lx + lw] : [lx - lw, lx]);
     const clash = (y: number) =>
       placed.some((p) => {
@@ -126,7 +128,7 @@ export function placeLabels(lines: LineEnd[], scales: ChartScales, phone: boolea
     for (let n = 1; clash(y) && n <= 2 * lines.length + 2; n++) {
       const step = Math.ceil(n / 2) * LABEL_STEP * (n % 2 === 1 ? -1 : 1);
       const cand = y0 + step;
-      if (cand < scales.plot.top || cand > scales.plot.bottom - 4) continue;
+      if (cand < 12 || cand > scales.plot.bottom - 4) continue;
       y = cand;
     }
     const moved = Math.abs(y - y0) > 1;
@@ -141,7 +143,7 @@ export function placeLabels(lines: LineEnd[], scales: ChartScales, phone: boolea
  * frontier lines and the markers, each drawn at its mix's actual risk and return. Updates on
  * every slider tick.
  */
-export function Overlay({ scales, phone, ceiling, selected, current, funds, selectedLabel, currentLabel, position, busy, cards, lines, lineCharW, hot, onRiskPixel, onDivDrag, onNudge, pinned, pinnedBox, pinnedId, onPin }: Props) {
+export function Overlay({ scales, phone, ceiling, selected, current, funds, selectedLabel, currentLabel, position, busy, cards, lines, legend, lineCharW, hot, onRiskPixel, onDivDrag, onNudge, pinned, pinnedBox, pinnedId, onPin }: Props) {
   const xAxisRef = useRef<SVGGElement>(null);
   const yAxisRef = useRef<SVGGElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -163,7 +165,7 @@ export function Overlay({ scales, phone, ceiling, selected, current, funds, sele
   useEffect(() => {
     if (!xAxisRef.current || !yAxisRef.current) return;
     // offset(0): ticks sit exactly on the scale, so the markers, the canvas and the axes agree.
-    select(xAxisRef.current).call(axisBottom(x).ticks(phone ? 5 : 9).tickFormat((v) => fmtTick(Number(v))).tickSize(4).tickPadding(4).offset(0));
+    select(xAxisRef.current).call(axisBottom(x).tickValues(x.ticks(phone ? 5 : 9).filter((v) => v >= 0)).tickFormat((v) => fmtTick(Number(v))).tickSize(4).tickPadding(4).offset(0));
     select(yAxisRef.current).call(axisLeft(y).ticks(phone ? 5 : 7).tickFormat((v) => fmtTick(Number(v))).tickSize(4).tickPadding(4).offset(0));
     select(yAxisRef.current).select(".domain").remove();
   }, [x, y, phone]);
@@ -193,7 +195,7 @@ export function Overlay({ scales, phone, ceiling, selected, current, funds, sele
   }, [tip, cards]);
 
   const labels = useMemo(() => placeLabels(lines, scales, phone, lineCharW), [lines, scales, phone, lineCharW]);
-  const fundLabels = useMemo(() => (funds ? placeFundLabels(funds.map((f) => ({ id: f.id, px: x(f.sigma), py: y(f.mu) })), scales.width, labels.map(labelBox)) : []), [funds, x, y, scales.width, labels]);
+  const fundLabels = useMemo(() => (funds ? placeFundLabels(funds.map((f) => ({ id: f.id, px: x(f.sigma), py: y(f.mu) })), scales.width, [...labels.map(labelBox), ...(legend ? [{ x0: legend.left, x1: legend.left + legend.width, y0: legend.top, y1: legend.top + legend.height }] : [])]) : []), [funds, x, y, scales.width, labels, legend]);
 
   const sx = x(selected.sigma);
   const sy = y(selected.mu);

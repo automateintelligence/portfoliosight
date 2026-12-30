@@ -709,6 +709,10 @@ button {
   .legend .keys {
     display: none;
   }
+
+  .legend {
+    width: 200px;
+  }
 }
 
 .side-tab {
@@ -1143,21 +1147,9 @@ button {
   letter-spacing: 0;
 }
 
-/* The return axis's title and the legend, above the plot: the plot starts under them (scales.ts
- * `head`), so no curve, fund or name is ever behind the legend. */
-.chart-head {
-  position: absolute;
-  top: 12px;
+.y-title {
   left: 14px;
-  right: 14px;
-  z-index: 3;
-  display: grid;
-  gap: 7px;
-  pointer-events: none;
-}
-
-.chart-head .y-title {
-  position: static;
+  top: 14px;
 }
 
 /* Under the tick labels (its top is set from the plot's bottom edge), inside the frame. */
@@ -1168,10 +1160,12 @@ button {
 }
 
 .legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 18px;
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  gap: 9px;
+  width: 248px;
+  pointer-events: none;
 }
 
 .legend-title {
@@ -1183,7 +1177,7 @@ button {
 
 [data-theme="ks-dark"] .legend-title {
   font-family: var(--font-serif);
-  font-size: 18px;
+  font-size: 23px;
   line-height: 1.1;
   font-weight: 500;
   letter-spacing: -0.005em;
@@ -1197,8 +1191,7 @@ button {
 }
 
 .legend-tech {
-  flex: 1 0 100%;
-  margin: 0;
+  margin: -5px 0 0;
   color: var(--muted);
   font-size: 10.5px;
   line-height: 1.3;
@@ -1206,7 +1199,7 @@ button {
 
 .ramp {
   display: grid;
-  grid-template-columns: auto 96px auto;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 8px;
   font-size: 10.5px;
@@ -1232,13 +1225,6 @@ button {
   list-style: none;
   font-size: 11px;
   color: var(--text-2);
-}
-
-.legend .keys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: 0;
 }
 
 .keys li {
@@ -3293,11 +3279,9 @@ button {
     letter-spacing: 0.06em;
   }
 
-  .chart-head {
-    top: 8px;
+  .y-title {
     left: 10px;
-    right: 10px;
-    gap: 3px;
+    top: 9px;
   }
 
   .x-title {
@@ -3305,7 +3289,8 @@ button {
   }
 
   .legend {
-    gap: 2px 12px;
+    width: 150px;
+    gap: 5px;
   }
 
   .legend-title {

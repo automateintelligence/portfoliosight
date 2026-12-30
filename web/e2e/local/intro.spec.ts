@@ -252,6 +252,23 @@ test("nothing on the chart is behind the legend or on a line's name, with Detail
   }
 });
 
+test("Stress tests starts open, closes at its title, and its button in the top bar opens it again", async ({ page }) => {
+  await returning(page);
+  for (const [width, height] of [[390, 844], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    await ready(page);
+    const strip = page.getByTestId("section-stress");
+    await expect(page.getByTestId("stress-gfc2008")).toBeVisible();
+    const open = (await strip.boundingBox())!.height;
+    await page.getByTestId("toggle-stress").click();
+    await expect(strip).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("stress-gfc2008")).toBeHidden();
+    expect((await strip.boundingBox())!.height, "closed, it gives its room back").toBeLessThan(open - 20);
+    await page.getByTestId("chip-stress").click();
+    await expect(page.getByTestId("stress-gfc2008")).toBeVisible();
+  }
+});
+
 test("Show me how takes the welcome away, and step 1 fits in the side panel without scrolling", async ({ page }) => {
   for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
     await page.setViewportSize({ width, height });

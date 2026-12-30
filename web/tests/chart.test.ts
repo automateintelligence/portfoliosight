@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseTensor } from "../src/api/client";
 import { drawHeatmap, type HeatColors, RAMP_FLOOR, rampPosition } from "../src/chart/Heatmap";
-import { CHART_FOOT, clipCurve, DESKTOP_MARGINS, makeScales, paddedExtent, PHONE_MARGINS } from "../src/chart/scales";
+import { CHART_FOOT, clipCurve, DESKTOP_MARGINS, clearOfLegend, makeScales, paddedExtent, PHONE_MARGINS } from "../src/chart/scales";
 import { portfolioMath } from "../src/math/portfolio";
 import { atNode, ceilingAt, deriveView, frontierMuAt, ladderCollapsedAt, limitsBind, positionOfCeiling } from "../src/math/view";
 
@@ -38,13 +38,6 @@ describe("chart scales (spec 8)", () => {
     expect([p.x(0), p.x(0.2), p.y(0), p.y(0.1)]).toEqual([44, 346, 304, 32]);
   });
 
-  it("starts the plot under the axis title and the legend when they need more than the margin", () => {
-    const extent = { xMin: 0, xMax: 0.2, yMin: 0, yMax: 0.1 };
-    const tall = makeScales(1000, 500, extent, false, 90);
-    expect([tall.plot.top, tall.margins.top, tall.y(0.1), tall.y(0)]).toEqual([90, 90, 90, 442]);
-    expect(makeScales(1000, 500, extent, false, 20).plot.top, "never less than the margin").toBe(48);
-  });
-
   it("the chart box grows by the foot it adds under the ticks, so the plot keeps its size", () => {
     // The plot of the old 40/36 px bottom margins, in a box CHART_FOOT px taller.
     expect(CHART_FOOT).toBe(18);
@@ -53,6 +46,21 @@ describe("chart scales (spec 8)", () => {
     const css = fs.readFileSync(path.resolve(process.cwd(), "src/styles/app.css"), "utf8");
     expect(css).toContain(`--chart-foot: ${CHART_FOOT}px;`);
     expect(css).toMatch(/\.chart \{\s*position: relative;\s*height: calc\(var\(--chart-h\) \+ var\(--chart-foot\)\);/);
+  });
+
+  it("starts the risk axis further left when a mark would be behind the legend, and only then", () => {
+    const extent = { xMin: 0.02, xMax: 0.22, yMin: -0.05, yMax: 0.15 };
+    const legend = { left: 18, top: 4, width: 248, height: 130 };
+    const plot = { width: 1180, height: 270 };
+    const px = (sigma: number, xMin: number) => ((sigma - xMin) / (extent.xMax - xMin)) * plot.width;
+    const beside = [{ sigma: 0.03, mu: 0.08 }, { sigma: 0.05, mu: 0.12 }];
+    const xMin = clearOfLegend(extent, beside, legend, plot);
+    expect(px(0.03, xMin), "the leftmost mark is just past the legend").toBeCloseTo(18 + 248 + 14, 6);
+    expect(px(0.05, xMin)).toBeGreaterThan(18 + 248 + 14);
+    expect(clearOfLegend(extent, [{ sigma: 0.03, mu: 0.0 }], legend, plot), "a mark under the legend moves nothing").toBe(0.02);
+    expect(clearOfLegend(extent, [{ sigma: 0.12, mu: 0.12 }], legend, plot), "nor does one that is clear already").toBe(0.02);
+    const narrow = clearOfLegend(extent, beside, legend, { width: 300, height: 270 });
+    expect((0.03 - narrow) / (0.22 - narrow), "a narrow chart keeps half its width").toBeCloseTo(0.5, 6);
   });
 
   it("pads the extent so no mark touches the frame", () => {

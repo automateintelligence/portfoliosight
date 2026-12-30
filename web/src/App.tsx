@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { Chart, MarkKeys } from "./chart/Chart";
 import { NO_LIMITS } from "./chart/Heatmap";
 import { labelCharWidth } from "./chart/Overlay";
-import { clipCurve, DESKTOP_MARGINS, makeScales, paddedExtent, type ChartScales } from "./chart/scales";
+import { clearOfLegend, clipCurve, DESKTOP_MARGINS, LEGEND_AT, makeScales, PHONE_MARGINS, paddedExtent, type ChartScales } from "./chart/scales";
 import { DivSlider } from "./controls/DivSlider";
 import { PresetMenu } from "./controls/PresetMenu";
 import { ResultStrip } from "./controls/ResultStrip";
@@ -201,8 +201,8 @@ function Page({ interaction }: { interaction: Interaction }) {
   );
   const themeEpoch = useThemeEpoch(state.theme);
   const [chartRef, size] = useSize();
-  /** How much of the chart's top the axis title and the legend take; the plot starts under them. */
-  const [head, setHead] = useState(0);
+  const [legend, setLegend] = useState({ width: 0, height: 0 });
+  const onLegend = useCallback((next: { width: number; height: number }) => setLegend((was) => (was.width === next.width && was.height === next.height ? was : next)), []);
   const [open, setOpen] = useState<Record<SectionId, boolean>>({ funds: false, trades: false, stress: true, settings: false });
   const [scrollTo, setScrollTo] = useState<{ id: SectionId; n: number } | null>(null);
   const [share, setShare] = useState<string | null>(null);
@@ -256,6 +256,7 @@ function Page({ interaction }: { interaction: Interaction }) {
     if (state.build.status === "ready" && ghostKey) dispatch({ type: "loadGhosts" });
   }, [state.build.status, ghostKey, dispatch]);
 
+  const noLimits = state.noLimitsLine && tensor !== null && limitsBind(tensor);
   const scales: ChartScales | null = useMemo(() => {
     if (!tensor || size.width <= 0 || size.height <= 0) return null;
     const { frontier, grid, frontier_curve: curve } = tensor;
@@ -267,30 +268,44 @@ function Page({ interaction }: { interaction: Interaction }) {
     for (const g of lookbackGhosts) g.curve.sigma.forEach((sigma, i) => pts.push({ sigma, mu: g.curve.mu[i] }));
     if (state.details) tensor.sigma.forEach((sigma, i) => pts.push({ sigma, mu: tensor.mu_s[i] }));
     const extent = paddedExtent(pts, { dx: dx / 2, dy: dy / 2 });
+    // Nothing is behind the legend: the risk axis starts further left when a mark or a line would be.
+    const margins = phone ? PHONE_MARGINS : DESKTOP_MARGINS;
+    const plot = { width: size.width - margins.left - margins.right, height: size.height - margins.top - margins.bottom };
+    const marks = noLimits ? [...pts, ...tensor.frontier_uncapped.sigma.map((sigma, i) => ({ sigma, mu: tensor.frontier_uncapped.mu[i] }))] : pts;
+    const clear = () => (extent.xMin = clearOfLegend(extent, marks, { ...LEGEND_AT[phone ? "phone" : "desktop"], ...legend }, plot));
+    if (legend.width > 0) clear();
     if (!phone) {
       // Room to the right of every frontier line for the name of its history window.
       const plotW = size.width - DESKTOP_MARGINS.left - DESKTOP_MARGINS.right;
       const ends = [{ id: tensor.lookback.id as string, label: primaryLineName(tensor.lookback.id), curve }, ...lookbackGhosts.map((g) => ({ ...g, label: lookbackLine[g.id] ?? g.id }))].filter((l) => l.curve.sigma.length > 0);
-      for (const line of ends) {
-        const need = 20 + line.label.length * labelCharWidth(state.theme, false) - (DESKTOP_MARGINS.right - 4);
-        const reach = line.curve.sigma[line.curve.sigma.length - 1] - extent.xMin;
-        if (plotW - need > 120) extent.xMax = Math.max(extent.xMax, extent.xMin + (reach * plotW) / (plotW - need));
+      const nameRoom = () => {
+        for (const line of ends) {
+          const need = 20 + line.label.length * labelCharWidth(state.theme, false) - (DESKTOP_MARGINS.right - 4);
+          const reach = line.curve.sigma[line.curve.sigma.length - 1] - extent.xMin;
+          if (plotW - need > 120) extent.xMax = Math.max(extent.xMax, extent.xMin + (reach * plotW) / (plotW - need));
+        }
+      };
+      nameRoom();
+      // More room at one side takes some from the other, so both are settled in a few small steps.
+      for (let i = 0; legend.width > 0 && i < 12; i++) {
+        clear();
+        nameRoom();
       }
     }
-    return makeScales(size.width, size.height, extent, phone, head);
-  }, [tensor, size.width, size.height, head, currentStats, lookbackGhosts, state.details, phone, state.theme]);
+    return makeScales(size.width, size.height, extent, phone);
+  }, [tensor, size.width, size.height, legend, noLimits, currentStats, lookbackGhosts, state.details, phone, state.theme]);
 
   // The same menu with every limit lifted, drawn like a ghost whenever the limits bind and the visitor
   // has not turned the line off in Settings (its label and legend key go with it). It does not
   // widen the chart: where it rises above the view it is cut at the edge and named there.
   const chartGhosts = useMemo(() => {
     if (!tensor || !scales) return lookbackGhosts;
-    if (!state.noLimitsLine || !limitsBind(tensor)) return lookbackGhosts;
+    if (!noLimits) return lookbackGhosts;
     const [xMin, xMax] = scales.x.domain();
     const [yMin, yMax] = scales.y.domain();
     const curve = clipCurve(tensor.frontier_uncapped, { xMin, xMax, yMin, yMax });
     return curve.sigma.length >= 2 ? [...lookbackGhosts, { id: NO_LIMITS, curve }] : lookbackGhosts;
-  }, [tensor, scales, lookbackGhosts, state.noLimitsLine]);
+  }, [tensor, scales, lookbackGhosts, noLimits]);
 
   // The first paint of a chart wipes in once; later redraws (theme, ghosts) are immediate.
   const [reveal, setReveal] = useState(true);
@@ -540,7 +555,7 @@ function Page({ interaction }: { interaction: Interaction }) {
             notice={notice}
             busy={busy}
             cellMix={cellMix}
-            onHead={setHead}
+            onLegend={onLegend}
             onRiskPixel={onRiskPixel}
             onDivDrag={onDivDrag}
             onNudge={onNudge}
