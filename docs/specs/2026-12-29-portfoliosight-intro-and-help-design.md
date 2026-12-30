@@ -235,13 +235,14 @@ Owner's direction, 2026-12-29: a visitor uses the chart and sees the Stress test
 
 Seen by the owner on 2026-12-29: the page changed to "Custom portfolio" after "Reset limits".
 
-- **Reset limits** on a ready-made portfolio brings back that portfolio's own limits, and its name stays.
-  Today it puts the general rule in their place, so Example Portfolio 2, which has its own limits, turns
-  into a custom portfolio with a different chart. On a custom portfolio the button works as today.
+- **Reset limits** sets the same limits as today, the general rule, which for Example Portfolio 2 is at
+  most 25% in one fund. Only the name changes: it stays Example Portfolio 2. Today it is lost because that
+  portfolio has its own, larger limits, and the address cannot say "the general rule instead". The
+  address then says it. Picking Example Portfolio 2 again brings its own limits back.
 - **Showing amounts in %** does not change the portfolio, so its name stays too. Today "%" turns Example
   Portfolio, which has dollar amounts, into a custom one, because the address cannot say "in percent".
   The address then says it.
-- Changing an amount, a fund or a limit still makes a custom portfolio.
+- Changing an amount or a fund still makes a custom portfolio. Changing a limit keeps the name, as today.
 
 ## 10. Changes to earlier rules
 

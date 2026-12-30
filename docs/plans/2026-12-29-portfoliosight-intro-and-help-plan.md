@@ -42,8 +42,8 @@ every task. Website only: the API is not changed or deployed.
 ## Task 6: a portfolio keeps its name (spec 9)
 
 - [ ] `web/tests/reducer.test.ts`, `web/tests/url.test.ts` and a Settings test: Reset limits on Example
-  Portfolio 2 gives its own limits and name; "%" on Example Portfolio keeps the name, also after a reload;
-  an edited amount, fund or limit still makes a custom portfolio. Existing tests stay as they are.
+  Portfolio 2 gives the general rule and keeps the name, also after a reload; "%" on Example Portfolio keeps the name, also after a reload;
+  an edited amount or fund still makes a custom portfolio. Existing tests stay as they are.
 - [ ] `web/src/sections/Settings.tsx`, `web/src/state/store.ts`, `web/src/state/url.ts`. The Worker reads the
   same address code, so its share tests run too.
 
