@@ -237,7 +237,7 @@ Seen by the owner on 2026-12-29: the page changed to "Custom portfolio" after "R
 
 - **Reset limits** sets the same limits as today, the general rule, which for Example Portfolio 2 is at
   most 25% in one fund. Only the name changes: it stays Example Portfolio 2. Today it is lost because that
-  portfolio has its own, larger limits, and the address cannot say "the general rule instead". The
+  portfolio has its own limits (40% a fund, 10% a single stock), and the address cannot say "the general rule instead". The
   address then says it. Picking Example Portfolio 2 again brings its own limits back.
 - **Showing amounts in %** does not change the portfolio, so its name stays too. Today "%" turns Example
   Portfolio, which has dollar amounts, into a custom one, because the address cannot say "in percent".
