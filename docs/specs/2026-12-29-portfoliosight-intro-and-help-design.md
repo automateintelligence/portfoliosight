@@ -218,7 +218,8 @@ Owner's direction, 2026-12-29: a visitor uses the chart and sees the Stress test
   the right (owner's order, 2026-12-29). They do what they do today. Trades shows only when a starting mix exists. The picker still shows the name of the portfolio
   in use.
 - **Stress tests strip.** It sits directly under Selected mix and is open when the page loads. Its title closes
-  and opens it, and the top bar's button opens it (owner, 2026-12-29). The title is at the
+  and opens it, with its arrow at the right edge like the sections below, and the top bar's button
+  opens it (owner, 2026-12-29). The title is at the
   left and the three crises are in a row to its right, each with the selected mix and, when there is
   one, the starting mix. The figures follow the sliders.
 - **Missing history is never hidden.** A figure for only part of a mix is marked "part of the mix", and

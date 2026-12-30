@@ -49,7 +49,7 @@ export function Stress({ tensor, wSel, wNow, details, phone, open: stripOpen, on
       <div className="strip-label">
         <button type="button" className="stress-toggle" data-testid="toggle-stress" aria-expanded={stripOpen} aria-controls="stress-body" onClick={onToggle}>
           <span className="heading">{plain.chips.stress}</span>
-          <ChevronDown className="chev" size={16} aria-hidden="true" />
+          <ChevronDown className="chev" size={18} aria-hidden="true" />
         </button>
         <p className="advice">{plain.advice}</p>
       </div>
