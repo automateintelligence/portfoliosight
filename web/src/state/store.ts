@@ -71,7 +71,7 @@ export type State = {
   lookback: LookbackId;
   ghosts: LookbackId[];
   s: number;
-  /** The diversification position: 0 is the best-return mix, where the page opens. */
+  /** The diversification position: 0 is the best-return mix, where the page opens; only its own slider (or a link) leaves it. */
   t: number;
   theme: ThemeId;
   details: boolean;
@@ -366,7 +366,8 @@ export function createStore(init: { search: string }): Store {
     const domain = math.riskSliderDomain();
     const clamp = (v: number) => Math.min(domain.s_max, Math.max(domain.s_safe, v));
     let s: number;
-    let t = state.t;
+    // The chart of another window or of new limits opens on the best-return mix (owner direction 2026-12-30).
+    let t = state.tensor === null ? state.t : 0;
     if (pendingUrlR || state.tensor !== null) {
       // A position exists already (from the URL or the previous tensor): keep it, clamped into the
       // new domain; a clamp moves the point, so the diversification position returns to the best-return mix.
@@ -725,8 +726,8 @@ export function createStore(init: { search: string }): Store {
       case "riskSlider": {
         if (!Number.isFinite(action.s)) return;
         haveR = true;
-        // The diversification position is its own setting: moving the risk leaves it where it is.
-        set({ s: action.s });
+        // Every move of the risk lands on the frontier, the best-return mix (owner direction 2026-12-30).
+        set({ s: action.s, t: 0 });
         return;
       }
       case "divSlider":

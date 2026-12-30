@@ -126,6 +126,12 @@ function loginCookie(baseURL: string): Promise<string> {
   return session;
 }
 
+/** Signs a browser context in to the app's pages; without a login `/` is the landing page. */
+export async function signIn(context: BrowserContext, baseURL: string): Promise<void> {
+  const value = await loginCookie(baseURL);
+  if (value) await context.addCookies([{ name: "ps_login", value, url: new URL(baseURL).origin, httpOnly: true, secure: true }]);
+}
+
 /** Exported so e2e/local/header-scoping.spec.ts can aim the Site at loopback servers. */
 export function makeSite(ctx: APIRequestContext, baseURL: string, cookie = ""): Site {
   const hosts = siteHosts(baseURL);
@@ -209,8 +215,7 @@ export const test = base.extend<Fixtures>({
   gate: [
     async ({ context, baseURL }, provide) => {
       const foreign = await gateContext(context, baseURL as string);
-      const value = await loginCookie(baseURL as string);
-      if (value) await context.addCookies([{ name: "ps_login", value, url: new URL(baseURL as string).origin, httpOnly: true, secure: true }]);
+      await signIn(context, baseURL as string);
       await provide(foreign);
       await context.unrouteAll({ behavior: "ignoreErrors" });
       // Fonts are self-hosted and the page names no other origin (run rule 15, INTERFACES.md).

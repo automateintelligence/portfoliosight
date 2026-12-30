@@ -35,7 +35,7 @@ function listPage(rows: AccessRequestRow[]): Response {
   const list = rows
     .map(
       (r) =>
-        `<tr><td>${escapeHtml(r.day)}</td><td>${escapeHtml(r.email)}</td><td>${VERSIONS[r.version]}</td><td>${SITUATIONS[r.situation]}</td><td>${escapeHtml(SOURCES[r.source] ?? r.source)}</td><td><form method="post" action="${DELETE_PATH}"><input type="hidden" name="id" value="${Number(r.id)}"><button class="btn" type="submit" aria-label="Delete ${escapeHtml(r.email)}, ${VERSIONS[r.version]}">Delete</button></form></td></tr>`,
+        `<tr><td>${escapeHtml(r.day)}</td><td>${escapeHtml(r.email)}</td><td>${VERSIONS[r.version]}</td><td>${SITUATIONS[r.situation]}</td><td>${escapeHtml(SOURCES[r.source] ?? r.source)}</td><td><form method="post" action="${DELETE_PATH}"><input type="hidden" name="id" value="${Number(r.id)}"><button class="btn" type="submit" aria-label="Delete ${escapeHtml(r.email)} and end their access">Delete</button></form></td></tr>`,
     )
     .join("\n");
   const body = `<h1>Access requests</h1>

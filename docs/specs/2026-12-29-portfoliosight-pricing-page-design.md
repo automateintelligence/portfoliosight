@@ -33,6 +33,8 @@ See how your investments would have behaved, in good years and bad, before you c
 Prices are planned and may change. Historical math, not investment advice.
 ```
 
+The $100 card starts with "Everything with the $20 plan, plus:" (owner, 2026-12-30).
+
 **Request access** opens the form on the same page, with that version already chosen:
 
 1. Your email
@@ -69,7 +71,7 @@ bar, and a "See pricing" button in Help under "Free and planned versions".
   `TICKER_REQUESTS`. Not stored: network address, portfolio, browser details. One row for each email
   and version, so a person who asks twice counts once.
 - **Refused:** a wrong Origin, an answer that is not on the list, a body over 2 KB, a malformed email.
-- **Limits:** 3 requests a day from one network address (held for the day only) and 200 a day in
+- **Limits:** 20 requests a day from one network address (held for the day only) and 200 a day in
   total. A hidden field catches simple robots. If robots still get through, Cloudflare Turnstile is
   the next step.
 - **Reading them:** the owner opens `/admin/requests`, an admin-only list with the count for each
@@ -77,7 +79,8 @@ bar, and a "See pricing" button in Help under "Free and planned versions".
   It has its own address because Cloudflare opens a path for every method: a list at the form's own
   address would be outside the login. Friends and strangers are told apart by the source.
 - **An email to the owner for each new request:** version, situation, source and a link to the list.
-  Not the person's address. A repeated request sends none. If the email fails, the request is still saved.
+  An answer to it goes to the person, so the support desk's confirmation greets them (owner, 2026-12-30);
+  the text does not name them. A repeated request sends none. If the email fails, the request is still saved.
 - **Giving access stays by hand:** the owner adds the address to the login list. The login allows 50 people.
 
 ## 5. Limits of this design
@@ -103,6 +106,8 @@ bar, and a "See pricing" button in Help under "Free and planned versions".
 2. The owner gets an email for each request, plus the list.
 
 ## 8. The landing page (owner, 2026-12-30)
+
+Sign In and what follows the form: docs/specs/2026-12-30-portfoliosight-free-login-design.md.
 
 The owner: "Make the public URL landing page at https://portfoliosight.ai/ and put a Sign In and Sign Up
 button on it. Sign Up goes to the pricing page too, with the same lead form button. Whip up a landing

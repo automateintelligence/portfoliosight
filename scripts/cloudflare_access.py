@@ -7,10 +7,11 @@ One Access application, ``PortfolioSight``, on ``/login``, ``/api`` and ``/admin
 and the Worker itself guards the rest. ``--whole-site`` puts the login in front of every page
 again. Beside it, the two reusable policies it uses: ``Smoke tests`` (Service Auth, the smoke
 service token) and ``Testers`` (Allow, the tester domains and the addresses of both level files).
-Then one Worker secret, ``PS_FULL_EMAILS``: the addresses that get the full level. Without
-``--apply`` nothing is written: the plan is printed, one JSON line per resource. Running it again
-changes nothing in Access; Cloudflare does not return a secret's value, so the secret is written on
-every ``--apply``.
+Then two Worker secrets: ``PS_TESTER_EMAILS``, who else may use the site's own sign-in (the testers
+and the domains, a domain as ``@example.org``), and ``PS_FULL_EMAILS``, who gets the full level.
+Without ``--apply`` nothing is written: the plan is printed, one JSON line per resource. Running it
+again changes nothing in Access; Cloudflare does not return a secret's value, so the secrets are
+written on every ``--apply``.
 
 The addresses are in two files, one address a line (blank lines and lines that start with ``#`` are
 ignored): ``testers.txt`` and ``full.txt``, in ``~/.secrets/portfoliosight-access`` unless
@@ -78,6 +79,7 @@ ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 ACCOUNT_RE = re.compile(r"^[0-9a-f]{32}$", re.I)
 TESTERS_FILE = "testers.txt"
 FULL_FILE = "full.txt"
+TESTER_SECRET = "PS_TESTER_EMAILS"
 FULL_SECRET = "PS_FULL_EMAILS"
 # One whole address, ASCII only. An allow-list: a comma would split an entry of the secret, and a
 # letter outside ASCII may turn into a listed one in lower case. web/worker/admin.ts has the
@@ -635,8 +637,8 @@ class SecretError(RuntimeError):
     """The Worker secret was not written, after the Access resources were."""
 
 
-def write_full_secret(addresses: Sequence[str], api_base: str) -> None:
-    """Set the Worker secret of the full level, with the value on wrangler's stdin only.
+def write_list_secret(name: str, entries: Sequence[str], api_base: str) -> None:
+    """Set one of the Worker's two list secrets, with the value on wrangler's stdin only.
 
     ``api_base`` is the API the Access resources were written to. wrangler reads it from its own
     setting and would use the real account without it.
@@ -646,8 +648,8 @@ def write_full_secret(addresses: Sequence[str], api_base: str) -> None:
     """
     try:
         code = subprocess.run(
-            ["npx", "wrangler", "secret", "put", FULL_SECRET],
-            input=",".join(addresses) or ",",
+            ["npx", "wrangler", "secret", "put", name],
+            input=",".join(entries) or ",",
             text=True,
             capture_output=True,
             cwd=WEB,
@@ -660,7 +662,7 @@ def write_full_secret(addresses: Sequence[str], api_base: str) -> None:
         reason = f"wrangler did not run to its end ({type(error).__name__})"
     if reason:
         raise SecretError(
-            f"the login list was applied and the full list was not: {reason}; {FULL_SECRET} may "
+            f"the login list was applied and the full list was not: {reason}; {name} may "
             "still hold the earlier list; running this again is safe"
         )
 
@@ -701,16 +703,19 @@ def run(client: api.Client, config: Config, apply: bool, whole_site: bool = Fals
     existing_app = [recorded_app] if recorded_app is not None else []
     (app_step,) = plan(existing_app, [app_body], config.recorded)
     _execute(client, base, app_step, apply, current[APP_NAME])
-    if apply:
-        write_full_secret(config.full, client.base)
-    line = {
-        "resource": "worker secret",
-        "op": "write",
-        "applied": apply,
-        "name": FULL_SECRET,
-        "addresses": len(config.full),
-    }
-    print(_scrub(client, json.dumps(line)), flush=True)
+    # the full list last: a failure before it leaves everyone's level as it was
+    testers = [*config.testers, *(f"@{domain}" for domain in config.domains)]
+    for name, entries in ((TESTER_SECRET, testers), (FULL_SECRET, config.full)):
+        if apply:
+            write_list_secret(name, entries, client.base)
+        line = {
+            "resource": "worker secret",
+            "op": "write",
+            "applied": apply,
+            "name": name,
+            "addresses": len(entries),
+        }
+        print(_scrub(client, json.dumps(line)), flush=True)
 
 
 class _Parser(argparse.ArgumentParser):

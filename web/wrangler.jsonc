@@ -36,6 +36,8 @@
     "SHARE_CAP_GLOBAL_DAY": "50",
     "PS_PRIVATE_PREVIEW": "1",
     "PS_LOGIN": "access",
+    // "on": the sign-in with a mailed code, for everyone who sent the form and for the testers
+    "PS_FREE_LOGIN": "on",
     // logins made before this moment (2026-12-30 08:30 UTC) are refused; raise it to sign everyone out
     "PS_LOGIN_NOT_BEFORE": "1798619400",
     "PS_MENU_MAX_PUBLIC": "30",

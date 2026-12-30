@@ -48,7 +48,7 @@ class Step:
 PUBLIC_PAGES = (
     '(http.request.method in {"GET" "HEAD"} and http.request.uri.path in '
     '{"/" "/pricing" "/landing-chart.png" "/landing-chart-phone.png"} '
-    'and not http.cookie contains "ps_login=")'
+    'and not http.cookie contains "ps_login=" and not http.cookie contains "ps_session=")'
 )
 
 
@@ -78,7 +78,7 @@ def build_waf_rules(secret: str) -> list[dict[str, Any]]:
 def build_ratelimit_rule() -> dict[str, Any]:
     return {
         "description": "ps-tensor-post",
-        "expression": '(http.request.uri.path eq "/api/tensors")',
+        "expression": '(http.request.uri.path in {"/api/tensors" "/free/api/tensors"})',
         "action": "block",
         "enabled": True,
         "ratelimit": {
