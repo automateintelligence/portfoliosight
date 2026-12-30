@@ -726,7 +726,7 @@ def npx(tmp_path, monkeypatch) -> Npx:
         'echo call >> calls; echo "$started_in" > cwd\n'
         'for a in "$@"; do echo "$a"; done > args\n'
         'printf %s "$CLOUDFLARE_API_BASE_URL" > api_base\n'
-        "cat > stdin; cat stdin; cat stdin >&2\n"
+        'cat > stdin; cp stdin "stdin-$4"; cat stdin; cat stdin >&2\n'
         'exit "$(cat code)"\n'
     )
     fake.chmod(0o755)
@@ -756,16 +756,17 @@ def account(mock) -> Stub:
 
 
 def lines_of(text: str) -> list[dict]:
-    """The lines of the Access resources: every line but that of the Worker secret."""
+    """The lines of the Access resources: every line but those of the Worker secrets."""
     lines = [json.loads(line) for line in text.splitlines()]
     return [line for line in lines if line["resource"] != "worker secret"]
 
 
 def secret_line(text: str) -> dict:
-    """The one line of the Worker secret, which is the last line printed."""
+    """The line of the full list, which is the last line printed, after that of the testers."""
     lines = [json.loads(line) for line in text.splitlines()]
-    assert [line["resource"] for line in lines].count("worker secret") == 1
-    assert lines[-1]["resource"] == "worker secret"
+    named = [line["name"] for line in lines if line["resource"] == "worker secret"]
+    assert named == ["PS_TESTER_EMAILS", "PS_FULL_EMAILS"]
+    assert lines[-1]["name"] == "PS_FULL_EMAILS"
     return lines[-1]
 
 
@@ -1373,7 +1374,7 @@ def test_the_full_list_goes_to_wrangler_on_stdin_only(env, mock, lists, npx, cap
     lists.write(full="full@example.com\nsecond-full@example.com\n")
     account(mock)
     assert access_mod.main(["--apply"]) == 0
-    assert npx.calls() == 1
+    assert npx.calls() == 2
     assert npx.seen("args").splitlines() == ["wrangler", "secret", "put", "PS_FULL_EMAILS"]
     assert npx.seen("stdin") == "full@example.com,second-full@example.com"
     assert Path(npx.seen("cwd").strip()) == ROOT / "web"  # where the Worker's name is configured
@@ -1403,6 +1404,20 @@ def test_the_secret_goes_to_the_same_api_as_the_access_resources(
     assert npx.seen("api_base") == BASE
 
 
+def test_the_tester_list_holds_the_testers_and_the_domains(env, mock, lists, npx, capsys):
+    lists.write(testers="one@example.com\ntwo@example.com\n", full=f"{FULL}\n")
+    account(mock)
+    assert access_mod.main(["--apply"]) == 0
+    domains = [f"@{domain}" for domain in access_mod.parse_domains(DOMAINS)]
+    assert npx.seen("stdin-PS_TESTER_EMAILS").split(",") == [
+        "one@example.com",
+        "two@example.com",
+        *domains,
+    ]
+    assert npx.seen("stdin-PS_FULL_EMAILS") == FULL
+    assert_no_secret(capsys.readouterr().out)
+
+
 def test_an_empty_full_file_writes_a_single_comma(env, mock, npx, capsys):
     account(mock)
     assert access_mod.main(["--apply"]) == 0
@@ -1417,7 +1432,7 @@ def test_the_secret_is_written_again_when_nothing_else_changes(
     applied_account(mock, monkeypatch, capsys)
     lists.write(testers="", full=f"{TESTER}\n")  # one line moved: the login list is the same
     assert access_mod.main(["--apply"]) == 0
-    assert npx.calls() == 2 and npx.seen("stdin") == TESTER
+    assert npx.calls() == 4 and npx.seen("stdin") == TESTER
     assert [line["op"] for line in lines_of(capsys.readouterr().out)] == ["unchanged"] * 3
 
 

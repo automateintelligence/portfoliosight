@@ -17,5 +17,5 @@
     "types": ["vite/client", "node"]
   },
   "include": ["src", "tests", "e2e", "mock", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"],
-  "exclude": ["tests/__gate__", "e2e/__gate__", "tests/worker-*.test.ts", "e2e/local/pricing.spec.ts"]
+  "exclude": ["tests/__gate__", "e2e/__gate__", "tests/worker-*.test.ts", "e2e/local/pricing.spec.ts", "e2e/local/sign-in.spec.ts"]
 }

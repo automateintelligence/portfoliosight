@@ -829,6 +829,20 @@ python scripts/cloudflare_access.py --apply                # the public pages op
 scripts/smoke_preview.sh                                   # what is open and what is not
 ```
 
+### The sign-in with a mailed code
+
+For everyone who sent the form, and for the testers (docs/specs/2026-12-30-portfoliosight-free-login-design.md).
+The switch is `PS_FREE_LOGIN` in `web/wrangler.jsonc`: "on", or "off" and Sign In leads to Cloudflare's
+login again; `make deploy-frontend` after a change. The owner signs in at `/login` for the admin pages.
+
+- End one person's access: Delete in `https://portfoliosight.ai/admin/requests`. A tester's line in the
+  address files goes too, then `python scripts/cloudflare_access.py --apply`.
+- No code arrives: the person looks in the spam folder and asks again. The Worker's log says "sign-in: mail
+  service answered ..." or "sign-in: today's mail limit is reached" (200 codes a day for everyone together,
+  200 more for browsers that signed in before).
+- Before the first "on": `python scripts/cloudflare_access.py --apply` (writes the testers' list to the
+  Worker) and `python scripts/cloudflare_rules.py --apply` (the tensor limit on both addresses).
+
 ### Step 1. Readiness (owner, dashboard, no change to the site)
 
 Spec 7 step 1. Nothing on the site changes.
@@ -1019,9 +1033,10 @@ a second during a rotation; a token is never picked by its name),
 `PortfolioSight` (type `self_hosted`, destination `portfoliosight.ai` only, session `720h`, the
 One-time PIN provider's id as the only provider, instant authentication on, App Launcher tile
 off, the two policies in that order). It prints counts and ids, never a domain or an address.
-On the first run every `op` is `create`. A fourth line, `PS_FULL_EMAILS`, is the Worker secret with
-the addresses of `full.txt`: it shows how many there are, and its `op` is always `write`, because
-Cloudflare does not return a secret's value to compare with.
+On the first run every `op` is `create`. Two more lines, `PS_TESTER_EMAILS` and
+`PS_FULL_EMAILS`, are the Worker secrets with the testers and domains and with the addresses of
+`full.txt`: they show how many there are, and their `op` is always `write`, because Cloudflare does
+not return a secret's value to compare with.
 
 What the script does not do: it never touches a resource with another name, and it stops before
 any write when it finds any application other than `PortfolioSight` on `portfoliosight.ai`, an

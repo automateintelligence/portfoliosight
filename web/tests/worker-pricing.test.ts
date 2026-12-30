@@ -18,7 +18,7 @@ const GOOD = { email: "ann@example.com", version: "y20", situation: "new", sourc
 const admin = { cookie: `ps_admin=${createHmac("sha256", ADMIN).update("ps_admin").digest("hex")}` };
 
 let logs: string[] = [];
-let mails: { to: string; text: string; headers?: Record<string, string> }[] = [];
+let mails: { to: string; replyTo: string; text: string; headers?: Record<string, string> }[] = [];
 let mailStatus = 202;
 
 beforeEach(() => {
@@ -28,9 +28,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(DAY1) });
   for (const level of ["log", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation((...args) => void logs.push(args.join(" ")));
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    const mail = JSON.parse(String(init.body)) as { personalizations: { to: { email: string }[] }[]; content: { value: string }[]; subject: string; headers?: Record<string, string> };
+    const mail = JSON.parse(String(init.body)) as { personalizations: { to: { email: string }[] }[]; reply_to: { email: string }; content: { value: string }[]; subject: string; headers?: Record<string, string> };
     expect(url).toBe("https://api.mailchannels.net/tx/v1/send");
-    mails.push({ headers: mail.headers, to: mail.personalizations[0].to[0].email, text: [mail.subject, ...mail.content.map((c) => c.value)].join("\n") });
+    mails.push({ headers: mail.headers, replyTo: mail.reply_to.email, to: mail.personalizations[0].to[0].email, text: [mail.subject, ...mail.content.map((c) => c.value)].join("\n") });
     return new Response(null, { status: mailStatus });
   });
   Object.defineProperty(crypto.subtle, "timingSafeEqual", {
@@ -168,7 +168,7 @@ describe("the page", () => {
       "x-content-type-options": "nosniff",
     });
     const html = await res.text();
-    for (const text of ["Free", "$20 a year", "$100 a year", "In testing now", "Prices are planned and may change. Historical math, not investment advice.", "Asking costs nothing and is not an order."]) expect(html).toContain(text);
+    for (const text of ["Free", "$20 a year", "$100 a year", "In testing now", "Everything with the $20 plan, plus:", "Prices are planned and may change. Historical math, not investment advice.", "Asking costs nothing and is not an order."]) expect(html).toContain(text);
     expect(html.match(/Planned, not built/g)).toHaveLength(2);
     expect(html).not.toMatch(/<script|\/assets\/|\bbuy\b/i);
     expect(m.touched).toEqual([]);
@@ -199,7 +199,7 @@ describe("the form", () => {
     expect(m.rows().map((r) => [r.version, r.source])).toEqual([["y20", "friend"], ["y100", "friend"]]);
   });
 
-  it("emails the owner once for a new request, without the person's address; a failed email loses nothing", async () => {
+  it("emails the owner once for a new request, to be answered to the person; a failed email loses nothing", async () => {
     const m = await setUp();
     await m.send();
     await m.send();
@@ -207,8 +207,8 @@ describe("the form", () => {
     expect(mails[0].to).toBe(OWNER);
     for (const text of ["$20 a year", "I am choosing investments for a new account", "A friend or family member", `${SITE}/admin/requests`]) expect(mails[0].text).toContain(text);
     expect(mails[0].text).not.toContain("ann@");
-    // the owner's support desk answers no automatic message
-    expect(mails[0].headers).toEqual({ "Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "All" });
+    expect(mails[0].replyTo, "the support desk greets and answers the person").toBe("ann@example.com");
+    expect(mails[0].headers, "the support desk may confirm it").toBeUndefined();
     mailStatus = 500;
     expect((await m.send({ ...GOOD, email: "bob@example.com" })).status).toBe(303);
     expect(m.rows()).toHaveLength(2);

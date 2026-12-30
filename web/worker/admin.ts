@@ -25,6 +25,8 @@ export interface AdminEnv {
   PS_GATE_SECRET?: string;
   /** The addresses of the full level, comma-separated; a single comma when there are none. */
   PS_FULL_EMAILS?: string;
+  /** Everyone else who may sign in, written the same way; an entry `@example.org` names a whole domain. */
+  PS_TESTER_EMAILS?: string;
   PS_MENU_MAX_PUBLIC?: string;
   PS_MENU_MAX_ADMIN?: string;
 }
@@ -42,6 +44,7 @@ const ADMIN_MAX_AGE_S = 180 * 24 * 60 * 60;
 const MIN_ADMIN_SECRET_LENGTH = 32;
 // one whole address, the rule of scripts/cloudflare_access.py (LISTED_RE), in lower case
 const LISTED_ADDRESS = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+const LISTED_DOMAIN = /^@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 const COOKIE_ATTRIBUTES = "HttpOnly; Secure; SameSite=Strict; Path=/";
 
 /** The admin secret, or `null` (admin off) when it is unset, too short or the gate secret's value. */
@@ -68,10 +71,18 @@ export async function isAdmin(request: Request, env: AdminEnv): Promise<boolean>
  * True when `email` equals an entry of `PS_FULL_EMAILS`. Fail closed: when the secret is missing
  * or empty, or any entry of it is not one whole address, nobody is full.
  */
-function isFull(env: AdminEnv, email: string | null): boolean {
+export function isFull(env: AdminEnv, email: string | null): boolean {
   if (email === null) return false;
   const listed = lowerAscii(env.PS_FULL_EMAILS ?? "").split(",");
   return listed.every((entry) => LISTED_ADDRESS.test(entry)) && listed.includes(email);
+}
+
+/** True when `email` is on the full list or the tester list. Fail closed, each list for itself, as in `isFull`. */
+export function isListed(env: AdminEnv, email: string): boolean {
+  if (isFull(env, email)) return true;
+  const listed = lowerAscii(env.PS_TESTER_EMAILS ?? "").split(",");
+  if (!listed.every((entry) => LISTED_ADDRESS.test(entry) || LISTED_DOMAIN.test(entry))) return false;
+  return listed.includes(email) || listed.includes(email.slice(email.lastIndexOf("@")));
 }
 
 /**
@@ -118,8 +129,7 @@ export async function adminLink(request: Request, env: AdminEnv): Promise<Respon
  * `login: "access"` while the tester login is on (otp-login spec 4.8) so the page shows "Sign
  * out". While it is off the body is what it was before the login existed. Never an address.
  */
-export async function serveTier(request: Request, env: AdminEnv, loginOn: boolean, email: string | null): Promise<Response> {
-  const tier = await tierOf(request, env, email);
+export function serveTier(env: AdminEnv, tier: Tier, loginOn: boolean): Response {
   const body = loginOn ? { tier, menu_max: menuMax(env, tier), login: "access" } : { tier, menu_max: menuMax(env, tier) };
   return new Response(JSON.stringify(body), {
     status: 200,

@@ -94,3 +94,25 @@ describe("the page and the login", () => {
     expect(await fetchTier()).toEqual({ tier: "public", menuMax: 30, login: "off" });
   });
 });
+
+describe("the page and a login with a mailed code (free login spec 5)", () => {
+  const calls: [() => Promise<unknown>, string][] = [
+    [() => fetchTier(), "/tier"],
+    [() => postTensor("{}", "3y"), "/tensors"],
+    [() => getTensor("/api/tensors/2026-12-29-1.0/0123456789abcdef/3y", "3y"), "/tensors/2026-12-29-1.0/0123456789abcdef/3y"],
+    [() => postShare("ann@example.com", "https://portfoliosight.ai/"), "/share"],
+  ];
+  it.each([
+    ["ps_free=1", "/free/api"],
+    ["a=b; ps_free=1; c=d", "/free/api"],
+    ["", "/api"],
+    ["ps_free=", "/api"],
+    ["ps_free=10; xps_free=1", "/api"],
+  ])("with the cookies %j every call goes to %s", async (cookie, start) => {
+    vi.stubGlobal("document", { cookie });
+    for (const [call, path] of calls) {
+      await call().catch(() => undefined);
+      expect(vi.mocked(fetch).mock.lastCall?.[0]).toBe(start + path);
+    }
+  });
+});

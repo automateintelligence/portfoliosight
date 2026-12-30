@@ -149,7 +149,7 @@ def test_waf_rules_are_exactly_the_spec_expressions():
             f'any(http.request.headers["x-ps-gate"][*] == "{SECRET}")'
             ' and not (http.request.method in {"GET" "HEAD"} and http.request.uri.path in '
             '{"/" "/pricing" "/landing-chart.png" "/landing-chart-phone.png"} '
-            'and not http.cookie contains "ps_login=")'
+            'and not http.cookie contains "ps_login=" and not http.cookie contains "ps_session=")'
         ),
         "action": "managed_challenge",
         "enabled": True,
@@ -177,7 +177,7 @@ def test_a_secret_that_could_break_the_expression_is_refused(bad):
 def test_ratelimit_rule_is_the_spec_rule():
     assert rules_mod.build_ratelimit_rule() == {
         "description": "ps-tensor-post",
-        "expression": '(http.request.uri.path eq "/api/tensors")',
+        "expression": '(http.request.uri.path in {"/api/tensors" "/free/api/tensors"})',
         "action": "block",
         "enabled": True,
         "ratelimit": {
