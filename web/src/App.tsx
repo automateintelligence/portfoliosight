@@ -176,7 +176,8 @@ function Page({ interaction }: { interaction: Interaction }) {
   const showHow = () => {
     setWelcomeOn(false);
     goHelp(1);
-    glideTo(document.querySelector("main"), "start");
+    // after the welcome has left the page, else the glide goes too far
+    requestAnimationFrame(() => glideTo(document.querySelector("main"), "start"));
   };
   const skipIntro = () => {
     markIntroSeen();
@@ -491,6 +492,7 @@ function Page({ interaction }: { interaction: Interaction }) {
   });
 
   // Only while the tester login is on. Cloudflare serves this path at the edge and ends the session.
+  // The look switch is then one button at every width, to leave it room.
   const signOutLabelled = wide && !shortBar;
   const signOut = state.tier.login === "access" && (
     <a className={signOutLabelled ? "btn" : "btn btn-icon"} href={LOGOUT_PATH} data-testid="sign-out" aria-label={signOutLabelled ? undefined : plain.signOut} title={signOutLabelled ? undefined : plain.signOut}>
@@ -527,7 +529,7 @@ function Page({ interaction }: { interaction: Interaction }) {
             <button type="button" className="btn btn-icon" data-testid="share-open" aria-label="Share this view" onClick={openShare}>
               <Share2 size={phone ? 18 : 16} aria-hidden="true" />
             </button>
-            <ThemeSwitch theme={state.theme} compact={shortBar} onChange={(theme) => dispatch({ type: "setTheme", theme })} />
+            <ThemeSwitch theme={state.theme} compact={shortBar || Boolean(signOut)} onChange={(theme) => dispatch({ type: "setTheme", theme })} />
             {wide && signOut}
           </div>
         </div>

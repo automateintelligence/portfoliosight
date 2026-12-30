@@ -153,6 +153,9 @@ test("while the login is on, Sign out is in view at the top at every width, in e
         const before = await box(page, "theme-switch");
         expect(b.x, `${where}: after the look switch`).toBeGreaterThanOrEqual(before.x + before.width - 0.5);
       }
+      // nothing in the bar is squeezed to make room for it
+      const squeezed = await page.locator(".hdr").evaluate((el) => [...el.querySelectorAll<HTMLElement>("button, a, .preset-name")].filter((b) => b.offsetWidth > 0 && (b.scrollWidth > b.clientWidth + 1 || (b.classList.contains("btn-icon") && b.offsetWidth < 36))).map((b) => b.dataset.testid ?? b.className));
+      expect(squeezed, `${where}: squeezed`).toEqual([]);
       await noSideScroll(page, where);
     }
   }
@@ -305,6 +308,7 @@ test("Show me how takes the welcome away, and step 1 fits in the side panel with
     await page.getByText("Show me how").click();
     await expect(page.getByTestId("welcome")).toHaveCount(0);
     await settled(page);
+    expect((await box(page, "chart")).y, "the whole chart is in view, under the top bar").toBeGreaterThanOrEqual(60);
     const body = page.locator(".help-body");
     expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight), `${width} x ${height}: step 1 fits`).toBeLessThanOrEqual(0);
     const size = (q: string) => page.locator(q).first().evaluate((el) => getComputedStyle(el).fontSize);
