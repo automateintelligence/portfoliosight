@@ -1288,6 +1288,9 @@ next deploy that changes something visible, and if the login must be switched of
 PR E's version is deployed first. Pre-cleanup Worker version id (live since 2026-12-27; confirm
 with `npx wrangler deployments list` before that deploy): dcced954.
 
+Deployed 2026-12-29 15:44 PST from 6c2f2d5 (PR #266, access levels) with PR #250: Worker version
+d92abce8. Confirmed before it: dcced954 was live. The three testers of that day are in `full.txt`.
+
 **Before the deploy of PR E, record the active Worker version id** (`cd web && npx wrangler
 deployments list`): it is the last version that still has the `?k=` path. A Worker version
 carries its vars, so that version has `PS_LOGIN=access` baked in: rolling back to it keeps the
