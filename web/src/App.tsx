@@ -1,4 +1,4 @@
-import { BarChart3, ChevronDown, ExternalLink, ListChecks, PanelRightClose, PanelRightOpen, Settings as SettingsIcon, Share2, ArrowLeftRight } from "lucide-react";
+import { BarChart3, ChevronDown, CircleHelp, ExternalLink, ListChecks, PanelRightClose, PanelRightOpen, Settings as SettingsIcon, Share2, ArrowLeftRight } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Chart, MarkKeys } from "./chart/Chart";
 import { NO_LIMITS } from "./chart/Heatmap";
@@ -11,6 +11,9 @@ import { RiskSlider } from "./controls/RiskSlider";
 import { ShareDialog } from "./controls/ShareDialog";
 import { ThemeSwitch } from "./controls/ThemeSwitch";
 import { disclaimer, family, lookbackLine, lookbackNames, plain, primaryLineName, rateWaitLine } from "./copy";
+import { HelpPanel } from "./help/HelpPanel";
+import { helpWords } from "./help/pages";
+import { introSeen, markIntroSeen, Welcome } from "./help/Welcome";
 import { fundsWithPrices } from "./math/amounts";
 import { portfolioMath, type YearRange } from "./math/portfolio";
 import { stripScale, tensorBounds } from "./math/stripScale";
@@ -25,6 +28,9 @@ import { useExactRange } from "./state/useExactRange";
 import { applyTheme, useMediaQuery, useThemeEpoch } from "./theme/useTheme";
 
 type SectionId = "funds" | "trades" | "stress" | "settings";
+const SECTIONS_LABEL = "More about this view";
+/** The top bar's height (.hdr in app.css), where the welcome counts as scrolled away. */
+const HEADER_PX = 60;
 const SECTION_ICON = { funds: ListChecks, trades: ArrowLeftRight, stress: BarChart3, settings: SettingsIcon } as const;
 
 function useSize(): [React.RefObject<HTMLDivElement | null>, { width: number; height: number }] {
@@ -45,6 +51,12 @@ function useSize(): [React.RefObject<HTMLDivElement | null>, { width: number; he
     return () => ro.disconnect();
   }, []);
   return [ref, size];
+}
+
+/** Scrolls to an element, without the glide for a visitor who asked for less motion. */
+function glideTo(el: Element | null, block: ScrollLogicalPosition) {
+  const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el?.scrollIntoView?.({ behavior: calm ? "auto" : "smooth", block });
 }
 
 const SIDE_KEY = "ps.funds";
@@ -132,9 +144,63 @@ function Page({ interaction }: { interaction: Interaction }) {
       // storage unavailable: the sidebar simply starts closed next time
     }
   }, []);
+  // Help and the intro (intro spec 5): `at` is the topic shown (null: the list); `focus` rises when
+  // the panel's title takes the keyboard focus, and stays 0 when the panel opened by itself.
+  const [help, setHelp] = useState<{ at: number | null; focus: number } | null>(null);
+  const [welcomeOn, setWelcomeOn] = useState(() => !introSeen());
+  const welcomeRef = useRef<HTMLElement>(null);
+  const helpRef = useRef<HTMLButtonElement>(null);
+  const helpOpened = useRef(false);
+  const goHelp = useCallback((at: number | null) => {
+    helpOpened.current = true;
+    setHelp((prev) => ({ at, focus: (prev?.focus ?? 0) + 1 }));
+  }, []);
+  const closeHelp = useCallback(() => {
+    markIntroSeen();
+    setHelp(null);
+    helpRef.current?.focus({ preventScroll: true });
+  }, []);
+  // The panel opens by itself once, when the welcome is half scrolled away under the top bar.
+  useEffect(() => {
+    if (!welcomeOn) return;
+    const look = () => {
+      const box = welcomeRef.current?.getBoundingClientRect();
+      if (helpOpened.current || !box || window.scrollY <= 0 || box.top + box.height / 2 > HEADER_PX) return;
+      helpOpened.current = true;
+      setHelp({ at: 1, focus: 0 });
+    };
+    window.addEventListener("scroll", look, { passive: true });
+    return () => window.removeEventListener("scroll", look);
+  }, [welcomeOn]);
+  const showHow = () => {
+    goHelp(1);
+    glideTo(document.querySelector("main"), "start");
+  };
+  const skipIntro = () => {
+    markIntroSeen();
+    setWelcomeOn(false);
+    helpRef.current?.focus({ preventScroll: true });
+  };
+  // Two side panels need 1440 px. Under that an open Help puts Funds & amounts below the chart; it is
+  // the same element in another place, so a list being edited is kept.
+  const roomForBoth = useMediaQuery("(min-width: 1440px)");
+  const fundsBelow = wide && help !== null && !roomForBoth;
+  // Where the panels leave the chart's column little room, the strips and sliders tighten.
+  const narrow = useMediaQuery("(max-width: 1279px)");
+  const shortBar = useMediaQuery("(max-width: 1319px)");
+  const both = useMediaQuery("(max-width: 1759px)");
+  const tight = wide && ((narrow && (sideOpen || help !== null)) || (both && !fundsBelow && sideOpen && help !== null));
+  const [picked, setPicked] = useState(0);
+  const pickPreset = useCallback(
+    (id: string) => {
+      setPicked((n) => n + 1);
+      dispatch({ type: "selectPreset", id });
+    },
+    [dispatch],
+  );
   const themeEpoch = useThemeEpoch(state.theme);
   const [chartRef, size] = useSize();
-  const [open, setOpen] = useState<Record<SectionId, boolean>>({ funds: false, trades: false, stress: false, settings: false });
+  const [open, setOpen] = useState<Record<Exclude<SectionId, "stress">, boolean>>({ funds: false, trades: false, settings: false });
   const [scrollTo, setScrollTo] = useState<{ id: SectionId; n: number } | null>(null);
   const [share, setShare] = useState<string | null>(null);
 
@@ -263,7 +329,7 @@ function Page({ interaction }: { interaction: Interaction }) {
   const showSection = useCallback(
     (id: SectionId) => {
       if (id === "funds" && wide) setSideOpen(true);
-      else setOpen((prev) => ({ ...prev, [id]: true }));
+      else if (id !== "stress") setOpen((prev) => ({ ...prev, [id]: true }));
       setScrollTo((prev) => ({ id, n: (prev?.n ?? 0) + 1 }));
     },
     [wide, setSideOpen],
@@ -271,9 +337,9 @@ function Page({ interaction }: { interaction: Interaction }) {
   useEffect(() => {
     if (!scrollTo) return;
     const el = document.getElementById(`section-${scrollTo.id}`);
-    const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const beside = scrollTo.id === "funds" && el?.tagName === "ASIDE";
-    el?.scrollIntoView?.({ behavior: calm ? "auto" : "smooth", block: beside ? "nearest" : "start" });
+    // beside the chart, or already in the strip under it: only as far as needed
+    const near = scrollTo.id === "stress" || (scrollTo.id === "funds" && el?.tagName === "ASIDE" && !el.parentElement?.classList.contains("funds-below"));
+    glideTo(el, near ? "nearest" : "start");
   }, [scrollTo]);
 
   const openShare = useCallback(() => {
@@ -284,7 +350,7 @@ function Page({ interaction }: { interaction: Interaction }) {
   const needSymbols = useCallback(() => dispatch({ type: "loadSymbols" }), [dispatch]);
 
   const hasMix = Boolean(mix?.weights);
-  // Stress tests come before Trades, so the cards sit near the chart on a smaller screen.
+  // The buttons in the top bar, in this order (owner direction 2026-12-29); Trades only when there is a starting mix.
   const sections: SectionId[] = hasMix ? ["funds", "stress", "trades", "settings"] : ["funds", "stress", "settings"];
   const presets = state.presets?.presets ?? [];
   const busy = state.build.status === "building";
@@ -332,7 +398,7 @@ function Page({ interaction }: { interaction: Interaction }) {
           {final ? (
             <div className="notice-presets">
               {presets.map((p) => (
-                <button key={p.id} type="button" className="btn" onClick={() => dispatch({ type: "selectPreset", id: p.id })}>
+                <button key={p.id} type="button" className="btn" onClick={() => pickPreset(p.id)}>
                   {p.name}
                 </button>
               ))}
@@ -384,6 +450,7 @@ function Page({ interaction }: { interaction: Interaction }) {
       selected={view?.weights ?? null}
       upload={state.upload}
       interacting={interacting}
+      picked={picked}
       onUnit={(unit) => dispatch({ type: "setUnit", unit })}
       onAmount={(id, amount) => dispatch({ type: "setAmount", id, amount })}
       onUseMenu={(rows, unit) => dispatch({ type: "useMenu", rows, unit })}
@@ -394,28 +461,60 @@ function Page({ interaction }: { interaction: Interaction }) {
     />
   );
 
+  const sectionButtons = sections.map((id) => {
+    const Icon = SECTION_ICON[id];
+    return (
+      <button key={id} type="button" className="chip" data-testid={`chip-${id}`} onClick={() => showSection(id)}>
+        <Icon size={15} aria-hidden="true" />
+        <span>{plain.chips[id]}</span>
+      </button>
+    );
+  });
+
   return (
-    <div className="app">
+    <div className={help ? "app help-open" : "app"}>
       <header className="hdr">
         <div className="wrap hdr-in">
           <Wordmark />
+          {wide && (
+            <nav className="chips" aria-label={SECTIONS_LABEL}>
+              {sectionButtons}
+            </nav>
+          )}
+          <button
+            ref={helpRef}
+            type="button"
+            className={phone ? "btn btn-icon" : "chip"}
+            data-testid="help-open"
+            aria-label={phone ? helpWords.help : undefined}
+            aria-expanded={help !== null}
+            aria-controls="help-panel"
+            onClick={() => (help ? closeHelp() : goHelp(null))}
+          >
+            <CircleHelp size={phone ? 18 : 15} aria-hidden="true" />
+            {!phone && <span>{helpWords.help}</span>}
+          </button>
           <div className="hdr-tools">
-            <PresetMenu
-              presets={presets}
-              active={state.preset}
-              compact={phone}
-              onSelect={(id) => dispatch({ type: "selectPreset", id })}
-              onCustom={() => showSection("funds")}
-            />
+            <PresetMenu presets={presets} active={state.preset} compact={phone} onSelect={pickPreset} onCustom={() => showSection("funds")} />
             <button type="button" className="btn btn-icon" data-testid="share-open" aria-label="Share this view" onClick={openShare}>
               <Share2 size={phone ? 18 : 16} aria-hidden="true" />
             </button>
-            <ThemeSwitch theme={state.theme} compact={phone} onChange={(theme) => dispatch({ type: "setTheme", theme })} />
+            <ThemeSwitch theme={state.theme} compact={shortBar} onChange={(theme) => dispatch({ type: "setTheme", theme })} />
           </div>
         </div>
       </header>
+      {!wide && (
+        <nav className="chips chips-bar" aria-label={SECTIONS_LABEL}>
+          {sectionButtons}
+        </nav>
+      )}
 
-      <main className={`wrap stage${wide ? " has-side" : ""}${wide && sideOpen ? " side-open" : ""}`}>
+      {welcomeOn && <Welcome ref={welcomeRef} menuMax={state.tier.menuMax} onShow={showHow} onSkip={skipIntro} />}
+
+      <div className="page">
+      {help && <HelpPanel at={help.at} focus={help.focus} menuMax={state.tier.menuMax} onGo={goHelp} onClose={closeHelp} onSection={showSection} />}
+      <div className="page-main">
+      <main className={`wrap stage${wide ? " has-side" : ""}${wide && sideOpen ? " side-open" : ""}${tight ? " tight" : ""}${fundsBelow ? " funds-below" : ""}`}>
         <div className="stage-main">
         {state.linkError && (
           <p className="link-refused" role="alert" data-testid="link-refused">
@@ -507,20 +606,11 @@ function Page({ interaction }: { interaction: Interaction }) {
           />
         )}
 
-        <div className="below">
-          <nav className="chips" aria-label="More about this view">
-            {sections.map((id) => {
-              const Icon = SECTION_ICON[id];
-              return (
-                <button key={id} type="button" className="chip" data-testid={`chip-${id}`} onClick={() => showSection(id)}>
-                  <Icon size={15} aria-hidden="true" />
-                  <span>{plain.chips[id]}</span>
-                </button>
-              );
-            })}
-          </nav>
+        {view && tensor ? (
+          <Stress tensor={tensor} wSel={view.weights} wNow={mix?.weights ?? null} details={state.details} phone={phone} shown={scrollTo?.id === "stress" ? scrollTo.n : 0} />
+        ) : (
           <p className="advice">{plain.advice}</p>
-        </div>
+        )}
         </div>
         {wide && (
           <aside className="side" id="section-funds" data-testid="section-funds" aria-expanded={sideOpen} aria-label={plain.chips.funds}>
@@ -552,9 +642,6 @@ function Page({ interaction }: { interaction: Interaction }) {
             {fundsTable}
           </Accordion>
         )}
-        <Accordion id="stress" title={plain.chips.stress} open={open.stress} onToggle={() => setOpen((p) => ({ ...p, stress: !p.stress }))}>
-          {tensor && view ? <Stress tensor={tensor} wSel={view.weights} wNow={mix?.weights ?? null} details={state.details} /> : null}
-        </Accordion>
         {hasMix && tensor && view && mix?.weights && (
           <Accordion id="trades" title={plain.chips.trades} open={open.trades} onToggle={() => setOpen((p) => ({ ...p, trades: !p.trades }))}>
             <Trades funds={pricedFunds} wNow={mix.weights} wSel={view.weights} unit={state.unit} amounts={includedAmounts} asof={tensor.asof} />
@@ -582,6 +669,8 @@ function Page({ interaction }: { interaction: Interaction }) {
             />
           ) : null}
         </Accordion>
+      </div>
+      </div>
       </div>
 
       <footer className="foot">
