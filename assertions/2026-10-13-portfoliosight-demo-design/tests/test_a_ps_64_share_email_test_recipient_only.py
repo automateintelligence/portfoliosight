@@ -175,7 +175,8 @@ test("the dialog sends to the test recipient only and reads Sent", async ({ page
   // The site itself says which login it runs; the sentence of the other mode is a failure.
   const tier = await askSite("/api/tier");
   expect(tier.status, "GET /api/tier with the login").toBe(200);
-  const mode = (await tier.json()).login ?? "off"; // the site leaves the field out without a login
+  const { login } = await tier.json();
+  const mode = login === undefined ? "off" : login; // the site leaves the field out without a login
   expect(Object.keys(NOTICES), "the login mode of the site").toContain(mode);
   for (const [name, notice] of Object.entries(NOTICES)) {
     if (name === mode) await expect(dialog).toContainText(notice);

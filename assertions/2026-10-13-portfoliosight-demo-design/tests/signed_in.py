@@ -31,9 +31,12 @@ def headers() -> dict[str, str]:
 
 # Goes into an embedded Playwright spec after its imports (`expect` and `test`). The app's pages want the
 # cookie that `/login` gives. The browser holds neither the headers nor that cookie: the route adds them
-# to each request to the site's own origin, so no other address, port, redirect or socket can get them.
+# to each request to the site's own origin, and no answer can set a cookie in the browser. So no other
+# address, port, redirect or socket can get them.
 # No request is made in a way that puts them into an error text.
 BROWSER_TS = r"""
+import type { APIRequestContext } from "@playwright/test";
+
 const SITE_ORIGIN = new URL(process.env.PS_GATE_BASE_URL!).origin;
 const LOGIN: Record<string, string> = {
   "x-ps-gate": process.env.PS_GATE_SECRET ?? "",
@@ -47,11 +50,14 @@ function askSite(path: string, init: { method?: string; headers?: Record<string,
   return fetch(SITE_ORIGIN + path, { ...init, headers: { ...init.headers, ...LOGIN }, redirect: "manual" });
 }
 
-test.beforeEach(async ({ context }) => {
+let outside: APIRequestContext; // has its own cookie store, apart from the browser's
+
+test.beforeEach(async ({ context, playwright }) => {
   for (const [name, value] of Object.entries(LOGIN)) expect(value !== "", `the setting for ${name}`).toBe(true);
   const answer = await askSite("/login");
   const cookie = /(?:^|, |; )ps_login=([^;,]+)/.exec(answer.headers.get("set-cookie") ?? "")?.[1];
   expect(cookie !== undefined, `the test login is accepted (/login answered ${answer.status})`).toBe(true);
+  outside = await playwright.request.newContext();
   // a returning visitor: the welcome of a first visit would cover the page
   await context.addInitScript((site) => {
     if (location.origin === site) localStorage.setItem("ps.intro", "done");
@@ -61,18 +67,19 @@ test.beforeEach(async ({ context }) => {
     async (route) => {
       const own = await route.request().allHeaders();
       const cookies = [own.cookie, `ps_login=${cookie}`].filter(Boolean).join("; ");
-      let response;
       try {
-        response = await route.fetch({ headers: { ...own, ...LOGIN, cookie: cookies }, maxRedirects: 0 });
+        const answer = await outside.fetch(route.request(), { headers: { ...own, ...LOGIN, cookie: cookies }, maxRedirects: 0 });
+        const headers = answer.headers();
+        delete headers["set-cookie"];
+        await route.fulfill({ status: answer.status(), headers, body: await answer.body() });
       } catch {
         await route.abort().catch(() => undefined);
-        return;
       }
-      await route.fulfill({ response }).catch(() => undefined);
     },
   );
 });
 test.afterEach(async ({ context }) => {
   await context.unrouteAll({ behavior: "ignoreErrors" });
+  await outside?.dispose();
 });
 """

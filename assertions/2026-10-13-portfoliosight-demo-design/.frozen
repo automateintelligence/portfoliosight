@@ -313,7 +313,7 @@
       "entry": "fb0c00c74161840c431586423d358a96bf1b3faa1a7e619ced7feedfd9f22e5b",
       "files": {
         "assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py": "d44f69ae2b720b67d5b2bc1fdf6efcaa19cda205ede73df8fda1b398c432b251",
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "c56dcb246d32dea3d14998bba6aa80387a9a1c60f740552678093611c459b9b5",
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "a0bf76ac54060b15858fff1536768cfb8d5229b1cc917bf7d769675e3723bf62",
         "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_54_page_loads_with_header.py": "11b6f8dac63633c1825808e3cce909aebc43db0887445ed37752c094efd0a59a"
       }
     },
@@ -328,7 +328,7 @@
       "entry": "ba6c36fa3b7f7ded36086743aa5e95b83004c5da07ddec0a8973865d94222095",
       "files": {
         "assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py": "d44f69ae2b720b67d5b2bc1fdf6efcaa19cda205ede73df8fda1b398c432b251",
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "c56dcb246d32dea3d14998bba6aa80387a9a1c60f740552678093611c459b9b5",
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "a0bf76ac54060b15858fff1536768cfb8d5229b1cc917bf7d769675e3723bf62",
         "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_56_presets_tensors_from_r2.py": "3feb64383a31ada051ffdf20601fd85adcfde9d5be3bb4a921e8fedd48a59630"
       }
     },
@@ -336,7 +336,7 @@
       "entry": "a936e4584c92fceb817d6bdeac95c1857d5a46776003e8dd5c76597bc7cb2d81",
       "files": {
         "assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py": "d44f69ae2b720b67d5b2bc1fdf6efcaa19cda205ede73df8fda1b398c432b251",
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "c56dcb246d32dea3d14998bba6aa80387a9a1c60f740552678093611c459b9b5",
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "a0bf76ac54060b15858fff1536768cfb8d5229b1cc917bf7d769675e3723bf62",
         "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_57_nightly_fresh.py": "814faa5cf6b0acbe405e1885d6d379cdbced8db3ab0459887515daba53210d82"
       }
     },
@@ -351,7 +351,7 @@
       "entry": "0efd295ed20dcd6ab12747e9b7e60b7274fb888f54d21368be47f1d6a7a5448a",
       "files": {
         "assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py": "d44f69ae2b720b67d5b2bc1fdf6efcaa19cda205ede73df8fda1b398c432b251",
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "c56dcb246d32dea3d14998bba6aa80387a9a1c60f740552678093611c459b9b5",
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "a0bf76ac54060b15858fff1536768cfb8d5229b1cc917bf7d769675e3723bf62",
         "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_59_served_symbols_current.py": "db2cbd72031468af89a66192d972d579f4176cc6000c9e9dbe1e3e5ed5999c02"
       }
     },
@@ -359,7 +359,7 @@
       "entry": "ceced69bc1af6aa827f85e0c6deb828c4ef1fabab473c281e4312baaff520cb1",
       "files": {
         "assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py": "d44f69ae2b720b67d5b2bc1fdf6efcaa19cda205ede73df8fda1b398c432b251",
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "c56dcb246d32dea3d14998bba6aa80387a9a1c60f740552678093611c459b9b5",
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "a0bf76ac54060b15858fff1536768cfb8d5229b1cc917bf7d769675e3723bf62",
         "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_60_build_benchmark.py": "03aefe61e17718aff0456d4f2c55cf587ad138a8157721e4a616faecca49da68"
       }
     },
@@ -374,7 +374,7 @@
       "entry": "6d70d95a5aa5a2e94a434e6b1542b3c575d81568c62f0704594e56cfea68a673",
       "files": {
         "assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py": "d44f69ae2b720b67d5b2bc1fdf6efcaa19cda205ede73df8fda1b398c432b251",
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "c56dcb246d32dea3d14998bba6aa80387a9a1c60f740552678093611c459b9b5",
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "a0bf76ac54060b15858fff1536768cfb8d5229b1cc917bf7d769675e3723bf62",
         "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_62_tsp_and_custom_menu_prod.py": "56d3484688ace10fde3ca67a769930d7133b33186369bdd4b054178d3fe195f0"
       }
     },
@@ -382,7 +382,7 @@
       "entry": "80dbdadeadb51ed0ed889e868d75e39946b944be24c071f5427a4216823db071",
       "files": {
         "assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py": "d44f69ae2b720b67d5b2bc1fdf6efcaa19cda205ede73df8fda1b398c432b251",
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "c56dcb246d32dea3d14998bba6aa80387a9a1c60f740552678093611c459b9b5",
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "a0bf76ac54060b15858fff1536768cfb8d5229b1cc917bf7d769675e3723bf62",
         "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_63_lookbacks_ghosts_caps_prod.py": "116330052ab2fdbfffb27275587ec27b02dfe8793cb647b8562a0a6f610d8f37"
       }
     },
@@ -390,8 +390,8 @@
       "entry": "55055ad1d0f6d98155b949cf6e896533c8d4288ed56f80fa2520b13280a0146a",
       "files": {
         "assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py": "d44f69ae2b720b67d5b2bc1fdf6efcaa19cda205ede73df8fda1b398c432b251",
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "c56dcb246d32dea3d14998bba6aa80387a9a1c60f740552678093611c459b9b5",
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_64_share_email_test_recipient_only.py": "d703654585ee48ad1be685cf51fc9cee842a8e70a82f70423c82a7b6b12d87bf"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py": "a0bf76ac54060b15858fff1536768cfb8d5229b1cc917bf7d769675e3723bf62",
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_64_share_email_test_recipient_only.py": "f36eb41f4fa75f961ef0238791b542cb79bd1ce018f271bdbd7a5eefc1b53ed9"
       }
     },
     "A-PS-65": {
@@ -418,7 +418,7 @@
       "entry": "a634ce3f33ab6e7ba6f8e349da10957cdeb88c6fc1501c446a9d0959efcd50ce",
       "files": {
         "assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py": "d44f69ae2b720b67d5b2bc1fdf6efcaa19cda205ede73df8fda1b398c432b251",
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_68_edge_rate_limit_tensor_post.py": "41ee36d12646de8d81bacd5698fef61b3b91afad2dec42080cfde490389a1273"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_68_edge_rate_limit_tensor_post.py": "50555266286c02183210743aba5f5cfd142b2da23d72566c7ff2f6a29a037c0d"
       }
     }
   },

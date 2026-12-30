@@ -375,7 +375,7 @@ def test_a_ps_68_posts_in_the_same_moment_are_held_by_the_application():
     print(f"POST burst at once: {counts}, refused by the application {refused}, in {seconds:.1f} s")
     try:
         assert len(posts) == BURST and seconds <= WINDOW_S, f"the burst took {seconds:.1f} s: void"
-        accepted = sum(status in (200, 202) for status in statuses)
+        accepted = sum(r.status in (200, 202) and "x-ps-source" in r.headers for r in posts)
         assert accepted >= 1, f"no POST was accepted, so the limit was not tried: {statuses}"
         assert accepted <= APP_LIMIT, f"{accepted} POSTs were accepted, the limit is {APP_LIMIT}"
         assert not set(statuses) - {200, 202, 429}, f"other answers than 429: {statuses}"
