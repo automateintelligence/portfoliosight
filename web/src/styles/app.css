@@ -2311,6 +2311,15 @@ button {
   display: none;
 }
 
+/* The bar's section buttons may scroll sideways; Sign out stays in view at its end. */
+.chips-bar .btn {
+  position: sticky;
+  right: 0;
+  flex: 0 0 auto;
+  margin-left: auto;
+  background: var(--bg);
+}
+
 .chip {
   display: inline-flex;
   align-items: center;

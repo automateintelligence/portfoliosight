@@ -53,6 +53,6 @@ it.each([
   await waitFor(() => expect(screen.getByTestId("funds-limit").textContent).toContain(limit));
   fireEvent.click(screen.getByTestId("chip-settings"));
   // the settings are on the page (the sign-out link is there while the login is on), so a missing tag means no tag
-  await waitFor(() => expect(screen.getByRole("link", { name: "Sign out" })).toBeTruthy());
+  await waitFor(() => expect(screen.getAllByRole("link", { name: "Sign out" })).toHaveLength(2)); // the top bar's and Settings' own
   expect(screen.queryByTestId("admin-tag") !== null).toBe(tag);
 });
