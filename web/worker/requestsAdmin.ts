@@ -35,7 +35,7 @@ function listPage(rows: AccessRequestRow[]): Response {
   const list = rows
     .map(
       (r) =>
-        `<tr><td>${escapeHtml(r.day)}</td><td>${escapeHtml(r.email)}</td><td>${VERSIONS[r.version]}</td><td>${SITUATIONS[r.situation]}</td><td>${SOURCES[r.source]}</td><td><form method="post" action="${DELETE_PATH}"><input type="hidden" name="id" value="${Number(r.id)}"><button class="btn" type="submit" aria-label="Delete ${escapeHtml(r.email)}, ${VERSIONS[r.version]}">Delete</button></form></td></tr>`,
+        `<tr><td>${escapeHtml(r.day)}</td><td>${escapeHtml(r.email)}</td><td>${VERSIONS[r.version]}</td><td>${SITUATIONS[r.situation]}</td><td>${escapeHtml(SOURCES[r.source] ?? r.source)}</td><td><form method="post" action="${DELETE_PATH}"><input type="hidden" name="id" value="${Number(r.id)}"><button class="btn" type="submit" aria-label="Delete ${escapeHtml(r.email)}, ${VERSIONS[r.version]}">Delete</button></form></td></tr>`,
     )
     .join("\n");
   const body = `<h1>Access requests</h1>
@@ -56,7 +56,7 @@ ${list}
 }
 
 function csv(rows: AccessRequestRow[]): Response {
-  const lines = rows.map((r) => [r.day, VERSIONS[r.version], SITUATIONS[r.situation], SOURCES[r.source], r.email].map(cell).join(","));
+  const lines = rows.map((r) => [r.day, VERSIONS[r.version], SITUATIONS[r.situation], SOURCES[r.source] ?? r.source, r.email].map(cell).join(","));
   return new Response(`${["day,version,situation,source,email", ...lines].join("\r\n")}\r\n`, {
     status: 200,
     headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="access-requests.csv"', "cache-control": "no-store", "x-content-type-options": "nosniff" },

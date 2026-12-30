@@ -96,8 +96,8 @@ test("DoD-02 the gate: challenge without the header, origin block, www redirect,
   // Control: with the header the Worker answers, so the refusals below are the gate and not an outage.
   expect((await site.get("/")).status(), "GET / with the header").toBe(200);
 
-  const bare = await site.get("/", { gate: false });
-  expect(bare.status(), "GET / without the header or a cookie").toBe(403);
+  const bare = await site.get("/api/presets", { gate: false });
+  expect(bare.status(), "GET /api/presets without the header or a cookie").toBe(403);
   expect(bare.headers()["cf-mitigated"], "the refusal is Cloudflare's challenge").toBe("challenge");
   expect(await bare.text()).not.toContain('data-testid="chart');
 

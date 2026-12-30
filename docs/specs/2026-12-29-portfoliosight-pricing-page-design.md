@@ -38,7 +38,7 @@ Prices are planned and may change. Historical math, not investment advice.
 1. Your email
 2. Which version: Free, $20 a year, $100 a year
 3. Which is closest to you? The five answers of question 1 in the strategy, section 7
-4. How did you hear about PortfolioSight? A friend or family member, Jeff, a search, a post, other
+4. How did you hear about PortfolioSight? A friend or family member, email, a search, a post, other
 5. [Send request]
 
 > Asking costs nothing and is not an order. We use your email only to answer this request. To have it
@@ -85,7 +85,6 @@ bar, and a "See pricing" button in Help under "Free and planned versions".
 - The site would store email addresses for the first time. The owner deletes a row on request.
 - A request is a sign of interest, not a sale. Nobody has checked with a lawyer that the paid versions
   need no registration, so the page promises no date.
-- Cloudflare's browser check stays in front of `/pricing`, as for every page of the site.
 
 ## 6. Expectations
 
@@ -124,4 +123,9 @@ the app upon login with OTP."
   `ps_login` (HttpOnly, Secure), and the Worker reads it there for pages and files, with every check of
   the login spec 4.5. The API and the owner's list never accept the cookie alone.
 - **Sign out** goes to `/logout`: the Worker clears that cookie and sends on to Cloudflare's logout.
+- **No browser check on the public pages** (owner, 2026-12-30): link previews and search engines can read `/`,
+  `/pricing` and the two pictures. The app, the API and the sending of the form keep the check
+  (`scripts/cloudflare_rules.py`).
+- **Signing everyone out:** raise `PS_LOGIN_NOT_BEFORE` in `web/wrangler.jsonc`, deploy, and revoke the
+  application's sessions at Cloudflare. A login made before that moment is refused.
 - **M4** Without a login no file or data of the app is served, only what this section names.

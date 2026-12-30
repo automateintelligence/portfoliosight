@@ -93,7 +93,7 @@ test("private preview: without the gate secret no path gives a page or data", as
   expect(tensor).toMatch(/^\/api\/tensors\/[^/]+\/[0-9a-f]{16}\/5y$/);
   expect((await site.get(tensor)).status(), "with the secret the tensor is there").toBe(200);
 
-  for (const where of ["/", "/api/presets", "/api/symbols", "/api/health", tensor]) {
+  for (const where of ["/index.html", "/login", "/admin/requests", "/api/presets", "/api/symbols", "/api/health", tensor]) {
     const answer = await site.get(where, { gate: false });
     const text = await answer.text();
     const what = redact(`GET ${where} without the secret`);
@@ -135,6 +135,11 @@ test("with the gate header and no token, the login page answers", async ({ site 
 });
 
 test("the landing page, the pricing page and its form are open to everyone, and nothing beside them is", async ({ site }) => {
+  // no browser check in front of the public pages: link previews and search engines read them
+  for (const where of ["/", "/pricing", "/landing-chart.png", "/landing-chart-phone.png"]) {
+    expect((await site.get(where, { gate: false })).status(), `GET ${where} as any visitor`).toBe(200);
+  }
+  expect((await site.post("/request-access", {}, { gate: false })).status(), "the form keeps the browser check").toBe(403);
   for (const [where, text] of [["/", "Sign In"], ["/pricing", "Request access"]]) {
     const page = await site.get(where, { token: false });
     expect(page.status(), `GET ${where} without a login`).toBe(200);

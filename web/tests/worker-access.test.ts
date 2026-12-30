@@ -474,6 +474,20 @@ describe("PS_LOGIN access: the gate", () => {
     }
   });
 
+  it("a login made before PS_LOGIN_NOT_BEFORE counts no more, by header or cookie", async () => {
+    const worker = await loadWorker();
+    const status = async (iat: unknown, limit: string) => {
+      const env = loginEnv({ PS_LOGIN_NOT_BEFORE: limit }).env;
+      const jwt = token(person({ iat }));
+      return [(await get(worker, env, `${SITE}/index.html`, { "Cf-Access-Jwt-Assertion": jwt })).status, (await get(worker, env, `${SITE}/index.html`, { cookie: `ps_login=${jwt}` })).status];
+    };
+    expect(await status(1798619400, "1798619400")).toEqual([200, 200]);
+    expect(await status(1798619399, "1798619400")).toEqual([401, 401]);
+    expect(await status(undefined, "1798619400")).toEqual([401, 401]);
+    // a limit that is not a moment lets nobody in
+    for (const limit of ["", "soon", "17986194"]) expect(await status(1798619400, limit), limit).toEqual([401, 401]);
+  });
+
   it("the login's address leads to the app, with the view, and only after the login", async () => {
     const worker = await loadWorker();
     const res = await get(worker, loginEnv().env, `${SITE}/login?u=tsp`, assertion());

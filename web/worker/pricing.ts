@@ -159,6 +159,8 @@ async function notify(env: PricingEnv, r: AccessRequest): Promise<void> {
     {
       to: env.SHARE_REPLY_TO ?? "",
       subject: `PortfolioSight access request: ${VERSIONS[r.version]}`,
+      // an automatic message: a support desk must not answer it
+      headers: { "Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "All" },
       text: `${lines.join("\n")}\n\nThe list: ${list}\n`,
       html: `${lines.map((line) => `<p>${escapeHtml(line)}</p>`).join("")}<p><a href="${list}">The list</a></p>`,
     },

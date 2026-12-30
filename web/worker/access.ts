@@ -14,6 +14,8 @@ import { jsonError } from "./share";
 export interface AccessEnv {
   PS_ACCESS_TEAM_DOMAIN?: string;
   PS_ACCESS_AUD?: string;
+  /** Unix seconds: a login made before this moment counts no more. The way to sign everyone out of the site's own cookie. */
+  PS_LOGIN_NOT_BEFORE?: string;
 }
 
 /** `email` is the verified token's address in lower case, or `null` for a service token. */
@@ -83,13 +85,14 @@ const nonEmpty = (value: unknown): value is string => typeof value === "string" 
 export const lowerAscii = (value: string): string => value.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 
 /** The claims checks of spec 4.5, cheap and before any network; the subject, or `null` to refuse. */
-function checkClaims(claims: Record<string, unknown>, issuer: string, audience: string, nowS: number): "email" | "common_name" | null {
+function checkClaims(claims: Record<string, unknown>, issuer: string, audience: string, nowS: number, notBefore: string | undefined): "email" | "common_name" | null {
   if (claims.iss !== issuer) return null;
   const aud = claims.aud;
   const audiences = Array.isArray(aud) ? aud : [aud];
   if (!audiences.some((entry) => entry === audience)) return null;
   if (typeof claims.exp !== "number" || !Number.isInteger(claims.exp) || claims.exp <= nowS) return null;
   if (claims.nbf !== undefined && (typeof claims.nbf !== "number" || !Number.isInteger(claims.nbf) || claims.nbf > nowS)) return null;
+  if (notBefore !== undefined && !(/^\d{10}$/.test(notBefore) && typeof claims.iat === "number" && claims.iat >= Number(notBefore))) return null;
   if (nonEmpty(claims.email)) return "email";
   if (nonEmpty(claims.common_name)) return "common_name";
   return null;
@@ -164,7 +167,7 @@ export async function verifyAccess(request: Request, env: AccessEnv, deps: Acces
     const claims = jsonObject(encodedClaims);
     const signature = base64UrlBytes(encodedSignature);
     if (claims === null || signature === null) return refuse("invalid");
-    const subject = checkClaims(claims, issuer, audience, Math.floor(deps.nowMs() / 1000));
+    const subject = checkClaims(claims, issuer, audience, Math.floor(deps.nowMs() / 1000), env.PS_LOGIN_NOT_BEFORE);
     if (subject === null) return refuse("invalid");
 
     const found = await keyFor(issuer, header.kid, deps);
@@ -175,7 +178,7 @@ export async function verifyAccess(request: Request, env: AccessEnv, deps: Acces
     // the token must not have expired while the keys were read or the signature checked
     const answeredAt = deps.nowMs();
     if (answeredAt - found.readAt >= CERTS_TTL_MS) return refuse("certs");
-    if (checkClaims(claims, issuer, audience, Math.floor(answeredAt / 1000)) === null) return refuse("invalid");
+    if (checkClaims(claims, issuer, audience, Math.floor(answeredAt / 1000), env.PS_LOGIN_NOT_BEFORE) === null) return refuse("invalid");
     return { ok: true, subject, email: subject === "email" && nonEmpty(claims.email) ? lowerAscii(claims.email) : null };
   } catch {
     return refuse("invalid");

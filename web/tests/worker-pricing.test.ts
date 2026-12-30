@@ -18,7 +18,7 @@ const GOOD = { email: "ann@example.com", version: "y20", situation: "new", sourc
 const admin = { cookie: `ps_admin=${createHmac("sha256", ADMIN).update("ps_admin").digest("hex")}` };
 
 let logs: string[] = [];
-let mails: { to: string; text: string }[] = [];
+let mails: { to: string; text: string; headers?: Record<string, string> }[] = [];
 let mailStatus = 202;
 
 beforeEach(() => {
@@ -28,9 +28,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(DAY1) });
   for (const level of ["log", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation((...args) => void logs.push(args.join(" ")));
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    const mail = JSON.parse(String(init.body)) as { personalizations: { to: { email: string }[] }[]; content: { value: string }[]; subject: string };
+    const mail = JSON.parse(String(init.body)) as { personalizations: { to: { email: string }[] }[]; content: { value: string }[]; subject: string; headers?: Record<string, string> };
     expect(url).toBe("https://api.mailchannels.net/tx/v1/send");
-    mails.push({ to: mail.personalizations[0].to[0].email, text: [mail.subject, ...mail.content.map((c) => c.value)].join("\n") });
+    mails.push({ headers: mail.headers, to: mail.personalizations[0].to[0].email, text: [mail.subject, ...mail.content.map((c) => c.value)].join("\n") });
     return new Response(null, { status: mailStatus });
   });
   Object.defineProperty(crypto.subtle, "timingSafeEqual", {
@@ -207,6 +207,8 @@ describe("the form", () => {
     expect(mails[0].to).toBe(OWNER);
     for (const text of ["$20 a year", "I am choosing investments for a new account", "A friend or family member", `${SITE}/admin/requests`]) expect(mails[0].text).toContain(text);
     expect(mails[0].text).not.toContain("ann@");
+    // the owner's support desk answers no automatic message
+    expect(mails[0].headers).toEqual({ "Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "All" });
     mailStatus = 500;
     expect((await m.send({ ...GOOD, email: "bob@example.com" })).status).toBe(303);
     expect(m.rows()).toHaveLength(2);

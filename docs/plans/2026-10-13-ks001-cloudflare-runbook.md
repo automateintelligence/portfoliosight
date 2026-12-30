@@ -268,6 +268,9 @@ Rules now on the zone `portfoliosight.ai` (and nothing else was written):
 | `http_request_firewall_custom` | `ps-block-api-direct` | Block | `(http.host eq "api.portfoliosight.ai") and not any(http.request.headers["x-ps-gate"][*] == "<PS_GATE_SECRET>")` |
 | `http_ratelimit` | `ps-tensor-post` | Block | `(http.request.uri.path eq "/api/tensors")`, 20 requests per 10 s per IP (`ip.src`, `cf.colo.id`), blocked for 10 s |
 
+Since 2026-12-30 `ps-challenge-site` leaves out the public pages (`PUBLIC_PAGES` in
+`scripts/cloudflare_rules.py`).
+
 Checked 2026-10-13 with `curl` from the laptop (browser-like user agent, no cookies):
 
 - `GET /` without the header: 403, `cf-mitigated: challenge`, Cloudflare's challenge page, no

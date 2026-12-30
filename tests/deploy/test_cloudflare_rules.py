@@ -147,6 +147,9 @@ def test_waf_rules_are_exactly_the_spec_expressions():
         "expression": (
             '(http.host in {"portfoliosight.ai" "www.portfoliosight.ai"}) and not '
             f'any(http.request.headers["x-ps-gate"][*] == "{SECRET}")'
+            ' and not (http.request.method in {"GET" "HEAD"} and http.request.uri.path in '
+            '{"/" "/pricing" "/landing-chart.png" "/landing-chart-phone.png"} '
+            'and not http.cookie contains "ps_login=")'
         ),
         "action": "managed_challenge",
         "enabled": True,
@@ -237,7 +240,7 @@ def test_dry_run_reads_only_and_redacts_the_secret(env, mock, capsys):
         (RATE, "create", "ps-tensor-post"),
     ]
     assert all(line["applied"] is False for line in lines)
-    assert lines[0]["expression"].endswith('[*] == "[redacted]")')
+    assert '[*] == "[redacted]") and not (' in lines[0]["expression"]
 
 
 def test_no_flag_means_dry_run(env, mock, capsys):
