@@ -1,6 +1,6 @@
 # PortfolioSight intro and Help: design spec
 
-Status: draft, the owner is reviewing it. Owner's direction, 2026-12-29. Decided the same day: the
+Status: approved by the owner, 2026-12-29. Owner's direction, 2026-12-29. Decided the same day: the
 "Start with an empty list" button (section 7), the planned versions (section 4), and an audience that
 is not limited to 401(k) investors.
 
@@ -29,7 +29,7 @@ product, any marketing, a video or an animated tour.
 
 ```
 First visit                               After scrolling, or after "Show me how" or Help
-┌ PortfolioSight  [preset][Help][⇪][◐] ┐  ┌ PortfolioSight  [preset][Help][⇪][◐] ┐
+┌ PortfolioSight  [Help][preset][⇪][◐] ┐  ┌ PortfolioSight  [Help][preset][⇪][◐] ┐
 │ Welcome to PortfolioSight            │  │┌ Help ────── x ┐┌ chart ───────────┐ │
 │ Opening a new account, or ...        │  ││ Step 1 of 5   ││                  │ │
 │ [Show me how]  [Skip]                │  ││ Find a mix... ││            ●     │ │
@@ -168,8 +168,8 @@ Stress tests strip and outlines it for a moment. **{n}** is the visitor's own li
 - **New visitor**: a browser without the saved mark `ps.intro`. The mark is saved by "Skip", by
   "Done" on step 5, or by closing the panel. Without one of these the welcome shows again next
   time. If the browser refuses storage, the welcome shows on each visit.
-- **The panel opens by itself once per visit**, when the welcome has scrolled past the middle of
-  the screen. Closed, it does not open by itself again. It takes no keyboard focus and does not
+- **The panel opens by itself once per visit**, when the welcome is half scrolled away
+  under the top bar. Closed, it does not open by itself again. It takes no keyboard focus and does not
   move the page up or down. The welcome stays where it is until the next visit, so nothing jumps.
 - **"Show me how"** opens step 1 and scrolls to the chart. **"Skip"** removes the welcome.
 - **Help** opens a list of the six topics (welcome and the five steps). Clicking it again, the x,
@@ -201,7 +201,7 @@ changes only the list being edited; choosing an example at the top brings that e
 Owner's direction, 2026-12-29: a visitor uses the chart and sees the Stress tests without scrolling.
 
 ```
-┌ PortfolioSight  [Example Portfolio ▾] [Funds & amounts] [Stress tests] [Trades] [Settings] [Help]  [⇪][◐] ┐
+┌ PortfolioSight  [Funds & amounts] [Stress tests] [Trades] [Settings] [Help]  [Example Portfolio ▾][⇪][◐] ┐
 │  chart                                                                                                    │
 │  risk slider                                                                                              │
 │  Selected mix    Bad   Typical   Good   ──●──   Diversification: ...                            [Details] │
@@ -213,8 +213,8 @@ Owner's direction, 2026-12-29: a visitor uses the chart and sees the Stress test
 ```
 
 - **Top bar.** Funds & amounts, Stress tests, Trades and Settings move from the row under the chart to
-  the bar that always stays at the top, between the portfolio picker and Help. They do what they do
-  today. Trades shows only when a starting mix exists. The picker still shows the name of the portfolio
+  the bar that always stays at the top, followed by Help. The portfolio picker, share and look are at
+  the right (owner's order, 2026-12-29). They do what they do today. Trades shows only when a starting mix exists. The picker still shows the name of the portfolio
   in use.
 - **Stress tests strip.** It sits directly under Selected mix and is always open. The title is at the
   left and the three crises are in a row to its right, each with the selected mix and, when there is
@@ -226,7 +226,8 @@ Owner's direction, 2026-12-29: a visitor uses the chart and sees the Stress test
   first screen. On a laptop with a low screen the strip can still need a short scroll; screenshots at
   1366 x 768 and 1920 x 1080 go to the owner before the merge.
 - **Narrow screens.** Under 1280 px the buttons lose their icons and the look switch becomes one button.
-  Under 1024 px the four buttons are a second row in the bar that scrolls sideways, and on a phone the
+  Under 1024 px the four buttons are a second bar right under the first, which scrolls sideways (the
+  phone's first bar stays 48 px, locked check A-PS-42), and on a phone the
   three crises stay side by side with short names (2008, 2020, 2022).
 - Funds & amounts, Trades and Settings keep their place and look.
 
@@ -236,7 +237,7 @@ Owner's direction, 2026-12-29: a visitor uses the chart and sees the Stress test
   visitor. A new visitor's first screen starts with the welcome.
 - The browser tests of the first screen run as a returning visitor. Their size limits do not change.
 - Two checks say that all four sections start closed: the locked check A-PS-41 and live check DoD-03.
-  Stress tests now starts open, so both change for that one section. This needs the owner's yes.
+  Stress tests now starts open, so both change for that one section (owner's yes, 2026-12-29).
 - Demo spec 3.1 (the row of buttons) and 3.3 (Stress tests as a section) change.
 - Demo spec M8 (never advice, never hide the disclaimer) and M10 (no payments or scheduled emails)
   stay. The planned versions are only named.
