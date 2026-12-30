@@ -1069,8 +1069,9 @@ test("DoD-20 the disclaimer, the family links and the not-advice line are on the
   expect(style.size, "readable disclaimer type").toBeGreaterThanOrEqual(11);
   expect(style.opacity).toBe(1);
   expect(style.height).toBeGreaterThan(20);
-  // Not inside a collapsible section: it shows with every section closed.
-  for (const id of ["funds", "stress", "settings"]) await expect(page.getByTestId(`section-${id}`)).toHaveAttribute("aria-expanded", "false");
+  // Not inside a collapsible section: it shows with the sections as they load, only Stress tests open.
+  await expect(page.getByTestId("section-stress")).toHaveAttribute("aria-expanded", "true");
+  for (const id of ["funds", "settings"]) await expect(page.getByTestId(`section-${id}`)).toHaveAttribute("aria-expanded", "false");
   expect(await disclaimer.evaluate((el) => el.closest("[aria-expanded]") === null)).toBe(true);
 
   const cta = page.getByTestId("footer-cta");
