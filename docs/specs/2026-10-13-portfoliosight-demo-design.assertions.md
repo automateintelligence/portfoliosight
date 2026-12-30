@@ -1153,26 +1153,28 @@ Phase 3 · unit (vitest with mocked bindings; requests carry the gate header)
   `DATA` read on a malformed key. Fail = any.
 - **Kind.** contract.
 
-### A-PS-41 — the first screen is the chart and its controls; sections are collapsed; no tangency marker
+### A-PS-41 — the first screen is the chart and its controls; sections but Stress tests are collapsed; no tangency marker
 Phase 3 · ui (desktop 1366×900; all four themes)
 - **Claim.** On load with the fixture preset, the first viewport contains `chart-canvas`,
   `risk-slider`, `div-slider`, the result strip (`range-low`, `range-typical`, `range-high`,
-  `div-word`) and the four chips, no `<table>`, no trade row and no stress card is visible, all
-  four sections have `aria-expanded="false"`, each chip expands its matching section, and the
+  `div-word`) and the four chips, no `<table>` and no trade row is visible, `section-stress` has
+  `aria-expanded="true"` and the other three sections `aria-expanded="false"` (owner direction
+  2026-12-29: Stress tests is always open), each chip expands its matching section, and the
   SVG overlay's markers are exactly `point-selected` and `point-current` (owner direction
   2026-11-11: the open circle `point-div` is retired).
 - **Setup.** `vite preview` with the static `/api/*` mock serving the fixture as `guide2017`'s 5y
-  tensor and the presets body with its allocation; theme set via `?t=`.
+  tensor and the presets body with its allocation; theme set via `?t=`; a returning visitor
+  (`localStorage("ps.intro") = "done"`), because a first visit starts with the welcome.
 - **Observation.** For each theme: every named test id is within the viewport
   (`getBoundingClientRect` inside 0..900 px) without scrolling; `document.querySelectorAll
-  ("table, [data-testid^=fund-row-], [data-testid^=stress-]")` has no element whose rect
-  intersects the viewport and is visible; the four `section-*` elements carry
-  `aria-expanded="false"`; clicking `chip-stress` makes `section-stress` `aria-expanded="true"`
+  ("table, [data-testid^=fund-row-]")` has no element whose rect
+  intersects the viewport and is visible; `section-stress` carries `aria-expanded="true"` and the
+  other three `section-*` elements `aria-expanded="false"`; clicking `chip-stress` makes `section-stress` `aria-expanded="true"`
   and scrolls it into view; the overlay contains exactly three marker elements (`[data-testid^=
   point-]`), no element whose text or `aria-label` matches `/sharpe|tangency|capital market/i`,
   and no line element other than `ceiling-line`, the axes and the frontier. **Must-not-
-  contain:** a fourth marker; a visible table in the first viewport; a section expanded on
-  load. Fail = any theme, any leg.
+  contain:** a fourth marker; a visible table in the first viewport; a section other than
+  Stress tests expanded on load. Fail = any theme, any leg.
 - **Kind.** property (four themes).
 
 ### A-PS-42 — the phone layout fits and works with a thumb
@@ -1182,7 +1184,7 @@ Phase 3 · ui ("iPhone 13" device profile; all four themes)
   element's hit area is ≥ 44 × 44 px; the diversification slider is horizontal (width > height)
   with "More return" at the left and "More diversified" at the right; the header is 48 px; and a
   touch drag on `point-selected` changes the risk position.
-- **Setup.** As A-PS-41 on the phone project.
+- **Setup.** As A-PS-41 on the phone project, a returning visitor too.
 - **Observation.** Scroll-width inequality holds after load and after opening each section; the
   bottom of `chip-*` row ≤ 1.2 × `innerHeight`; for every element matching
   `button, [role=slider], a, input, [data-testid=point-selected]` the hit rect (element or its

@@ -454,6 +454,8 @@ for (const theme of THEMES) {
     const mock = buildMock(readFixture());
     const facts = tensorFacts(mock.tensor);
     const r0 = Number((facts.sSafe + 0.25 * (facts.sMax - facts.sSafe)).toFixed(4));
+    // A returning visitor: a first visit starts with the welcome above the chart (intro spec 9, owner 2026-12-29).
+    await page.addInitScript(() => window.localStorage.setItem("ps.intro", "done"));
     await installMock(page, mock);
     await openApp(page, mock, `u=guide2017&lb=5y&r=${r0}&d=auto&t=${theme}`);
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);

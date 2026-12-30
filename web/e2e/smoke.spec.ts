@@ -138,7 +138,7 @@ test("DoD-02 the gate: challenge without the header, origin block, www redirect,
   expect(text).not.toContain("private preview");
 });
 
-test("DoD-03 desktop first screen: chart, sliders, result strip and chips; sections collapsed", async ({ page }) => {
+test("DoD-03 desktop first screen: chart, sliders, result strip, chips and Stress tests; other sections collapsed", async ({ page }) => {
   await openApp(page);
   const height = page.viewportSize()!.height;
   for (const id of ["chart", "risk-slider", "div-slider", "range-low", "range-typical", "range-high", "div-word", "chip-funds", "chip-trades", "chip-stress", "chip-settings"]) {
@@ -148,9 +148,12 @@ test("DoD-03 desktop first screen: chart, sliders, result strip and chips; secti
   }
   await expect(page.locator("table")).toHaveCount(0);
   await expect(page.locator('[data-testid^="fund-row-"]')).toHaveCount(0);
-  await expect(page.locator('[data-testid^="stress-"]')).toHaveCount(0);
+  // Stress tests is always open, on the first screen (owner, 2026-12-29); the others start collapsed.
+  await expect(page.locator('[data-testid^="stress-"]')).toHaveCount(3);
+  await expect(page.getByTestId("section-stress")).toHaveAttribute("aria-expanded", "true");
+  expect((await rectOf(page.getByTestId("section-stress"))).bottom, "Stress tests ends inside the first viewport").toBeLessThanOrEqual(height);
   await expect(page.getByText("Total moved")).toHaveCount(0);
-  for (const id of ["funds", "trades", "stress", "settings"]) {
+  for (const id of ["funds", "trades", "settings"]) {
     await expect(page.getByTestId(`section-${id}`), `section ${id} starts collapsed`).toHaveAttribute("aria-expanded", "false");
   }
   // A chip opens its own section and nothing else, and brings it into view.
