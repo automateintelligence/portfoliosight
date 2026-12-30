@@ -9,7 +9,8 @@ again. Beside it, the two reusable policies it uses: ``Smoke tests`` (Service Au
 service token) and ``Testers`` (Allow, the tester domains and the addresses of both level files).
 Then one Worker secret, ``PS_FULL_EMAILS``: the addresses that get the full level. Without
 ``--apply`` nothing is written: the plan is printed, one JSON line per resource. Running it again
-changes nothing in Access; Cloudflare does not return a secret's value, so the secret is written on every ``--apply``.
+changes nothing in Access; Cloudflare does not return a secret's value, so the secret is written on
+every ``--apply``.
 
 The addresses are in two files, one address a line (blank lines and lines that start with ``#`` are
 ignored): ``testers.txt`` and ``full.txt``, in ``~/.secrets/portfoliosight-access`` unless
