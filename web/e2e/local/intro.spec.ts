@@ -132,6 +132,30 @@ test("S3 a returning visitor sees Help and no welcome, and the top bar in the ow
   }
 });
 
+test("on a small phone the top bar's four buttons keep a thumb's size and nothing scrolls sideways, in every look", async ({ page }) => {
+  await returning(page);
+  for (const width of [320, 360, 375]) {
+    await page.setViewportSize({ width, height: 740 });
+    for (const theme of THEMES) {
+      const where = `${width} ${theme}`;
+      await ready(page, `t=${theme}`);
+      await noSideScroll(page, where);
+      const glyph = (await page.locator(".wordmark-glyph").boundingBox())!;
+      let right = glyph.x + glyph.width;
+      for (const id of ["help-open", "preset-menu", "share-open", "theme-switch"]) {
+        const b = await box(page, id);
+        expect(b.x, `${where}: ${id} follows what is before it`).toBeGreaterThanOrEqual(right - 0.5);
+        expect(Math.min(b.width, b.height), `${where}: ${id} is 44 px`).toBeGreaterThanOrEqual(44);
+        right = b.x + b.width;
+      }
+      expect(right, `${where}: the bar fits`).toBeLessThanOrEqual(width);
+      await expect(page.getByRole("heading", { level: 1 }), "the site's name is still read out").toHaveAccessibleName(/PortfolioSight/i);
+      const word = page.locator(".wordmark span");
+      if (width >= 360) expect((await word.boundingBox())!.width, `${where}: the name shows`).toBeGreaterThan(60);
+    }
+  }
+});
+
 test("S5 at 1920 x 1080 and 1366 x 768 the sliders, Selected mix and the three crises share one screen, and the crises follow the slider", async ({ page }) => {
   await returning(page);
   for (const [width, height] of [[1920, 1080], [1366, 768]]) {

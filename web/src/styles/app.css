@@ -4109,3 +4109,26 @@ button {
     display: none;
   }
 }
+
+/* Small phones: the top bar holds four 44 px buttons, so the name gives way. */
+@media (max-width: 380px) {
+  [data-theme="hud"] .wordmark,
+  [data-theme="grid"] .wordmark {
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+  }
+
+  .wordmark {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 350px) {
+  .wordmark span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+}
