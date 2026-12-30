@@ -279,7 +279,7 @@ Checked 2026-10-13 with `curl` from the laptop (browser-like user agent, no cook
 
 If the gate secret is ever changed: change it in the laptop env file, run
 `python scripts/cloudflare_rules.py --apply` (the two WAF rules are updated in place), set the
-Worker secret again (step 7), copy the secrets to KS-001 again (`scripts/ks001_secrets.sh`) and
+Worker secret again (step 7), copy the secrets to KS-001 again ("Changing the four keys on KS-001") and
 recreate the API container so that it reads the new file
 (`docker compose -f deploy/docker-compose.yml up -d --force-recreate api` on the host; a plain
 restart keeps the old value). Until all four hold the same value the page gets no data.
@@ -560,6 +560,32 @@ Checked live 2026-10-15 after `make deploy-backend` (image `5a085ff`) and `make 
 | `GET /?admin=<wrong>` | 302 to `/`, no cookie |
 | `GET /?admin=off` | 302, `ps_admin=; …; Max-Age=0` |
 | `POST /api/tensors`, 31 funds and lookback `4y` (refused before any build) | public and forged header: `funds` "at most 30" and `lookback`; admin cookie: `lookback` only |
+
+## Changing the four keys on KS-001
+
+`scripts/ks001_secrets.sh` changes only `CLOUDFLARE_ACCOUNT_ID`, the two R2 keys and `PS_GATE_SECRET` in the
+server's `~/.secrets/portfoliosight.env`; the other settings there stay as they are. Not used yet in this form
+(2026-12-30). The first use needs the owner's own yes. Use a checkout of current main: older copies of the script
+replace the whole file.
+
+1. Check, read only: `scripts/ks001_secrets.sh --check-host`. It says that the file would be accepted, or the
+   number of the refused line. Refused: stop. A person looks at that line on the server.
+2. Copy the file beside itself (mode 600), under a name with the date and time. The command stops when that name
+   exists already, so it never overwrites an older copy. Write the name down:
+
+   ```
+   ssh "$PS_KS001_SSH_HOST" 'cd ~/.secrets && umask 077 && set -C && cat portfoliosight.env > portfoliosight.env.before-YYYYMMDD-HHMM'
+   ```
+3. The owner's yes, then `scripts/ks001_secrets.sh`.
+4. Recreate the API container so that it reads the new file (command in step 6 above), and check `/api/health`.
+
+Way back: put the copy in place, then recreate the container again.
+
+```
+ssh "$PS_KS001_SSH_HOST" 'cd ~/.secrets && umask 077 && set -C && cat portfoliosight.env.before-YYYYMMDD-HHMM > .portfoliosight.env.back && mv .portfoliosight.env.back portfoliosight.env'
+```
+
+When the new file works, delete the copy: it holds secrets.
 
 ## Rollback points
 
