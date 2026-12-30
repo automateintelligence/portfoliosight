@@ -47,7 +47,7 @@ from pathlib import Path
 
 import pytest
 
-pytest_plugins = ("test_no_secret_printed",)  # prints no secret
+pytest_plugins = ("no_secret_printed",)  # prints no secret
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))

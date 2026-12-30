@@ -37,7 +37,7 @@ from dataclasses import dataclass
 
 import pytest
 
-pytest_plugins = ("test_no_secret_printed",)  # prints no secret
+pytest_plugins = ("no_secret_printed",)  # prints no secret
 
 SITE = "https://portfoliosight.ai"
 API = "https://api.portfoliosight.ai"

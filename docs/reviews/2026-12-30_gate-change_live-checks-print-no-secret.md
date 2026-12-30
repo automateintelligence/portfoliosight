@@ -22,17 +22,24 @@ Other machines were not searched. No change of the key is needed on this evidenc
 
 ## The change
 
-`tests/test_no_secret_printed.py` is the guard. It filters the one place through which pytest prints. A setting is hidden
-by its name; only a list of public names is shown, so a new setting is hidden until someone lists it. Wrapping each value
-was the first idea. It cannot stop Playwright, which prints the header itself.
+`tests/no_secret_printed.py` is the guard. When pytest loads it, it starts the same pytest again as a child process,
+prints the child's output line by line through a filter, and ends with the child's exit code. So `-s`, exit handlers,
+crashes and other programs pass the filter too. A setting is hidden by its name; only a list of public names is shown,
+so a new setting is hidden until someone lists it. Wrapping each value was the first idea. It cannot stop Playwright,
+which prints the header itself. A filter inside pytest was the second; the review found ways around it.
 
 17 checks load it and name it in their command, so the gate locks it with them: the 15 above, A-PS-32 and A-PS-52 (both
-search for leaked values). `tests/test_checks_print_no_secret.py` fails when a check reads a secret without the guard.
+search for leaked values). `tests/test_checks_print_no_secret.py` covers both gates: a check that names a secret setting
+must load the guard or stand on a list. The 28 on the list were read one by one: each uses a made-up value or only
+names the setting.
 
 A-PS-68 also sends the test login, for the portfolio list and both bursts. Every demand on the request limit is
 unchanged. No other check changes in what it demands.
 
-Limits: pieces under eight characters stay visible, and so does a secret that a program has encoded.
+Limits: pieces under eight characters stay visible, and so does a secret that a program has encoded. Files are not
+filtered: pytest's own report and log files are refused, and the browser checks write Playwright's report to a temporary
+folder that they remove; after a crash it could stay on the disk. A check without the guard that passes all settings on
+to another program could show some of them if that start itself fails; to close that, all checks would need the guard.
 
 ## Fingerprint
 
