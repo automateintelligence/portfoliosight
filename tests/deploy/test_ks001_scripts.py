@@ -34,10 +34,6 @@ VALUES = {
     "MAILCHANNELS_DKIM_PRIVATE_KEY": "dkim-value-8",
     "CLOUDFLARE_API_TOKEN": "api-token-value-9",
 }
-REMOTE_COMMAND = (
-    "umask 077 && mkdir -p ~/.secrets && cat > ~/.secrets/portfoliosight.env "
-    "&& chmod 600 ~/.secrets/portfoliosight.env"
-)
 FAKE_SSH = (
     "#!/bin/sh\n"
     'for a in "$@"; do echo "ARG $a"; done > "$LOG/ssh.args"\n'
@@ -106,12 +102,137 @@ def test_secrets_sends_only_the_four_host_keys_as_plain_lines(tmp_path):
     box = SecretsBox(tmp_path)
     done = box.run()
     assert done.returncode == 0, done.stderr
-    assert box.ssh_args() == ["box-alias", REMOTE_COMMAND]
+    host, *command = box.ssh_args()
+    assert host == "box-alias"
+    assert _no_value("\n".join(command))
     assert box.sent() == "".join(f"{key}={VALUES[key]}\n" for key in HOST_KEYS)
     for key in HOST_KEYS:
         assert key in done.stdout
     assert _no_value(done.stdout + done.stderr)
     assert not (box.log / "openssl.args").exists()
+
+
+class HostBox(SecretsBox):
+    """A fake ssh that runs the remote command in the host's own home folder."""
+
+    def __init__(self, base: Path, feed: str = "cat"):
+        super().__init__(base)
+        self.host_home = base / "host"
+        self.there = self.host_home / ".secrets" / "portfoliosight.env"
+        _write_exe(self.bin / "ssh", f'#!/bin/sh\n{feed} | HOME="{self.host_home}" sh -c "$2"\n')
+
+    def hold(self, text: str) -> None:
+        self.there.parent.mkdir(parents=True)
+        self.there.write_text(text)
+
+    def names(self) -> list[str]:
+        return sorted(path.name for path in self.there.parent.iterdir())
+
+
+SENT = "".join(f"{key}={VALUES[key]}\n" for key in HOST_KEYS)
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        None,
+        "",
+        "# old\n\nexport CLOUDFLARE_ACCOUNT_ID=a\nPS_GATE_SECRET=b\n",
+        "  PS_GATE_SECRET=b\nexport\tCLOUDFLARE_ACCOUNT_ID=a\r\n",
+        "PS_GATE_SECRET=\"b/+=\"\nCLOUDFLARE_ACCOUNT_ID='a'",
+    ],
+)
+def test_secrets_replaces_a_host_file_with_only_the_four_keys(tmp_path, held):
+    box = HostBox(tmp_path)
+    if held is not None:
+        box.hold(held)
+    done = box.run()
+    assert done.returncode == 0, done.stderr
+    assert box.there.read_text() == SENT
+    assert box.there.stat().st_mode & 0o777 == 0o600
+    assert box.names() == ["portfoliosight.env"]
+    assert _no_value(done.stdout + done.stderr)
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        "PS_GATE_SECRET=b\nPS_ADMIN_SECRET=host-only-value\n",
+        "export TIINGO_API_KEY=host-only-value\n",
+        "PS_ADMIN_SECRET=host-only-value",
+        "PS_GATE_SECRET=b; PS_ADMIN_SECRET=host-only-value\n",
+        "PS_GATE_SECRET=b PS_ADMIN_SECRET=host-only-value\n",
+        "export PS_GATE_SECRET=b PS_ADMIN_SECRET=host-only-value\n",
+        'PS_GATE_SECRET="b\nPS_ADMIN_SECRET=host-only-value"\n',
+        "PS_GATE_SECRET=b\\\nhost-only-value\n",
+        "PS_GATE_SECRET=b\rPS_ADMIN_SECRET=host-only-value\n",
+        "PS_GATE_SECRET_OLD=host-only-value\n",
+        *(
+            f"# settings{separator}PS_ADMIN_SECRET=host-only-value\n"
+            for separator in ("\r", "\v", "\f", "\x1c", "\x85", "\u2028", "\0")
+        ),
+    ],
+)
+def test_secrets_never_deletes_other_settings_of_the_host(tmp_path, held):
+    box = HostBox(tmp_path)
+    box.hold(held)
+    before = box.there.read_bytes()
+    assert b"host-only-value" in before
+    done = box.run()
+    assert done.returncode != 0
+    assert box.there.read_bytes() == before
+    assert box.names() == ["portfoliosight.env"]
+    assert "nothing copied" in done.stderr
+    assert "host-only-value" not in done.stdout + done.stderr
+    assert _no_value(done.stdout + done.stderr)
+
+
+def test_secrets_refuses_a_host_file_it_cannot_read(tmp_path):
+    box = HostBox(tmp_path)
+    box.hold("PS_ADMIN_SECRET=host-only-value\n")
+    box.there.chmod(0o200)
+    done = box.run()
+    box.there.chmod(0o600)
+    assert done.returncode != 0
+    assert box.there.read_text() == "PS_ADMIN_SECRET=host-only-value\n"
+
+
+@pytest.mark.parametrize("target_there", [True, False])
+def test_secrets_refuses_a_host_file_that_is_a_link(tmp_path, target_there):
+    box = HostBox(tmp_path)
+    box.there.parent.mkdir(parents=True)
+    target = tmp_path / "elsewhere.env"
+    if target_there:
+        target.write_text("PS_GATE_SECRET=b\n")
+    box.there.symlink_to(target)
+    assert box.run().returncode != 0
+    assert box.there.is_symlink()
+    assert target.exists() is target_there
+    if target_there:
+        assert target.read_text() == "PS_GATE_SECRET=b\n"
+
+
+@pytest.mark.parametrize("arrived", [0, 10, len(SENT) // 2, len(SENT) - 1])
+def test_secrets_keeps_the_host_file_when_the_connection_is_cut(tmp_path, arrived):
+    box = HostBox(tmp_path, feed=f"head -c {arrived}")
+    box.hold("PS_GATE_SECRET=b\n")
+    assert box.run().returncode != 0
+    assert box.there.read_text() == "PS_GATE_SECRET=b\n"
+    assert box.names() == ["portfoliosight.env"]
+
+
+@pytest.mark.parametrize("tool", ["mktemp", "cat", "wc", "grep", "mv"])
+def test_secrets_keeps_the_host_file_when_a_host_command_fails(tmp_path, tool):
+    box = HostBox(tmp_path, feed="head -c 10")
+    if tool != "wc":
+        box = HostBox(tmp_path / "whole")
+    box.hold("PS_GATE_SECRET=b\n")
+    _write_exe(box.bin / tool, "#!/bin/sh\nexit 2\n")
+    if tool == "cat":  # the fake ssh itself feeds with cat
+        _write_exe(box.bin / "ssh", f'#!/bin/sh\nHOME="{box.host_home}" sh -c "$2"\n')
+    assert box.run().returncode != 0
+    assert box.there.read_text() == "PS_GATE_SECRET=b\n"
+    assert box.names() == ["portfoliosight.env"]
 
 
 def test_secrets_host_argument_and_environment_override_the_file(tmp_path):
