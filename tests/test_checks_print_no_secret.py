@@ -215,12 +215,12 @@ def test_it():
 """
 WAITS = """
 def test_it():
-    import time
     os.write(1, b"status 302 " + KEY.encode())  # no line end
+    program = subprocess.Popen(["sleep", "300"])
     with open("new", "w") as file:
-        file.write(str(os.getpid()))
-    os.rename("new", "child.pid")
-    time.sleep(300)
+        file.write(f"{os.getpid()} {program.pid}")
+    os.rename("new", "running")
+    program.wait()
 """
 
 
@@ -233,14 +233,15 @@ def test_a_program_left_running_neither_blocks_the_check_nor_stays(tmp_path):
 @pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM, signal.SIGKILL])
 def test_a_signal_to_the_guard_ends_the_check(tmp_path, number):
     process = _start(tmp_path, WAITS, "-s")
-    ready = tmp_path / "child.pid"
+    ready = tmp_path / "running"
     for _ in range(600):
         if ready.exists():
             break
         time.sleep(0.05)
     process.send_signal(number)
     output, _ = process.communicate(timeout=30)
-    assert _gone(int(ready.read_text())), "the check still runs"
+    for pid in ready.read_text().split():
+        assert _gone(int(pid)), "the check or its program still runs"
     assert not any(piece in output for piece in PIECES), "a piece of the secret was printed"
     if number != signal.SIGKILL:
         assert "status 302 <hidden>" in output, "output that was already written is lost"
