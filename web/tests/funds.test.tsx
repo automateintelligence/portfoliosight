@@ -822,3 +822,63 @@ it("forgets the prices of a list being edited when the page's unit leaves shares
   const [used] = onUseMenu.mock.calls[0] as [Row[]];
   expect(used.map((r) => [r.id, r.amount, r.price])).toEqual([[A, 10, undefined], [B, 5, undefined]]);
 });
+
+describe("Start with an empty list (intro spec 7)", () => {
+  const type = (id: string) => {
+    fireEvent.change(screen.getByTestId("fund-add"), { target: { value: id } });
+    fireEvent.keyDown(screen.getByTestId("fund-add"), { key: "Enter" });
+  };
+  const amount = (id: string, value: string) => fireEvent.change(screen.getByLabelText(new RegExp(`^${id} amount in`)), { target: { value } });
+
+  it("empties the list, keeps the unit, and changes nothing on the page until Recalculate", () => {
+    const onUseMenu = vi.fn();
+    const onAmount = vi.fn();
+    const onUnit = vi.fn();
+    show({ unit: "usd", amounts: [3000, 1000], onUseMenu, onAmount, onUnit });
+    fireEvent.click(screen.getByText("Start with an empty list"));
+    expect(document.querySelectorAll('[data-testid^="fund-row-"]')).toHaveLength(0);
+    expect(screen.getByTestId("amount-head").textContent).toBe("Amount ($)");
+    expect((screen.getByTestId("use-menu") as HTMLButtonElement).disabled).toBe(true);
+    // a fund of the plotted portfolio comes in blank, and its amount stays in this list
+    type(funds[0].id);
+    expect((screen.getByLabelText(new RegExp(`^${funds[0].id} amount in`)) as HTMLInputElement).value).toBe("");
+    expect((screen.getByTestId("use-menu") as HTMLButtonElement).disabled).toBe(true);
+    type("ZZNEW");
+    fireEvent.click(within(screen.getByTestId("unit-toggle")).getByText("Shares"));
+    amount(funds[0].id, "12");
+    amount("ZZNEW", "8");
+    expect(onAmount).not.toHaveBeenCalled();
+    expect(onUnit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("use-menu"));
+    expect(onUseMenu).toHaveBeenCalledTimes(1);
+    expect(onUseMenu.mock.calls[0][0].map((r: Row) => [r.id, r.amount])).toEqual([[funds[0].id, 12], ["ZZNEW", 8]]);
+    expect(onUseMenu.mock.calls[0][1]).toBe("shares");
+  });
+
+  it("keeps the amounts typed when the new list ends up with the same funds, and Recalculate applies them", () => {
+    const onUseMenu = vi.fn();
+    const rows: Row[] = [funds[0], funds[1]].map((f, i) => ({ id: f.id, name: f.id, amount: [60, 40][i] }));
+    const props = { unit: "pct" as const, tensor, symbols: funds.map((f) => ({ id: f.id, name: f.id })) as never, mixStatus: "ok" as const, setAside: 0, menuError: null, busy: false, menuMax: 30, selected: null, onUnit: noop, onAmount: noop, onUseMenu, onNeedSymbols: noop, ...noUpload };
+    render(<Funds rows={rows} {...props} />);
+    fireEvent.click(screen.getByText("Start with an empty list"));
+    type(funds[0].id);
+    type(funds[1].id);
+    amount(funds[0].id, "10");
+    amount(funds[1].id, "90");
+    fireEvent.click(screen.getByTestId("use-menu"));
+    expect(onUseMenu.mock.calls[0][0].map((r: Row) => r.amount)).toEqual([10, 90]);
+    expect(screen.queryByTestId("use-menu"), "nothing left to recalculate").toBeNull();
+  });
+
+  it("choosing an example at the top brings it back, even the one on the chart; other changes of the page do not", () => {
+    const rows: Row[] = funds.map((f) => ({ id: f.id, name: f.id, amount: 1 }));
+    const props = { unit: "usd" as const, tensor, symbols: null, mixStatus: "ok" as const, setAside: 0, menuError: null, busy: false, menuMax: 30, selected: null, onUnit: noop, onAmount: noop, onUseMenu: noop, onNeedSymbols: noop, ...noUpload };
+    const count = () => document.querySelectorAll('[data-testid^="fund-row-"]').length;
+    const view = render(<Funds rows={rows} picked={0} {...props} />);
+    fireEvent.click(screen.getByText("Start with an empty list"));
+    view.rerender(<Funds rows={rows.map((r) => ({ ...r }))} picked={0} {...props} />);
+    expect(count(), "a new result for the chart keeps the list being edited").toBe(0);
+    view.rerender(<Funds rows={rows} picked={1} {...props} />);
+    expect(count()).toBe(funds.length);
+  });
+});

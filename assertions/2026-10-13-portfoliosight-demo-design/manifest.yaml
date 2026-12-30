@@ -309,7 +309,7 @@ assertions:
     level: spec
     kind: contract
   - id: A-PS-41
-    claim: "On load with the fixture preset, in all four themes, the first viewport holds chart-canvas, both sliders, the result strip and the four chips, no table, fund row or stress card is visible, all four sections are collapsed, each chip expands its section, and the overlay markers are exactly point-selected and point-current (point-div, the open circle, retired by owner direction 2026-11-11)."
+    claim: "On load with the fixture preset, in all four themes, the first viewport holds chart-canvas, both sliders, the result strip and the four chips, no table or fund row is visible, Stress tests is open and the other three sections are collapsed (owner direction 2026-12-29), each chip expands its section, and the overlay markers are exactly point-selected and point-current (point-div, the open circle, retired by owner direction 2026-11-11)."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_41_first_screen.py"
     setup: ""
     teardown: ""

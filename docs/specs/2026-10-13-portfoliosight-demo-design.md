@@ -29,6 +29,8 @@ Non-goals (ROADMAP only, see Appendix B): FERS planner, risk questionnaire / ris
 
 ### 3.1 First screen
 
+**Added by the owner, 2026-12-29** (`docs/specs/2026-12-29-portfoliosight-intro-and-help-design.md`): a new visitor sees a welcome above the chart, and Help opens a panel beside the page (its sections 2 to 6). The section buttons are in the top bar (its section 8). "One viewport" below is the first screen of a returning visitor.
+
 One viewport, no scrolling needed to use the product. Layout (desktop ≥ 1024 px):
 
 ```
@@ -63,6 +65,8 @@ Chart contents, in draw order: (1) heatmap of Z over the grid of (risk, return f
 - **"Give us a moment"**: while a custom tensor builds, the chart area shows a centered notice with a progress ring and the queue position; controls are disabled; polling every 2 s. A failed build shows "We couldn't compute this menu" with a Retry button (re-POSTs the same request) and the server's error code; after three failures the notice says so and offers the presets. A build refused for too many requests (`429`) is not a failed build (owner decision 2026-11-16): when the answer carries `Retry-After` of 1 to 60 whole seconds, the notice (`rate-wait-notice`, no controls disabled) counts it down in plain words ("Too many charts in a minute. Trying again in 12 s.") and the page sends the same request again by itself, once. A changed menu, history window or limit, or leaving the page, cancels the countdown, so the old build is never sent. If that retry is refused too, or the header is missing, is not whole seconds or is over 60, the notice shows the Retry button with the line "Too many charts in a minute. Try again in a moment."; nothing is then sent without a click, and a click on Retry starts a build of its own that gets its own single automatic retry. A refusal does not count toward the three failures that take Retry away. A refusal that arrives after the page was left (unmount or pagehide, until the page is shown again) starts no countdown, and any retry, automatic or by the button, repeats the original request exactly (a preset's own address, or a forced POST: a limits change is always sent) however the menu was edited meanwhile. The countdown line is not read out each second: a screen reader hears one line, "Too many charts in a minute. Trying again shortly." If any `/api/*` response carries `cf-mitigated: challenge`, the page keeps its state in the URL and performs a top-level reload so Cloudflare's interstitial can run, then resumes (builds are idempotent by generation, hash and lookback).
 
 ### 3.3 Collapsed sections (below the first screen, all collapsed by default)
+
+**Changed by the owner, 2026-12-29** (`docs/specs/2026-12-29-portfoliosight-intro-and-help-design.md`, "intro spec"): the section buttons are in the top bar, and Stress tests is no longer a collapsed section but a strip that is always open under Selected mix (intro spec 8). Funds & amounts has a "Start with an empty list" button (intro spec 7). Where the text below differs, the intro spec wins.
 
 Accordion sections in this order; chips on the first screen scroll to and expand the matching section. **[choice]** Sections further down the page rather than a drawer: one implementation works on every width and keeps the first screen clean.
 
@@ -147,7 +151,7 @@ Grid specifics (the look that was first called HUD; theme id `grid`): cyan on bl
 | Excluded fund | "{FUND}: history starts {date}, not enough for the {window} view" (e.g. a fund launched in 2025 under the 3-year view) | — |
 | Late fund (single price source spec, section 7.1) | "prices as of {date}" in the fund's row of the Funds table (`data-testid="asof-note"`), as an ISO date, e.g. "prices as of 2026-11-12"; shown for a fund in use whose last close is before the date of the plotted results, never for a fund on that date or one with no last-close date | - |
 | Stress card | "What this mix did: −31% (Selected mix)"; "**Your starting mix: −27.6%**" in bold | "Buy-and-hold with the selected weights, 2008-09-01 to 2009-03-09" |
-| Stress gap | "2 of 18 funds (11% of the mix) didn't exist yet; result is for the rest." | — |
+| Stress gap | "part of the mix" beside the figure; one click away, and always read out: "2 of 18 funds (11% of the mix) didn't exist yet; result is for the rest." (intro spec 8) | — |
 | Current mix | "Your starting mix" | — |
 | Building | "Give us a moment: computing this menu (about 30 seconds)" | — |
 
@@ -155,7 +159,7 @@ Preset wording everywhere: "Example Portfolio" is the default view, "TSP" is the
 
 ### 3.7 Compliance copy
 
-Under the result strip (12 px, muted): "Historical math, not investment advice." Footer disclaimer (always visible, not collapsed): "PortfolioSight is an educational tool. All figures are mathematical results computed from historical prices and are hypothetical; past performance does not predict future results. Nothing here is investment, tax or legal advice, and no output is a recommendation to buy or sell anything. PortfolioSight is not registered with the SEC, FINRA or any other regulator. You remain solely responsible for your decisions." Footer CTA (generic, not keyed to the visitor's result): "More from the AutomateIntelligence family: Option Spread Scanner (https://option-spread-scanner.ingage-bd0.workers.dev), KnowledgeSight (https://automateintelligence.ai), SecuritySight (https://securitysight.ai)." No account linking, no human follow-up, no tracking beyond Cloudflare's own analytics.
+Under the result strip, in the Stress tests strip (11 px, muted; intro spec 8): "Historical math, not investment advice." Footer disclaimer (always visible, not collapsed): "PortfolioSight is an educational tool. All figures are mathematical results computed from historical prices and are hypothetical; past performance does not predict future results. Nothing here is investment, tax or legal advice, and no output is a recommendation to buy or sell anything. PortfolioSight is not registered with the SEC, FINRA or any other regulator. You remain solely responsible for your decisions." Footer CTA (generic, not keyed to the visitor's result): "More from the AutomateIntelligence family: Option Spread Scanner (https://option-spread-scanner.ingage-bd0.workers.dev), KnowledgeSight (https://automateintelligence.ai), SecuritySight (https://securitysight.ai)." No account linking, no human follow-up, no tracking beyond Cloudflare's own analytics.
 
 ## 4. Econometric method
 

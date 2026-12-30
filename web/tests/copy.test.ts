@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as copy from "../src/copy";
+import * as help from "../src/help/pages";
 
 const flatten = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(flatten) : []);
 
@@ -36,6 +37,7 @@ describe("copy (spec 3.6, 3.7)", () => {
     copy.uploadMismatch.percentShares(3),
     copy.diversificationLine(3.84, 5.1),
   ];
+  const helpText = [...flatten(help.helpWords), ...flatten(help.topics), help.stepLine(1)];
 
   it("default copy holds none of the forbidden words", () => {
     expect(defaults.length).toBeGreaterThan(50);
@@ -54,6 +56,41 @@ describe("copy (spec 3.6, 3.7)", () => {
       const re = new RegExp(`\\b${word.replace(/ /g, "\\s+")}\\b`, "i");
       for (const text of visible) expect(re.test(text), `"${word}" in "${text}"`).toBe(false);
     }
+  });
+
+  it("the intro and Help hold no forbidden or account word, no advice and no example split", () => {
+    expect(helpText.length).toBeGreaterThan(60);
+    for (const word of [...copy.forbiddenDefault, "login", "sign in", "password", "optimized"]) {
+      const re = new RegExp(`\\b${word.replace(/ /g, "\\s+")}\\b`, "i");
+      for (const text of helpText) expect(re.test(text), `"${word}" in "${text}"`).toBe(false);
+    }
+    // a visitor could take an example split as the right one
+    for (const text of helpText) expect(text).not.toMatch(/\d+\s*%/);
+    for (const name of copy.family.links) expect(helpText.join(" ")).not.toContain(name.name);
+  });
+
+  it("the intro says what an allocation is, and names buttons as the page names them", () => {
+    expect(help.welcome.blocks).toContainEqual({ p: copy.plain.advice });
+    expect(flatten(help.welcome).join(" ")).toContain("**allocation**: how your money is split between investments, such as stocks and bonds");
+    const bold = new Set(helpText.flatMap((text) => [...text.matchAll(/\*\*(.+?)\*\*/g)].map((m) => m[1])));
+    const { chips, fundsEmpty, fundsRecalculate, fundsTemplate, fundsUpload, currentMix, selectedMix, rangeLow, rangeTypical, rangeHigh } = copy.plain;
+    for (const name of [chips.stress, chips.trades, chips.settings, fundsEmpty, fundsRecalculate, fundsTemplate, fundsUpload, currentMix, selectedMix, rangeLow, rangeTypical, rangeHigh]) {
+      expect(bold.has(name), name).toBe(true);
+    }
+    expect(helpText).toContain(`Open ${chips.funds}`);
+    expect(helpText).toContain(`Show ${chips.stress}`);
+  });
+
+  it("carries the owner's diversification text exactly", () => {
+    const fold = help.steps[1].blocks.find((b) => "fold" in b);
+    expect(fold).toEqual({
+      fold: "Does more diversification protect me?",
+      blocks: [
+        { p: "Sometimes. Move the Diversification slider and watch the Stress tests: some crises get better and others get worse, because each crisis hits different investments." },
+        { p: "In our research, these differences roughly evened out. At the same level of risk, more diversified mixes did not lose less on average. We tested 19 holdings with history back to 2003, so your portfolio will differ." },
+        { p: "If the losses look too big for you, try lowering the risk slider first." },
+      ],
+    });
   });
 
   it("carries the tester login's copy verbatim, and the preview hint unchanged", () => {

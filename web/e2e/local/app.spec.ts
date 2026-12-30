@@ -2,8 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 
 // Local behaviour checks against `vite preview` with /api proxied to mock/server.mjs. They cover
 // what the frozen gate does not: failure paths, the mock's switches and the details-on layout.
-test.beforeEach(async ({ request }) => {
+// They run as a returning visitor: the welcome and the intro have their own tests (intro.spec.ts).
+test.beforeEach(async ({ request, context }) => {
   await request.post("/__mock/reset");
+  await context.addInitScript(() => localStorage.setItem("ps.intro", "done"));
 });
 
 const open = async (page: Page, query = "") => {
