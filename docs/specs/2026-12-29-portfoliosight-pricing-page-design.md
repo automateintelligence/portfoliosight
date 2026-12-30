@@ -1,6 +1,7 @@
 # PortfolioSight pricing page and "Request access" form: design spec
 
-Status: draft for the owner. No code before the owner approves it. Owner's direction, 2026-12-29:
+Status: approved by the owner, 2026-12-29 (PS-UI-Q13). Plan:
+`docs/plans/2026-12-29-portfoliosight-pricing-page-plan.md`. Owner's direction, 2026-12-29:
 `docs/plans/2026-12-29-portfoliosight-gtm-strategy.md` sections 4 to 6, decisions E and G.
 
 ## 1. Why
@@ -61,8 +62,8 @@ The intro's "Free and planned versions" links to this page once it is live.
   Everything else keeps the login. Two locks change for these exact paths: Cloudflare Access (one
   more application with a bypass rule, set by `scripts/cloudflare_access.py`) and the Worker's gate
   (`web/worker/index.ts`, an exact list of paths, closed for anything not on it).
-- **The page stands alone:** one HTML file with its own styles, because the app's files stay behind
-  the login. The form works without JavaScript.
+- **The page stands alone:** the Worker writes one HTML page with its own styles, because the app's
+  files stay behind the login. The page has no JavaScript.
 - **Stored:** email, version, situation, source and day, in a new Durable Object beside
   `TICKER_REQUESTS`. Not stored: network address, portfolio, browser details. One row for each email
   and version, so a person who asks twice counts once.
@@ -70,8 +71,12 @@ The intro's "Free and planned versions" links to this page once it is live.
 - **Limits:** 3 requests a day from one network address (held for the day only) and 200 a day in
   total. A hidden field catches simple robots. If robots still get through, Cloudflare Turnstile is
   the next step.
-- **Reading them:** the owner opens an admin-only list with the count for each version and source,
-  and a CSV download. Anyone else gets "not found". Friends and strangers are told apart by the source.
+- **Reading them:** the owner opens `/admin/requests`, an admin-only list with the count for each
+  version and source, a CSV download and a delete button for each row. Anyone else gets "not found".
+  It has its own address because Cloudflare opens a path for every method: a list at the form's own
+  address would be outside the login. Friends and strangers are told apart by the source.
+- **An email to the owner for each new request:** version, situation, source and a link to the list.
+  Not the person's address. A repeated request sends none. If the email fails, the request is still saved.
 - **Giving access stays by hand:** the owner adds the address to the login list. The login allows 50 people.
 
 ## 5. Limits of this design
@@ -79,8 +84,10 @@ The intro's "Free and planned versions" links to this page once it is live.
 - The site would store email addresses for the first time. The owner deletes a row on request.
 - A request is a sign of interest, not a sale. Nobody has checked with a lawyer that the paid versions
   need no registration, so the page promises no date.
-- To check on the real account before building: that the Access bypass rule for one path wins over
-  the login for the whole site. If it does not, stop and tell the owner.
+- Checked on the real account, 2026-12-29, reading only: HearthSight has public paths with a bypass
+  rule beside a login for its whole hostname. The same shape is used here. The live check after the
+  change proves it for this site.
+- Cloudflare's browser check stays in front of `/pricing`, as for every page of the site.
 
 ## 6. Expectations
 
@@ -93,9 +100,7 @@ The intro's "Free and planned versions" links to this page once it is live.
 - **M2** No page says or suggests that a planned version can be bought or used today.
 - **M3** An email address never appears in a log line, an address bar or another visitor's answer.
 
-## 7. For the owner to decide
+## 7. Decided by the owner, 2026-12-29
 
-1. Open the page to everyone as soon as it is built (recommended: requests can start now), or only at
-   the public launch?
-2. An email to the owner for each request (recommended: the sending is already in place), or only the
-   list?
+1. The page opens to everyone as soon as it is built. The owner sees pictures of it first.
+2. The owner gets an email for each request, plus the list.
