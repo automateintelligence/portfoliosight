@@ -162,12 +162,12 @@ OTHER = "PS_ADMIN_SECRET=host-only-value"
     [
         (f"# host\n\nPS_GATE_SECRET=b\n{OTHER}\n# end\n", f"# host\n\n{OTHER}\n# end\n"),
         (f"export PS_GATE_SECRET='b'\r\n{OTHER}\r\nPS_GATE_SECRET=c\n", f"{OTHER}\r\n"),
-        (OTHER, f"{OTHER}\n"),
-        ('A="x y"; B=$(date)\nPS_GATE_SECRET_OLD=b\nMY_PS_GATE_SECRET=b\n', None),
-        ("#PS_GATE_SECRET=b\n# PS_GATE_SECRET=b\n", None),
         ("# old\n\nexport CLOUDFLARE_ACCOUNT_ID=a\nPS_GATE_SECRET=b\n", "# old\n\n"),
-        (f"# caf\u00e9 \u2028{OTHER}\n", None),
-        (f"# settings\0{OTHER}\n", None),
+        (OTHER, f"{OTHER}\n"),
+        ("PS_GATE_SECRET_OLD=b\nMY_PS_GATE_SECRET=b\n", None),
+        ("#PS_GATE_SECRET=b\n# PS_GATE_SECRET=b\n", None),
+        ('A=\nB="x y; #\'(&)"\nexport C=\'$(x) `y` "z"\'\nD=https://h/p?q=1,2~*\nA=2\n', None),
+        (f"# caf\u00e9 \u2028{OTHER} \\\n", None),
     ],
 )
 def test_secrets_keeps_every_other_line_of_the_host_file(tmp_path, held, kept):
@@ -184,13 +184,32 @@ def test_secrets_keeps_every_other_line_of_the_host_file(tmp_path, held, kept):
         assert _no_value(done.stdout + done.stderr)
 
 
-def test_secrets_new_values_count_for_a_shell_that_reads_the_host_file(tmp_path):
+def test_secrets_never_writes_into_the_file_that_readers_have_open(tmp_path):
     box = HostBox(tmp_path)
-    box.hold(f"PS_GATE_SECRET=old\n{OTHER}; PS_GATE_SECRET=hidden\n")
-    assert box.run().returncode == 0
-    script = '. "$0"; printf "%s %s" "$PS_GATE_SECRET" "$PS_ADMIN_SECRET"'
-    read = subprocess.run(["sh", "-c", script, box.there], capture_output=True, text=True)
-    assert read.stdout == f"{VALUES['PS_GATE_SECRET']} host-only-value"
+    box.hold(f"PS_GATE_SECRET=b\n{OTHER}\n")
+    with box.there.open() as reader:
+        assert box.run().returncode == 0
+        assert reader.read() == f"PS_GATE_SECRET=b\n{OTHER}\n"
+    assert box.there.read_text() == f"{OTHER}\n{SENT}"
+
+
+@pytest.mark.parametrize("value", ["a; PS_ADMIN_SECRET=x", "a b", "$HOME", "a\\", "a'b", "\u00e9"])
+def test_secrets_sends_no_value_that_a_shell_would_read_differently(tmp_path, value):
+    box = SecretsBox(tmp_path, drop=("PS_GATE_SECRET",))
+    with box.env_file.open("a") as file:
+        file.write(f'PS_GATE_SECRET="{value}"\n')
+    done = box.run()
+    assert done.returncode != 0
+    assert not box.called()
+    assert "PS_GATE_SECRET" in done.stderr
+    assert value not in done.stdout + done.stderr
+
+
+def test_secrets_refuses_four_lines_that_are_not_the_four_settings(tmp_path):
+    box = HostBox(tmp_path, feed="sed s/^PS_GATE_SECRET=/PS_ADMIN_SECRET=/")
+    box.hold(f"{OTHER}\n")
+    assert box.run().returncode != 0
+    assert box.there.read_text() == f"{OTHER}\n"
 
 
 @pytest.mark.parametrize(
@@ -204,6 +223,12 @@ def test_secrets_new_values_count_for_a_shell_that_reads_the_host_file(tmp_path)
         "PS_GATE_SECRET = host-only-value\n",
         "PS_ADMIN_SECRET=host-only-value\\\n",
         "PS_ADMIN_SECRET=host-only-value\\\nPS_GATE_SECRET=b\n",
+        "PS_ADMIN_SECRET='host-only-value\nPS_GATE_SECRET=embedded\nend'\nPS_GATE_SECRET=b\n",
+        "PS_GATE_SECRET=b\nPS_ADMIN_SECRET=${PS_GATE_SECRET}host-only-value\n",
+        'PS_GATE_SECRET=b\nPS_ADMIN_SECRET="host-only-value$PS_GATE_SECRET"\n',
+        f"{OTHER}\nreturn\n",
+        f"{OTHER}\nreadonly PS_GATE_SECRET=b\n",
+        f"{OTHER}\nif true; then\nPS_GATE_SECRET=b\nfi\n",
         *(
             f"PS_GATE_SECRET=b{separator}{OTHER}\n"
             for separator in ("\r", "\v", "\f", "\x1c", "\x85", "\u2028", "\0")
@@ -220,6 +245,7 @@ def test_secrets_refuses_a_line_it_cannot_change_safely(tmp_path, held):
     assert box.there.read_bytes() == before
     assert box.names() == ["portfoliosight.env"]
     assert "nothing copied" in done.stderr
+    assert re.search(r"\bline [1-9]", done.stderr)
     assert "host-only-value" not in done.stdout + done.stderr
     assert _no_value(done.stdout + done.stderr)
 

@@ -14,9 +14,10 @@
 # test recipient must be present on the laptop but are never copied. Only key names are printed.
 #
 # Every other line of the host's file stays as it is. The four keys' old lines go, and the new ones
-# stand at the end, where they count for every reader. It refuses, and changes nothing, when a line
-# there starts with one of the four keys but is more than a plain value, or ends in a backslash. The
-# new file takes the old one's place in one step, only after all of it has arrived.
+# stand at the end. For that to be safe, each line there must be blank, a comment, or one whole
+# NAME=value without anything a shell expands; at any other line the script refuses, names the
+# line's number and changes nothing. The new file takes the old one's place in one step, only after
+# all of it has arrived.
 #
 # The host is --host, else PS_KS001_SSH_HOST from the environment, else from the env file.
 set -euo pipefail
@@ -95,6 +96,15 @@ if [ "${#missing[@]}" -gt 0 ]; then
   exit 3
 fi
 
+# Plain characters only: every reader of the host's file then sees the same value.
+PLAIN='^[A-Za-z0-9_./+=:@%,-]+$'
+for key in "${HOST_KEYS[@]}"; do
+  if ! LC_ALL=C grep -qE "${PLAIN}" <<< "$(read_setting "${key}")"; then
+    echo "${key} in the laptop env file holds a character this script does not send; nothing copied" >&2
+    exit 3
+  fi
+done
+
 [ -n "${host}" ] || host="$(read_setting PS_KS001_SSH_HOST)"
 if [ -z "${host}" ]; then
   echo "PS_KS001_SSH_HOST (or --host) must be set; nothing copied" >&2
@@ -107,7 +117,6 @@ umask 077
 dir=~/.secrets
 file="$dir/portfoliosight.env"
 keys="CLOUDFLARE_ACCOUNT_ID|CLOUDFLARE_R2_ACCESS_KEY_ID|CLOUDFLARE_R2_SECRET_ACCESS_KEY|PS_GATE_SECRET"
-chars="[A-Za-z0-9_./+=:@%,-]*"
 mkdir -p "$dir" || exit 1
 new=
 sent=
@@ -117,28 +126,36 @@ new=$(mktemp "$dir/.portfoliosight.env.XXXXXX") || exit 1
 sent=$(mktemp "$dir/.portfoliosight.env.XXXXXX") || exit 1
 cat > "$sent" || exit 1
 lines=$(wc -l < "$sent") || exit 1
-[ "$lines" -eq 4 ] || {
+good=$(LC_ALL=C grep -cE "^($keys)=[A-Za-z0-9_./+=:@%,-]+\$" "$sent") || good=0
+[ "$lines" -eq 4 ] && [ "$good" -eq 4 ] || {
   echo "the settings did not all arrive on the host; nothing copied" >&2
   exit 5
 }
 if [ -e "$file" ] || [ -L "$file" ]; then
-  odd=0
-  if [ -f "$file" ] && [ ! -L "$file" ]; then
-    cr=$(printf '\r')
-    # not safe: one of the keys in another form, or a line that a shell joins with the next one
-    unsafe="^[[:blank:]]*(export[[:blank:]]+)?($keys)[[:blank:]]*=|\\\\$cr?\$"
-    plain="^[[:blank:]]*(export[[:blank:]]+)?($keys)=($chars|\"$chars\"|'$chars')[[:blank:]]*$cr?\$"
-    # grep: 0 is a match, 1 is none, above 1 is an error. -a: a file with odd bytes is still text.
-    LC_ALL=C grep -avE "$plain" "$file" > "$new" 2> /dev/null
-    if [ "$?" -le 1 ]; then
-      LC_ALL=C grep -aqE "$unsafe" "$new" 2> /dev/null
-      odd=$?
-    fi
-  fi
-  [ "$odd" -eq 1 ] || {
-    echo "the settings file on the host has a line this script cannot change safely, or could not be read; nothing copied" >&2
+  [ -f "$file" ] && [ ! -L "$file" ] || {
+    echo "the settings file on the host is not a plain file; nothing copied" >&2
     exit 4
   }
+  cr=$(printf '\r')
+  bare="[]A-Za-z0-9_./+=:@%,?*~^{}[-]*"
+  double="\"[]A-Za-z0-9_./+=:@%,?*~^{}[ !#&'();<>|-]*\""
+  single="'[]A-Za-z0-9_./+=:@%,?*~^{}[ !#&\"();<>|\$\`-]*'"
+  whole="^[[:blank:]]*((export[[:blank:]]+)?[A-Za-z_][A-Za-z0-9_]*=($bare|$double|$single)[[:blank:]]*)?$cr?\$|^[[:blank:]]*#"
+  # grep: 0 is a match, 1 is none, above 1 is an error. -a: a file with odd bytes is still text.
+  LC_ALL=C grep -anvE "$whole" "$file" > "$new" 2> /dev/null
+  case "$?" in
+    1) ;;
+    0)
+      echo "line $(cut -d: -f1 "$new" | head -n 1) of the settings file on the host is not one plain setting; nothing copied" >&2
+      exit 4
+      ;;
+    *)
+      echo "the settings file on the host could not be read; nothing copied" >&2
+      exit 4
+      ;;
+  esac
+  LC_ALL=C grep -avE "^[[:blank:]]*(export[[:blank:]]+)?($keys)=" "$file" > "$new" 2> /dev/null
+  [ "$?" -le 1 ] || exit 1
 fi
 cat "$sent" >> "$new" || exit 1
 mv -f "$new" "$file"
