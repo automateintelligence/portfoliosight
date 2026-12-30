@@ -18,13 +18,27 @@ live (2026-12-27), the front page is public (PS-UI-Q17).
 Unchanged: the three data addresses in A-PS-61 refuse no key, a wrong key and a forged cookie; its two parts on
 the settings; all other parts of A-PS-66.
 
+Stricter, from the review: the public pages in A-PS-61 and A-PS-66 are read as HTML. A script that is not
+Cloudflare's own, or anything that looks like JSON, in text, comment or attribute, fails.
+
+The owner's own browser check H-PS-01 is rewritten for the landing page and the login. It asked for the old link.
+
+## A risk found on the way: a failed check could print the key
+
+pytest prints the arguments of a function in which a test fails. In A-PS-61 the gate key was such an argument
+since the check was written, and since the tester login (2026-12-27) the check failed there. In both checks a
+setting now shows as `<hidden>`, an answer of the site is not shown, and only the written messages are. Tested
+with a stand-in that repeats all that it is sent: nothing is printed. A search of the session records, archives,
+docs and git history on the devbox found no copy of the present key or test login.
+
+**Open:** A-PS-68 (`_default_preset`) has the same fault. PS-UI-Q22 does not name it, so it is not changed here.
+
 ## Each check fails when the site answers wrongly
 
 - **A-PS-39:** with the removed code put back, all four parts fail. With only the link accepted again, all four
   fail. With only the old cookie accepted again, the three parts that send it fail.
 - **A-PS-61,** against a stand-in for the site: fails when any one data address answers without a key, when a wrong
-  key or a forged cookie opens one, when the front page is the app, carries data, names the API or is an error page,
-  and when the test login gets no data.
+  key or a forged cookie opens one, when the front page is the app, carries data, names the API, has a script of its own or is an error page, and when the test login gets no data.
 - **A-PS-66, last part,** against the same stand-in: fails when the data request is sent to the login, gets the
   browser check, gets the preview page, or finds no portfolios.
 - Without the test login in the environment both live checks fail. They do not skip.

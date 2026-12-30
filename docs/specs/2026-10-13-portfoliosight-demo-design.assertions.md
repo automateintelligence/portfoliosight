@@ -54,7 +54,7 @@ preview key is **not constructible without weakening the rule** (the only way th
 without the header is a real browser's `cf_clearance` cookie, which automation cannot obtain
 reliably). The preview page is therefore asserted at the unit level (A-PS-39), the deployed
 `PS_PRIVATE_PREVIEW` var and the absence of data on any keyless path are asserted in production
-(A-PS-61), and the preview page's appearance after a cleared challenge is the owner's own browser
+(A-PS-61), and the way from the landing page through the login to the chart is the owner's own browser
 check (H-PS-01, human verification, not in the machine gate: the Managed Challenge is built not to
 clear for automation). Production assertions send the `x-ps-gate` header, as the spec's smoke tests
 do.
@@ -1116,7 +1116,7 @@ Phase 3 · unit (vitest over `web/worker/index.ts` with mocked bindings)
   timing-safe compare wrapped by a counter; console captured.
 - **Observation.** Preview on: `/`, `/?u=tsp`, `/api/presets`, `/api/tensors/…`, `/assets/x.js` with
   no credential, a wrong header, the right key as `?k=`, a wrong `k`, the cookie the old link gave
-  (`hex(HMAC-SHA256(secret, "ps_preview"))`) or the secret as that cookie → 403, body contains "private
+  (`hex(HMAC-SHA256(secret, "ps_preview"))`), a wrong or changed one, or the secret as that cookie → 403, body contains "private
   preview", `content-type: text/html`, **no** `x-ps-source`, `Set-Cookie` or `Location` header, no
   presets JSON, `ASSETS`/`DATA`/origin fetch not called; with the header → the marker page, and
   `/api/presets` returns the presets JSON with `x-ps-source: r2`; the compare counter > 0 on every
@@ -1124,7 +1124,7 @@ Phase 3 · unit (vitest over `web/worker/index.ts` with mocked bindings)
   JSON; the same requests with preview on again → 403. Captured console output never contains the
   secret. **Must-not-contain:** data on any path without the header while preview is on; the secret in
   any header, body or log; any `ps_preview` cookie. Fail = any.
-- **Kind.** property (five paths × nine credentials; five paths × five credentials with preview off).
+- **Kind.** property (five paths × eleven credentials; five paths × five credentials with preview off).
 
 ### A-PS-40 — the Worker's routing surface is exactly §9.3
 Phase 3 · unit (vitest with mocked bindings; requests carry the gate header)
@@ -1642,8 +1642,8 @@ Phase 5 · prod + static
 - **Observation.** The versions output lists `PS_PRIVATE_PREVIEW` with value `1`;
   `wrangler.jsonc` `vars.PS_PRIVATE_PREVIEW == "1"`; each keyless request to one of the three data
   addresses returns 403 with either `cf-mitigated: challenge` or a body containing "private preview";
-  `/` returns the landing page with its picture, no app file, no API address and no script but
-  Cloudflare's own; in every case **no** `x-ps-source` header, no JSON body, no `<canvas` or
+  `/` returns the landing page with its picture, no app file, no API address, nothing that looks like
+  JSON and no script but Cloudflare's own; in every case **no** `x-ps-source` header, no JSON body, no `<canvas` or
   `chart-canvas` marker. The control with the key and the live checks' test login receives the data.
   **Must-not-contain:** a 200 on a keyless data address or any data on a keyless path; a deployed var of `0` while the
   commercial license is not recorded in the runbook. Fail = any.
@@ -1802,18 +1802,17 @@ End of machine assertions. 69 specs: A-PS-01 … A-PS-68 and A-PS-70 (A-PS-69 is
 Not a machine assertion: no manifest entry, no gate test. The owner does this by hand and records
 the result and its date in the runbook.
 
-### H-PS-01 — the owner's own browser gets through the human check, sees the private-preview page without the key, and the chart with the preview link
+### H-PS-01 — the owner's own browser sees the landing page without a login, and the chart after the login
 Phase 5 · the owner's own Chrome (S20, F12, DoD 1, §9.6)
+- **Changed 2026-12-30.** It used to ask for the preview page and the link `/?k=<PS_GATE_SECRET>`. The link was
+  retired with the tester login, and `/` is public (PS-UI-Q6, PS-UI-Q17).
 - **Why it is not in the gate.** Cloudflare's Managed Challenge is built not to clear for
   automation, so a gate id for it could never go green. The parts a machine can see are asserted
   elsewhere: the challenge at the edge (A-PS-66), the preview gate's logic (A-PS-39), and the
   deployed preview var with no data on any keyless path (A-PS-61).
-- **What the owner checks.** In a Chrome profile with no `ps_preview` cookie: (1) opening
-  `https://portfoliosight.ai/` shows Cloudflare's human check, and after passing it the
-  "private preview" page with no chart and no data; (2) opening the preview link
-  `https://portfoliosight.ai/?k=<PS_GATE_SECRET>` once lands on `/` with the key gone from the
-  address bar and the chart showing; (3) on a later visit in the same profile the chart loads
-  without the key.
-- **Must not see.** The key in the final address or anywhere on the page; any data on the first
-  visit.
+- **What the owner checks.** In a Chrome profile without a login: (1) opening `https://portfoliosight.ai/`
+  shows the landing page with no chart to use and no data; (2) after "Sign In", with the human check and the
+  mailed code, the chart shows at `/`; (3) on a later visit in the same profile the chart loads without a code,
+  until the login ends.
+- **Must not see.** A key or a code in the final address or on the page; any data before the login.
 

@@ -258,8 +258,9 @@ const withQuery = (path: string, extra: string) => path + (path.includes("?") ? 
 describe("A-PS-39", () => {
   harnessSetup();
 
-  it("preview on: five paths x nine credentials, only the header opens", async () => {
+  it("preview on: five paths x eleven credentials, only the header opens", async () => {
     const worker = await loadWorker();
+    const tampered = OLD_COOKIE.slice(0, -1) + (OLD_COOKIE.endsWith("a") ? "b" : "a");
     const sameLength = SECRET.slice(0, -1) + "Y";
     expect(sameLength.length).toBe(SECRET.length);
     type Cred = { name: string; pass: boolean; keyed: boolean; headers?: Record<string, string>; query?: string };
@@ -272,6 +273,8 @@ describe("A-PS-39", () => {
       { name: "wrong header", pass: false, keyed: true, headers: { "x-ps-gate": "wrong" } },
       { name: "wrong header of the secret's length", pass: false, keyed: true, headers: { "x-ps-gate": sameLength } },
       { name: "the secret as a cookie", pass: false, keyed: false, headers: { cookie: `ps_preview=${SECRET}` } },
+      { name: "wrong cookie", pass: false, keyed: false, headers: { cookie: "ps_preview=wrong" } },
+      { name: "tampered cookie", pass: false, keyed: false, headers: { cookie: `ps_preview=${tampered}` } },
       { name: "wrong k", pass: false, keyed: false, query: "k=wrong" },
     ];
     let cells = 0;
@@ -291,7 +294,7 @@ describe("A-PS-39", () => {
         cells += 1;
       }
     }
-    expect(cells).toBe(45);
+    expect(cells).toBe(55);
     expect(passed).toBe(5);
   });
 
@@ -364,7 +367,7 @@ describe("A-PS-39", () => {
 });
 """
 EXPECTED_TITLES = {
-    "preview on: five paths x nine credentials, only the header opens",
+    "preview on: five paths x eleven credentials, only the header opens",
     "preview off: every request passes through",
     "the key in ?k= opens nothing, sets no cookie and redirects nowhere",
     "the secret is in no response header, body or log line",
