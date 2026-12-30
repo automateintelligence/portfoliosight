@@ -190,7 +190,7 @@ shows, the look switch is one button at every width, to leave it room.
 
 **Since 2026-12-30** (pricing page spec, section 8): `/` without a login is the public landing page, the
 login application covers `/login`, `/api` and `/admin` instead of the whole hostname (4.12), and for the
-app's pages and files the assertion may come from the `CF_Authorization` cookie.
+app's pages and files the assertion may come from the site's own `ps_login` cookie. Sign out goes through `/logout`.
 
 New module `web/worker/access.ts`, modelled on
 `~/programming/securitysight/frontend/functions/api/[[path]].js:1-74` and written in the

@@ -2,12 +2,12 @@
 //
 //   1. host: `www` is redirected to the apex, any other host is a 404;
 //   2. what is open to everyone: `GET /pricing`, `POST /request-access` (pricing.ts) and the landing
-//      page's two pictures (landing.ts);
+//      page's two pictures and `/logout` (landing.ts);
 //   3. the gate: while `PS_LOGIN` is "access", a valid Cloudflare Access assertion (access.ts,
 //      otp-login spec 4.5) and nothing else; otherwise the private preview (spec §9.6): without
 //      a credential, a static 403 page and nothing else. Cloudflare's login stands in front of
 //      `/login`, `/api` and `/admin` only; the pages and files of the app are guarded here, by the
-//      login's cookie. Without a login `/` is the landing page; with one `/login` leads to the app;
+//      site's login cookie. Without a login `/` is the landing page; with one `/login` leads to the app;
 //   4. `/api/*`: reads come straight from R2; `POST /api/tensors`, `POST /api/range`,
 //      `GET /api/health` and a tensor that R2 does not hold are forwarded to the origin (with
 //      `x-ps-tier: admin` only for a verified admin cookie, engines spec §6.2, or a verified
@@ -28,7 +28,7 @@
 import { accessRefusal, forAssets, verifyAccess, type AccessEnv } from "./access";
 import { adminLink, isAdmin, menuMax, serveTier, TIER_HEADER, tierOf, type AdminEnv } from "./admin";
 import { AccessRequests } from "./accessRequests";
-import { isLandingPicture, landingPage, SIGN_IN_PATH, signedIn } from "./landing";
+import { isLandingPicture, landingPage, SIGN_IN_PATH, SIGN_OUT_PATH, signedIn, signedOut } from "./landing";
 import { handleAccessRequest, isOpenRoute, PRICING_PATH, pricingPage } from "./pricing";
 import { isPreviewOn, previewGate } from "./preview";
 import { handleRequestsAdmin, isRequestsAdmin } from "./requestsAdmin";
@@ -280,6 +280,7 @@ export default {
     if (url.hostname !== APEX_HOST) return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
 
     if (isOpenRoute(request.method, url.pathname)) return url.pathname === PRICING_PATH ? pricingPage(request) : handleAccessRequest(request, env, ctx);
+    if (request.method === "GET" && url.pathname === SIGN_OUT_PATH) return signedOut();
     if (isLandingPicture(request.method, url.pathname)) return env.ASSETS.fetch(forAssets(request));
 
     const isApi = url.pathname === "/api" || url.pathname.startsWith("/api/");

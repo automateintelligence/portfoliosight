@@ -141,7 +141,7 @@ test("while the login is on, Sign out is in view at the top at every width, in e
       const where = `${width} ${theme}`;
       await ready(page, `t=${theme}`);
       const button = page.getByTestId("sign-out");
-      await expect(button, where).toHaveAttribute("href", "/cdn-cgi/access/logout");
+      await expect(button, where).toHaveAttribute("href", "/logout");
       await expect(button, where).toHaveAccessibleName("Sign out");
       const b = await box(page, "sign-out");
       expect(b.x, `${where}: in view`).toBeGreaterThanOrEqual(0);

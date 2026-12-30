@@ -119,7 +119,7 @@ function loginCookie(baseURL: string): Promise<string> {
   session ??= (async () => {
     if (DRY_RUN || !process.env.PS_ACCESS_CLIENT_ID?.trim()) return "";
     const answer = await fetch(`${new URL(baseURL).origin}/login`, { headers: { "user-agent": BROWSER_UA, ...authHeaders(process.env) }, redirect: "manual" });
-    const value = /(?:^|, |; )CF_Authorization=([^;,]+)/.exec(answer.headers.get("set-cookie") ?? "")?.[1];
+    const value = /(?:^|, |; )ps_login=([^;,]+)/.exec(answer.headers.get("set-cookie") ?? "")?.[1];
     if (!value) throw new Error(`the login set no cookie for the service token (status ${answer.status})`);
     return value;
   })();
@@ -138,7 +138,7 @@ export function makeSite(ctx: APIRequestContext, baseURL: string, cookie = ""): 
     if (Object.keys(credentials).length === 0) return out;
     if (!own.has(new URL(url).origin)) throw new Error(`the gate and token headers are only ever sent to the site's own hosts, not to ${new URL(url).origin}`);
     const signedIn = cookie && (options.token ?? options.gate ?? true) && new URL(url).origin === hosts.site;
-    return { ...out, ...credentials, ...(signedIn ? { cookie: `CF_Authorization=${cookie}` } : {}) };
+    return { ...out, ...credentials, ...(signedIn ? { cookie: `ps_login=${cookie}` } : {}) };
   };
   const site: Site = {
     origin: hosts.site,
@@ -210,7 +210,7 @@ export const test = base.extend<Fixtures>({
     async ({ context, baseURL }, provide) => {
       const foreign = await gateContext(context, baseURL as string);
       const value = await loginCookie(baseURL as string);
-      if (value) await context.addCookies([{ name: "CF_Authorization", value, url: new URL(baseURL as string).origin, httpOnly: true, secure: true }]);
+      if (value) await context.addCookies([{ name: "ps_login", value, url: new URL(baseURL as string).origin, httpOnly: true, secure: true }]);
       await provide(foreign);
       await context.unrouteAll({ behavior: "ignoreErrors" });
       // Fonts are self-hosted and the page names no other origin (run rule 15, INTERFACES.md).
