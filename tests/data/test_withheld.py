@@ -118,7 +118,38 @@ def test_the_checked_in_file_is_valid_for_the_symbols_the_lake_sync_covers():
     }
     # A wrong adjusted price that moves a number the site shows: held from the last session before
     # the first wrong one (before the first row when the whole history is wrong).
-    before_first_fault = {"IP": "1995-01-02"}
+    before_first_fault = {
+        "AAMI": "2017-03-14",
+        "AAMTF": "2020-09-11",
+        "AAUGD": "2026-01-29",
+        "AAUGF": "2025-01-08",
+        "AAVMY": "2020-04-23",
+        "AFG": "2026-10-16",
+        "APD": "1995-01-02",
+        "B": "2008-11-24",
+        "BABA": "2024-06-12",
+        "BBWI": "2021-08-02",
+        "COLB": "2018-12-27",
+        "COST": "2026-10-23",
+        "COTY": "2013-10-08",
+        "DD": "2019-04-24",
+        "DOV": "1995-01-02",
+        "FNF": "2005-10-13",
+        "IBKR": "2007-05-03",
+        "IP": "1995-01-02",
+        "JEF": "2023-01-13",
+        "KMB": "2008-09-02",
+        "MAS": "1998-07-13",
+        "MLI": "2022-09-07",
+        "MUR": "2008-11-11",
+        "OKE": "2008-10-28",
+        "SLGN": "2008-11-25",
+        "TME": "2025-04-02",
+        "TPL": "2024-02-28",
+        "UVXY": "2011-10-03",
+        "VLO": "2008-11-06",
+        "YUM": "1997-09-16",
+    }
     for symbol, day in (before_first_row | before_first_fault).items():
         assert got[symbol].reason() == f"price error under repair; no data since {day}", symbol
     # No error known, but nobody has cleared the prices: held from the day before the first row.
