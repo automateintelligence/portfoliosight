@@ -26,7 +26,7 @@ function show(login?: "off" | "access") {
 it("shows Sign out, to Cloudflare's logout, only when the login is on", () => {
   show("access");
   const link = screen.getByRole("link", { name: "Sign out" });
-  expect(link.getAttribute("href")).toBe("/cdn-cgi/access/logout");
+  expect(link.getAttribute("href")).toBe("/logout");
   cleanup();
   show("off");
   expect(screen.queryByRole("link", { name: "Sign out" })).toBeNull();

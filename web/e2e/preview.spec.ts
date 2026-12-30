@@ -10,7 +10,7 @@
 // header on the site's own hosts. No test enters a code.
 import fs from "node:fs";
 import path from "node:path";
-import { WEB, accessAppProblems, countListed, env, expect, redact, run, test } from "./helpers";
+import { WEB, accessAppProblems, countAddresses, countListed, env, expect, redact, run, test } from "./helpers";
 
 const VAR = "PS_PRIVATE_PREVIEW";
 const LOGIN = "PS_LOGIN";
@@ -93,7 +93,7 @@ test("private preview: without the gate secret no path gives a page or data", as
   expect(tensor).toMatch(/^\/api\/tensors\/[^/]+\/[0-9a-f]{16}\/5y$/);
   expect((await site.get(tensor)).status(), "with the secret the tensor is there").toBe(200);
 
-  for (const where of ["/", "/api/presets", "/api/symbols", "/api/health", tensor]) {
+  for (const where of ["/index.html", "/login", "/admin/requests", "/api/presets", "/api/symbols", "/api/health", tensor]) {
     const answer = await site.get(where, { gate: false });
     const text = await answer.text();
     const what = redact(`GET ${where} without the secret`);
@@ -123,7 +123,7 @@ test("private preview: without the gate secret no path gives a page or data", as
 // ── The tester login (spec 2026-11-15, 6.3) ──────────────────────────────────
 
 test("with the gate header and no token, the login page answers", async ({ site }) => {
-  for (const where of ["/", "/api/presets"]) {
+  for (const where of ["/login", "/api", "/api/presets", "/api/tier", "/admin", "/admin/requests"]) {
     const answer = await site.get(where, { token: false });
     const what = redact(`GET ${where} with the gate header and no token`);
     expect(answer.status(), what).toBe(302);
@@ -131,6 +131,28 @@ test("with the gate header and no token, the login page answers", async ({ site 
     expect(login.hostname.endsWith(".cloudflareaccess.com"), `${what}: the redirect goes to Cloudflare's login page`).toBe(true);
     expect(answer.headers()["x-ps-source"], `${what}: no data source header`).toBeUndefined();
     expect(await answer.text(), `${what}: no page`).not.toContain("chart-canvas");
+  }
+});
+
+test("the landing page, the pricing page and its form are open to everyone, and nothing beside them is", async ({ site }) => {
+  // no browser check in front of the public pages: link previews and search engines read them
+  for (const where of ["/", "/pricing", "/landing-chart.png", "/landing-chart-phone.png"]) {
+    expect((await site.get(where, { gate: false })).status(), `GET ${where} as any visitor`).toBe(200);
+  }
+  expect((await site.post("/request-access", {}, { gate: false })).status(), "the form keeps the browser check").toBe(403);
+  for (const [where, text] of [["/", "Sign In"], ["/pricing", "Request access"]]) {
+    const page = await site.get(where, { token: false });
+    expect(page.status(), `GET ${where} without a login`).toBe(200);
+    const html = await page.text();
+    expect(html).toContain(text);
+    expect(html, "not the app").not.toContain("/assets/");
+  }
+  expect((await site.get("/landing-chart.png", { token: false })).status(), "the landing page's picture").toBe(200);
+  // Not the form's kind of body: the Worker itself refuses it, so it proves the door and stores nothing.
+  const form = await site.post("/request-access", {}, { token: false });
+  expect(form.status(), "POST /request-access with JSON and without a login").toBe(415);
+  for (const where of ["/index.html", "/favicon.svg", "/pricing/x", "/request-access", "/api/symbols", "/admin/requests"]) {
+    expect((await site.get(where, { token: false })).status(), `GET ${where} without a login`).not.toBe(200);
   }
 });
 
@@ -149,9 +171,11 @@ test("the deployed PS_LOGIN equals the committed one", async () => {
 });
 
 test("the Access app is on the apex only, with the two policies and a month's session", async ({ site }) => {
-  // Reads the account's applications with the account token; the policies' Client ID and the tester lists
-  // come from the same settings file as the script that wrote them (spec 4.12). Nothing is written.
+  // Reads the account's applications with the account token; the policies' Client ID and the tester domains
+  // come from the same settings file, and the addresses from the same two level files, as the script that
+  // wrote them (spec 4.12; access levels spec 2). Nothing is written.
   env("PS_ACCESS_CLIENT_ID");
+  const lists = env("PS_ACCESS_LISTS_DIR");
   const answer = await fetch(`${env("CLOUDFLARE_API_BASE")}/accounts/${env("CLOUDFLARE_ACCOUNT_ID")}/access/apps?per_page=1000`, {
     headers: { authorization: `Bearer ${env("CLOUDFLARE_API_TOKEN")}` },
   });
@@ -166,7 +190,7 @@ test("the Access app is on the apex only, with the two policies and a month's se
     apex: new URL(site.origin).hostname,
     clientIds: process.env.PS_ACCESS_CLIENT_ID_NEXT?.trim() ? 2 : 1,
     domains: countListed(process.env.PS_ACCESS_DOMAINS),
-    emails: countListed(process.env.PS_ACCESS_EMAILS),
+    emails: countAddresses(...["testers.txt", "full.txt"].map((name) => fs.readFileSync(path.join(lists, name), "utf8"))),
   });
   // Counts and fixed words only; the account holds other people's addresses, and none is ever printed.
   expect(problems.map((problem) => redact(problem)), "differences between the Access application and its desired state").toEqual([]);

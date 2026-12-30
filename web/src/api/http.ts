@@ -55,10 +55,13 @@ export type SymbolEntry = z.infer<typeof symbolsSchema>["symbols"][number];
 export type Health = z.infer<typeof healthSchema>;
 
 // `login` is absent while the tester login is off (otp-login spec 4.8)
-const tierSchema = z.object({ tier: z.enum(["public", "admin"]), menu_max: z.number().int().min(2), login: z.enum(["off", "access"]).default("off") }).passthrough();
+const tierSchema = z.object({ tier: z.enum(["public", "full", "admin"]), menu_max: z.number().int().min(2), login: z.enum(["off", "access"]).default("off") }).passthrough();
 
-export type Tier = { tier: "public" | "admin"; menuMax: number; login: "off" | "access" };
+export type Tier = { tier: "public" | "full" | "admin"; menuMax: number; login: "off" | "access" };
 /** The public limit (engines spec 6.2), used until `/api/tier` answers and whenever it cannot. */
+/** The Worker clears the site's login cookie there and sends on to Cloudflare's logout (otp-login spec 4.4). */
+export const LOGOUT_PATH = "/logout";
+
 export const PUBLIC_TIER: Tier = { tier: "public", menuMax: 30, login: "off" };
 
 export type TensorAnswer =
@@ -68,13 +71,17 @@ export type TensorAnswer =
   | { kind: "failed"; error: string; retry: boolean; details: Record<string, unknown> | null }
   | { kind: "refused"; status: number; code: string; message: string; details: Record<string, unknown> | null; retryAfterS: number | null };
 
+/** The readable cookie of a login with a mailed code: its API is at `/free/api` (free login spec 5). No credential. */
+const FREE_LOGIN = /(?:^|;\s*)ps_free=1(?:;|$)/;
+const apiAddress = (path: string) => (typeof document !== "undefined" && FREE_LOGIN.test(document.cookie) && path.startsWith("/api/") ? `/free${path}` : path);
+
 /**
  * Every API request. `redirect: "manual"`: an ended login session answers with Cloudflare's 302
  * to its login page, which comes back as an `opaqueredirect` instead of a cross-origin follow
  * that would fail like a network error (otp-login spec 4.8). No API answer redirects otherwise.
  */
 async function call(path: string, init?: RequestInit): Promise<Response> {
-  const res = await fetch(path, { ...init, redirect: "manual", headers: { accept: "application/json", ...(init?.headers ?? {}) } });
+  const res = await fetch(apiAddress(path), { ...init, redirect: "manual", headers: { accept: "application/json", ...(init?.headers ?? {}) } });
   if (res.headers.get("cf-mitigated") === "challenge") throw new ChallengeError();
   if (res.type === "opaqueredirect") throw new ChallengeError();
   if (res.status === 401 && asRecord(asRecord(await jsonOf(res.clone())).error).code === "login_required") throw new ChallengeError();
@@ -110,7 +117,7 @@ export async function fetchSymbols(): Promise<SymbolEntry[]> {
 
 /**
  * `GET /api/tier`: this browser's access tier and menu limit, decided by the Worker from the
- * admin cookie. Anything but a clear answer is the public tier; only a challenge throws.
+ * admin cookie and the verified login address. Anything but a clear answer is the public tier; only a challenge throws.
  */
 export async function fetchTier(): Promise<Tier> {
   try {

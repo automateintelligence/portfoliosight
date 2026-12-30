@@ -292,28 +292,29 @@ export class ShareLimiter {
 
 // ---------------------------------------------------------------- sending
 
-const escapeHtml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+export const escapeHtml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
-async function sendShareMail(env: ShareEnv, to: string, link: string): Promise<boolean> {
+/** Sends one message from the site's address. `label` starts the log lines, which name no address and no content. */
+export async function sendMail(env: ShareEnv, mail: { to: string; subject: string; text: string; html: string; replyTo?: string; headers?: Record<string, string> }, label: string): Promise<boolean> {
   const { MAILCHANNELS_API_KEY: apiKey, MAILCHANNELS_DKIM_PRIVATE_KEY: dkimKey, SHARE_FROM: from, SHARE_REPLY_TO: replyTo } = env;
   if (apiKey === "test") {
     // local development only: nothing is sent, and the line names neither recipient nor link
-    console.log("share: test key, send skipped");
+    console.log(`${label}: test key, send skipped`);
     return true;
   }
   if (!apiKey || !dkimKey || !from || !replyTo) {
-    console.error("share: mail is not configured");
+    console.error(`${label}: mail is not configured`);
     return false;
   }
-  const href = escapeHtml(link);
   const message = {
-    personalizations: [{ to: [{ email: to }], dkim_domain: DKIM_DOMAIN, dkim_selector: DKIM_SELECTOR, dkim_private_key: dkimKey }],
+    personalizations: [{ to: [{ email: mail.to }], dkim_domain: DKIM_DOMAIN, dkim_selector: DKIM_SELECTOR, dkim_private_key: dkimKey }],
     from: { email: from, name: SENDER_NAME },
-    reply_to: { email: replyTo },
-    subject: SUBJECT,
+    reply_to: { email: mail.replyTo ?? replyTo },
+    subject: mail.subject,
+    ...(mail.headers ? { headers: mail.headers } : {}),
     content: [
-      { type: "text/plain", value: `${LINE_INTRO}\n\n${link}\n\n${LINE_DISCLAIMER}\n` },
-      { type: "text/html", value: `<p>${LINE_INTRO}</p><p><a href="${href}">${href}</a></p><p>${LINE_DISCLAIMER}</p>` },
+      { type: "text/plain", value: mail.text },
+      { type: "text/html", value: mail.html },
     ],
   };
   try {
@@ -322,12 +323,19 @@ async function sendShareMail(env: ShareEnv, to: string, link: string): Promise<b
       headers: { "content-type": "application/json", "X-API-Key": apiKey },
       body: JSON.stringify(message),
     });
-    if (!res.ok) console.error(`share: mail service answered ${res.status}`);
+    if (!res.ok) console.error(`${label}: mail service answered ${res.status}`);
     return res.ok;
   } catch {
-    console.error("share: mail service unreachable");
+    console.error(`${label}: mail service unreachable`);
     return false;
   }
+}
+
+function sendShareMail(env: ShareEnv, to: string, link: string): Promise<boolean> {
+  const href = escapeHtml(link);
+  const text = `${LINE_INTRO}\n\n${link}\n\n${LINE_DISCLAIMER}\n`;
+  const html = `<p>${LINE_INTRO}</p><p><a href="${href}">${href}</a></p><p>${LINE_DISCLAIMER}</p>`;
+  return sendMail(env, { to, subject: SUBJECT, text, html }, "share");
 }
 
 const IP_SHAPE = /^[0-9A-Fa-f:.]{2,45}$/;

@@ -47,6 +47,11 @@ Branch `laptop/withheld-eight` (bf41202) = 1d101e5c + #242's `data/universes/wit
 
 ## Phase 2: the laptop moves to main; the server stays as it is
 
+**Done 2026-12-28, 13:24 PST, at 0a61151:** 1,277 taken, 109 moves, 1,542 symbols visible before and
+after, the TSP alert only. 8 of the 109 start later: USRT 2016-11-04 (was 2007-05-04), GSG, VDC, VDE
+and VHT 2006-11-27 (were 2004 to 2006; the owner's yes, PS-Div-Q32, names these five), and FNDE,
+FNDF and NOBL by one day. The steps stay here for a repeat and for the way back.
+
 What changes for a user: the sync still takes a symbol only up to 3 sessions late (#259), so the
 late stocks do not come back with this update. A symbol taken from the lake now stays served until
 it is more than 10 sessions late, then it goes off the site; the old code gave it to Tiingo after 3.
@@ -67,6 +72,10 @@ The commit: main after #259 and #242 are merged; Marshal gives the SHA.
 (#249, #250, #251, #252, #255, #258) do not touch these folders. Anything else merged later is not
 covered. If the commit changes, repeat step D on it.
 
+Only the withheld list keeps a symbol hidden for good: one that is hidden because it is late is
+taken, and shown, on the first day QSE vouches it within 3 sessions. ACONW came in that way on
+2026-12-29, unchecked; it, ACAN, ACDSF and ACSAF are on the list since then.
+
 The day comes from Marshal. QSE's 185 dates were checked on 2026-12-28 (condition met).
 
 **Times (Pacific).** Run steps A to E on a weekday between 09:55 and 17:00, and start no real sync
@@ -75,12 +84,21 @@ until 09:50. The new code also has a window from 18:00 to 21:50; it runs only if
 the hours 18-21. Look first: `crontab -l | grep sync_lake.py` (the documented line is
 `*/10 7-9 * * 1-5`). The old nightly on the server runs at 02:00 and the laptop backup at 05:30.
 
+**Keys.** Run every Python script below as cron does, without the shell's own variables:
+`env -i HOME="$HOME" LOGNAME="$LOGNAME" SHELL=/bin/sh PATH=/usr/bin:/bin <command>`. The scripts keep
+an R2 key that the shell already has, and the owner's shell has other values than
+`~/.secrets/portfoliosight.env`: `AccessDenied` on 2026-12-28. `scripts/r2_backup.sh` reads the
+file itself and is not affected.
+
 A. Record the way back: `git -C ~/programming/portfoliosight rev-parse HEAD`; then
    `scripts/r2_backup.sh` and
-   `cp -a /mnt/d/portfoliosight-data /mnt/d/portfoliosight-data-before-update-$(date +%Y%m%d)`.
-   The copy must have the same number of files (`find <dir> -type f | wc -l`) and the same total
-   size (`find <dir> -type f -printf '%s\n' | awk '{s+=$1} END {print s}'`) as the original. If
-   not, stop.
+   `cp -r /mnt/d/portfoliosight-data /mnt/d/portfoliosight-data-before-update-$(date +%Y%m%d)`.
+   The comparison tool is not in the older checkouts, so give it a checkout of its own, once:
+   `git fetch github && git worktree add --detach ../portfoliosight-check github/main`. Then
+   `.venv/bin/python ../portfoliosight-check/scripts/compare_backup.py /mnt/d/portfoliosight-data-before-update-<day>`
+   must end with `equal: all N files`. If not, stop. A count and a total size are not enough: on
+   2026-12-28 both were equal while 9 files, `meta/current.json` among them, held old content.
+   (`cp -a` ends with status 1 on this drive, because it refuses file times.)
 B. `git fetch github && git checkout --detach <SHA>`. `pyproject.toml` is unchanged since
    1d101e5c. The crontab line stays as it is.
 C. Expected counts, read only, from the checkout:
@@ -145,7 +163,10 @@ D. Dry run: `.venv/bin/python scripts/sync_lake.py --dry-run --force`.
 E. On Marshal's word, after the result of D: one real sync,
    `.venv/bin/python scripts/sync_lake.py --force`; same stop rule; it ends with
    `synced the lake run generated at ...`. From here the laptop also fetches the TSP funds.
-F. Next morning: in `meta/manifest.json`, GE, MSFT and PFE are `lake`; the 211 unvouched funds
+F. Read `meta/migration.json`: `old_first_date` and `new_first_date` of every moved symbol. Report
+   each one that starts later; a shorter history needs the owner's yes. Do the same after QSE's price
+   load, when more funds move.
+G. Next morning: in `meta/manifest.json`, GE, MSFT and PFE are `lake`; the 211 unvouched funds
    still `tiingo`/`seed+tiingo` with a date that moves.
 
 Way back, the code: `git checkout laptop/withheld-eight` (not 1d101e5c: its list of 3 would release
@@ -163,21 +184,20 @@ cp -r /mnt/d/portfoliosight-data-before-update-<day> /mnt/d/portfoliosight-data
 scripts/r2_backup.sh --restore
 ```
 
-Use `cp -r`, not `cp -a` or a rename: `aws s3 sync` skips a file of the same size unless the local
+Use `cp -r`, not a rename: `aws s3 sync` skips a file of the same size unless the local
 one is newer, so files with their old times leave wrong records in the bucket with exit status 0.
 Tried on 2026-12-28 against a local stand-in for the bucket (AWS CLI 2.40.3 and 1.44.87): the old way
 left a price file and the manifest wrong, this way put all of them right. Not tried on the real
 bucket or the laptop drive. The restore deletes nothing, so files added by the update stay.
 
-Then compare the bucket with the copy (this comparison is untested):
+Then compare the bucket with the copy, byte for byte, with the tool's own checkout from step A (this
+branch does not have the tool):
 
 ```bash
-mv /mnt/d/portfoliosight-data /mnt/d/portfoliosight-data-restored
-scripts/r2_backup.sh
-diff -rq /mnt/d/portfoliosight-data-before-update-<day> /mnt/d/portfoliosight-data
+.venv/bin/python ../portfoliosight-check/scripts/compare_backup.py --after-restore /mnt/d/portfoliosight-data-before-update-<day>
 ```
 
-The only lines allowed are `Only in /mnt/d/portfoliosight-data...` (files the update added).
+It must end with `equal: all N files`. Lines `only in the store` are files the update added.
 
 ## Phase 3: the site's server, later
 
@@ -190,6 +210,10 @@ Not before all of these:
    sessions later.
 3. `make deploy-backend` refuses while any served fund would stop being refreshed (#247).
 4. The KS-001 build hold is cleared and no KnowledgeSight deploy runs.
+5. Each hidden symbol that the new nightly would show has an answer. It recalculates every status
+   with the 10-session rule (`portfoliosight/jobs/nightly.py:206`). On the catalog of 2026-12-28 it
+   would show ACMB, CBSH, EWZ and WRB, which are hidden today. IP, ACAN, ACDSF, ACONW and ACSAF
+   stay hidden by the withheld list. Compare again on the day.
 
 Funds QSE does not expect to vouch, or not yet (2026-12-24):
 

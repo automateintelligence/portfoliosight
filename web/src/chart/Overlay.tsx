@@ -33,6 +33,8 @@ type Props = {
   cards: Record<MarkId, ReactNode>;
   /** The frontier lines to label, the primary one included. */
   lines: LineEnd[];
+  /** Where the legend is, once it is measured. */
+  legend: Box | null;
   /** Width of one character of a line's name in this theme (`labelCharWidth`). */
   lineCharW: number;
   /** The ghost line under the pointer, redrawn at full strength. */
@@ -70,10 +72,11 @@ const FUND_GAP = 5; // px between a dot and its ticker
 /**
  * Fund tickers that would overlap are not drawn on top of each other: each label goes to the right
  * of its dot, else to its left, else it is hidden (its dot stays, and hovering or tapping the dot
- * names it). Funds are placed in menu order, so the result is the same on every render.
+ * names it). `taken` holds the boxes of the lines' names and the legend, which a ticker never covers.
+ * Funds are placed in menu order, so the result is the same on every render.
  */
-export function placeFundLabels(funds: { id: string; px: number; py: number }[], width: number): FundLabel[] {
-  const boxes: { x0: number; x1: number; y0: number; y1: number }[] = [];
+export function placeFundLabels(funds: { id: string; px: number; py: number }[], width: number, taken: { x0: number; x1: number; y0: number; y1: number }[] = []): FundLabel[] {
+  const boxes = [...taken];
   const hit = (b: { x0: number; x1: number; y0: number; y1: number }) => boxes.some((o) => b.x0 < o.x1 + 2 && o.x0 < b.x1 + 2 && b.y0 < o.y1 + 1 && o.y0 < b.y1 + 1);
   return funds.map((f) => {
     const w = f.id.length * FUND_CHAR_W;
@@ -93,7 +96,10 @@ export function placeFundLabels(funds: { id: string; px: number; py: number }[],
  */
 export const labelCharWidth = (theme: string | null | undefined, phone: boolean): number => (theme === "hud" ? (phone ? 6.0 : 7.0) : phone ? 5.7 : 6.3);
 
-export type PlacedLabel = LineEnd & { ex: number; ey: number; x: number; y: number; anchor: "start" | "end"; leader: string | null };
+export type PlacedLabel = LineEnd & { ex: number; ey: number; x: number; y: number; anchor: "start" | "end"; leader: string | null; w: number };
+
+/** The box a line's name takes on the chart; `y` is its baseline. */
+export const labelBox = (l: PlacedLabel) => ({ x0: l.anchor === "start" ? l.x : l.x - l.w, x1: l.anchor === "start" ? l.x + l.w : l.x, y0: l.y - 10, y1: l.y + 3 });
 
 /**
  * Where each frontier label goes: to the right of its line's end where there is room, otherwise
@@ -101,7 +107,7 @@ export type PlacedLabel = LineEnd & { ex: number; ey: number; x: number; y: numb
  * elbow, the primary line keeping its place.
  */
 export function placeLabels(lines: LineEnd[], scales: ChartScales, phone: boolean, charW = labelCharWidth(null, phone)): PlacedLabel[] {
-  const placed: (PlacedLabel & { w: number })[] = [];
+  const placed: PlacedLabel[] = [];
   const ordered = [...lines].sort((a, b) => Number(b.primary) - Number(a.primary) || scales.y(a.mu) - scales.y(b.mu));
   for (const line of ordered) {
     const ex = scales.x(line.sigma);
@@ -137,7 +143,7 @@ export function placeLabels(lines: LineEnd[], scales: ChartScales, phone: boolea
  * frontier lines and the markers, each drawn at its mix's actual risk and return. Updates on
  * every slider tick.
  */
-export function Overlay({ scales, phone, ceiling, selected, current, funds, selectedLabel, currentLabel, position, busy, cards, lines, lineCharW, hot, onRiskPixel, onDivDrag, onNudge, pinned, pinnedBox, pinnedId, onPin }: Props) {
+export function Overlay({ scales, phone, ceiling, selected, current, funds, selectedLabel, currentLabel, position, busy, cards, lines, legend, lineCharW, hot, onRiskPixel, onDivDrag, onNudge, pinned, pinnedBox, pinnedId, onPin }: Props) {
   const xAxisRef = useRef<SVGGElement>(null);
   const yAxisRef = useRef<SVGGElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -159,7 +165,7 @@ export function Overlay({ scales, phone, ceiling, selected, current, funds, sele
   useEffect(() => {
     if (!xAxisRef.current || !yAxisRef.current) return;
     // offset(0): ticks sit exactly on the scale, so the markers, the canvas and the axes agree.
-    select(xAxisRef.current).call(axisBottom(x).ticks(phone ? 5 : 9).tickFormat((v) => fmtTick(Number(v))).tickSize(4).tickPadding(4).offset(0));
+    select(xAxisRef.current).call(axisBottom(x).tickValues(x.ticks(phone ? 5 : 9).filter((v) => v >= 0)).tickFormat((v) => fmtTick(Number(v))).tickSize(4).tickPadding(4).offset(0));
     select(yAxisRef.current).call(axisLeft(y).ticks(phone ? 5 : 7).tickFormat((v) => fmtTick(Number(v))).tickSize(4).tickPadding(4).offset(0));
     select(yAxisRef.current).select(".domain").remove();
   }, [x, y, phone]);
@@ -189,7 +195,7 @@ export function Overlay({ scales, phone, ceiling, selected, current, funds, sele
   }, [tip, cards]);
 
   const labels = useMemo(() => placeLabels(lines, scales, phone, lineCharW), [lines, scales, phone, lineCharW]);
-  const fundLabels = useMemo(() => (funds ? placeFundLabels(funds.map((f) => ({ id: f.id, px: x(f.sigma), py: y(f.mu) })), scales.width) : []), [funds, x, y, scales.width]);
+  const fundLabels = useMemo(() => (funds ? placeFundLabels(funds.map((f) => ({ id: f.id, px: x(f.sigma), py: y(f.mu) })), scales.width, [...labels.map(labelBox), ...(legend ? [{ x0: legend.left, x1: legend.left + legend.width, y0: legend.top, y1: legend.top + legend.height }] : [])]) : []), [funds, x, y, scales.width, labels, legend]);
 
   const sx = x(selected.sigma);
   const sy = y(selected.mu);

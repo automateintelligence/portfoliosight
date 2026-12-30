@@ -164,19 +164,30 @@ describe("verifyAccess", () => {
   it("passes_a_valid_person_token", async () => {
     const { verifyAccess, CERTS_PATH } = await loadAccess();
     const verdict = await verifyAccess(withAssertion(token(person())), accessEnv(), deps());
-    expect(verdict).toEqual({ ok: true, subject: "email" });
+    expect(verdict).toEqual({ ok: true, subject: "email", email: EMAIL });
     expect(fetchedUrls).toEqual([`${ISSUER}${CERTS_PATH}`]);
   });
 
   it("passes_a_service_token", async () => {
     const { verifyAccess } = await loadAccess();
-    expect(await verifyAccess(withAssertion(token(service())), accessEnv(), deps())).toEqual({ ok: true, subject: "common_name" });
+    expect(await verifyAccess(withAssertion(token(service())), accessEnv(), deps())).toEqual({ ok: true, subject: "common_name", email: null });
+  });
+
+  it("gives the address in lower case, from the verified token only", async () => {
+    const { verifyAccess } = await loadAccess();
+    const request = new Request(`${SITE}/`, {
+      headers: { "Cf-Access-Jwt-Assertion": token(person({ email: "Tester@Example.ORG" })), "cf-access-authenticated-user-email": "other@example.org" },
+    });
+    expect(await verifyAccess(request, accessEnv(), deps())).toEqual({ ok: true, subject: "email", email: EMAIL });
+    // only A to Z change: a letter outside ASCII never becomes a listed one
+    const kelvin = `boo${String.fromCodePoint(0x212a)}@example.org`;
+    expect(await verifyAccess(withAssertion(token(person({ email: kelvin }))), accessEnv(), deps())).toEqual({ ok: true, subject: "email", email: kelvin });
   });
 
   it("accepts_aud_as_a_list_containing_ours", async () => {
     const { verifyAccess } = await loadAccess();
     const env = accessEnv();
-    expect(await verifyAccess(withAssertion(token(person({ aud: ["other", AUD] }))), env, deps())).toEqual({ ok: true, subject: "email" });
+    expect(await verifyAccess(withAssertion(token(person({ aud: ["other", AUD] }))), env, deps())).toEqual({ ok: true, subject: "email", email: EMAIL });
     expect(await verifyAccess(withAssertion(token(person({ aud: ["other"] }))), env, deps())).toEqual({ ok: false, reason: "invalid" });
   });
 
@@ -267,7 +278,7 @@ describe("verifyAccess", () => {
   it("accepts a team domain written with one trailing slash", async () => {
     const { verifyAccess } = await loadAccess();
     const env = accessEnv({ PS_ACCESS_TEAM_DOMAIN: `${ISSUER}/` });
-    expect(await verifyAccess(withAssertion(token(person())), env, deps())).toEqual({ ok: true, subject: "email" });
+    expect(await verifyAccess(withAssertion(token(person())), env, deps())).toEqual({ ok: true, subject: "email", email: EMAIL });
     expect(fetchedUrls).toEqual([CERTS_URL]);
   });
 });
@@ -278,8 +289,8 @@ describe("the certs cache", () => {
 
   it("two_requests_one_fetch", async () => {
     const { verifyAccess } = await loadAccess();
-    expect(await verifyAccess(withAssertion(token(person())), accessEnv(), deps())).toEqual({ ok: true, subject: "email" });
-    expect(await verifyAccess(withAssertion(token(service())), accessEnv(), later(1000))).toEqual({ ok: true, subject: "common_name" });
+    expect(await verifyAccess(withAssertion(token(person())), accessEnv(), deps())).toEqual({ ok: true, subject: "email", email: EMAIL });
+    expect(await verifyAccess(withAssertion(token(service())), accessEnv(), later(1000))).toEqual({ ok: true, subject: "common_name", email: null });
     expect(certsFetches()).toBe(1);
   });
 
@@ -305,7 +316,7 @@ describe("the certs cache", () => {
       [KID, MAIN.publicKey],
       ["kid-unit-2", OTHER.publicKey],
     ]);
-    expect(await verifyAccess(rotated, accessEnv(), deps())).toEqual({ ok: true, subject: "email" });
+    expect(await verifyAccess(rotated, accessEnv(), deps())).toEqual({ ok: true, subject: "email", email: EMAIL });
     expect(certsFetches()).toBe(3);
     expect((await verifyAccess(withAssertion(token(person())), accessEnv(), deps())).ok).toBe(true);
     expect(certsFetches()).toBe(3);
@@ -337,7 +348,7 @@ describe("the certs cache", () => {
     certsResponse = () => new Response("down", { status: 503 });
     const unknown = withAssertion(token(longLived(), { kid: "kid-unit-2", key: OTHER.privateKey }));
     expect(await verifyAccess(unknown, accessEnv(), later(1000))).toEqual({ ok: false, reason: "certs" });
-    expect(await verifyAccess(t, accessEnv(), later(2000))).toEqual({ ok: true, subject: "email" });
+    expect(await verifyAccess(t, accessEnv(), later(2000))).toEqual({ ok: true, subject: "email", email: EMAIL });
     expect(certsFetches()).toBe(2);
   });
 
@@ -354,7 +365,7 @@ describe("the certs cache", () => {
     expect(await verifyAccess(t, accessEnv(), slow)).toEqual({ ok: false, reason: "certs" });
     // nothing stale was cached: the next request reads again, and a prompt answer passes
     certsResponse = certsJson();
-    expect(await verifyAccess(t, accessEnv(), slow)).toEqual({ ok: true, subject: "email" });
+    expect(await verifyAccess(t, accessEnv(), slow)).toEqual({ ok: true, subject: "email", email: EMAIL });
     expect(certsFetches()).toBe(2);
   });
 
@@ -368,7 +379,7 @@ describe("the certs cache", () => {
     };
     expect(await verifyAccess(withAssertion(token(person({ exp: NOW + 60 }))), accessEnv(), slow)).toEqual({ ok: false, reason: "invalid" });
     // the keys it brought are good: a token still valid after the wait passes from the cache
-    expect(await verifyAccess(withAssertion(token(person({ exp: NOW + 3600 }))), accessEnv(), slow)).toEqual({ ok: true, subject: "email" });
+    expect(await verifyAccess(withAssertion(token(person({ exp: NOW + 3600 }))), accessEnv(), slow)).toEqual({ ok: true, subject: "email", email: EMAIL });
   });
 
   it("a cached key that reaches its 5 minutes during the signature check is not used", async () => {
@@ -425,9 +436,75 @@ describe("PS_LOGIN access: the gate", () => {
     return html;
   };
 
+  /** The landing page: no app, no data, nothing set. */
+  const expectLanding = async (res: Response) => {
+    expect([res.status, res.headers.get("cache-control"), res.headers.get("set-cookie")]).toEqual([200, "no-store", null]);
+    const html = await res.text();
+    expect(html).toContain(">Sign In</a>");
+    expect(html).not.toMatch(/<script|SITE-PAGE|example\.org/);
+    return html;
+  };
+
+  it("without a login the home page is the landing page, and keeps a shared view for after the login", async () => {
+    const worker = await loadWorker();
+    for (const [headers, method] of [[{}, "GET"], [{ "Cf-Access-Jwt-Assertion": token(person({ exp: NOW - 1 })) }, "GET"], [{ cookie: "ps_login=x.y.z" }, "GET"], [{}, "HEAD"]] as [Record<string, string>, string][]) {
+      const e = loginEnv();
+      const html = await expectLanding(await get(worker, e.env, `${SITE}/?u=tsp&x="><b>`, headers, method));
+      expect(html).toContain('href="/login?u=tsp&amp;x=%22%3E%3Cb%3E"');
+      expect(html.match(/href="\/pricing">Sign Up/g)).toHaveLength(1);
+      expect([e.assetCalls, e.dataGets]).toEqual([[], []]);
+    }
+    const e = loginEnv();
+    await expectLoginPage(await get(worker, e.env, `${SITE}/`, {}, "POST"), 401);
+    for (const path of ["/landing-chart.png", "/landing-chart-phone.png"]) expect((await get(worker, e.env, SITE + path)).status, path).toBe(200);
+    expect(e.assetCalls).toHaveLength(2);
+  });
+
+  it("the login's cookie opens the app's pages and files, and never the API or the owner's list", async () => {
+    const worker = await loadWorker();
+    const cookie = { cookie: `a=b; ps_login=${token(person())}; c=d` };
+    for (const path of ["/", "/?u=tsp", "/assets/app.js"]) expect(await (await get(worker, loginEnv().env, SITE + path, cookie)).text(), path).toContain("SITE-PAGE");
+    for (const path of ["/api/presets", "/api/tier", "/admin/requests", "/admin/requests.csv"]) {
+      const e = loginEnv();
+      expect((await get(worker, e.env, SITE + path, cookie)).status, path).toBe(401);
+      expect([e.assetCalls, e.dataGets], path).toEqual([[], []]);
+    }
+    for (const claims of [person({ exp: NOW - 1 }), person({ aud: "other" }), person({ iss: "https://other.cloudflareaccess.com" })]) {
+      await expectLoginPage(await get(worker, loginEnv().env, `${SITE}/assets/app.js`, { cookie: `ps_login=${token(claims)}` }), 401);
+    }
+  });
+
+  it("a login made before PS_LOGIN_NOT_BEFORE counts no more, by header or cookie", async () => {
+    const worker = await loadWorker();
+    const status = async (iat: unknown, limit: string) => {
+      const env = loginEnv({ PS_LOGIN_NOT_BEFORE: limit }).env;
+      const jwt = token(person({ iat }));
+      return [(await get(worker, env, `${SITE}/index.html`, { "Cf-Access-Jwt-Assertion": jwt })).status, (await get(worker, env, `${SITE}/index.html`, { cookie: `ps_login=${jwt}` })).status];
+    };
+    expect(await status(1798619400, "1798619400")).toEqual([200, 200]);
+    expect(await status(1798619399, "1798619400")).toEqual([401, 401]);
+    expect(await status(undefined, "1798619400")).toEqual([401, 401]);
+    // a limit that is not a moment lets nobody in
+    for (const limit of ["", "soon", "17986194"]) expect(await status(1798619400, limit), limit).toEqual([401, 401]);
+  });
+
+  it("the login's address leads to the app, with the view, and only after the login", async () => {
+    const worker = await loadWorker();
+    const res = await get(worker, loginEnv().env, `${SITE}/login?u=tsp`, assertion());
+    expect([res.status, res.headers.get("location")]).toEqual([302, "/?u=tsp"]);
+    // the cookie it leaves opens the app, and signing out takes it away
+    const cookie = res.headers.get("set-cookie")!;
+    expect(cookie).toMatch(/^ps_login=[\w.-]+; Max-Age=2592000; Path=\/; Secure; HttpOnly; SameSite=Lax$/);
+    expect(await (await get(worker, loginEnv().env, `${SITE}/`, { cookie: cookie.split(";")[0] })).text()).toContain("SITE-PAGE");
+    const out = await get(worker, loginEnv().env, `${SITE}/logout`, { cookie });
+    expect([out.status, out.headers.get("location"), out.headers.get("set-cookie")]).toEqual([302, "/cdn-cgi/access/logout", "ps_login=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax"]);
+    expect((await get(worker, loginEnv().env, `${SITE}/login?//evil.example`, assertion())).headers.get("location")).toBe("/?//evil.example");
+    await expectLoginPage(await get(worker, loginEnv().env, `${SITE}/login`), 401);
+  });
+
   it("login_on_page_without_assertion_is_a_401_page", async () => {
     const worker = await loadWorker();
-    for (const path of ["/", "/assets/app.js", "/?u=tsp"]) {
+    for (const path of ["/index.html", "/assets/app.js", "/login?u=tsp"]) {
       const e = loginEnv();
       const html = await expectLoginPage(await get(worker, e.env, SITE + path), 401);
       expect(html).toContain("This site is open to invited testers. ");
@@ -465,7 +542,7 @@ describe("PS_LOGIN access: the gate", () => {
     for (const preview of ["1", "0"]) {
       for (const method of ["POST", "PUT", "DELETE", "HEAD", "OPTIONS"]) {
         const e = loginEnv({ PS_PRIVATE_PREVIEW: preview });
-        expect((await get(worker, e.env, `${SITE}/`, {}, method)).status, `${preview} ${method}`).toBe(401);
+        expect((await get(worker, e.env, `${SITE}/index.html`, {}, method)).status, `${preview} ${method}`).toBe(401);
         expect((await get(worker, e.env, `${SITE}/api/tensors`, {}, method)).status, `${preview} ${method}`).toBe(401);
         expect(e.assetCalls).toEqual([]);
       }
@@ -555,7 +632,8 @@ describe("PS_LOGIN access: the gate", () => {
   ])("login_on_ignores_the_preview_credentials: %s", async (_name, url, headers) => {
     const worker = await loadWorker();
     const e = loginEnv();
-    await expectLoginPage(await get(worker, e.env, url, headers), 401);
+    await expectLanding(await get(worker, e.env, url, headers));
+    await expectLoginPage(await get(worker, e.env, url.replace(`${SITE}/`, `${SITE}/index.html`), headers), 401);
     const api = await get(worker, e.env, url.replace(`${SITE}/`, `${SITE}/api/presets`), headers);
     expect(api.status).toBe(401);
     expect(e.assetCalls).toEqual([]);
@@ -577,9 +655,9 @@ describe("PS_LOGIN access: the gate", () => {
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(`${SITE}/?u=tsp`);
     expect(res.headers.get("set-cookie")).toContain(`${adminCookie};`);
-    // without the login, the admin link is refused like any other page
+    // without the login, the admin link opens nothing: the landing page
     const anonymous = await get(worker, e.env, `${SITE}/?admin=${ADMIN}`);
-    expect(anonymous.status).toBe(401);
+    await expectLanding(anonymous.clone());
     expect(anonymous.headers.get("set-cookie")).toBeNull();
   });
 
@@ -646,6 +724,161 @@ describe("PS_LOGIN access: the gate", () => {
     vi.setSystemTime(NOW_MS + 10 * 60_000);
     await get(worker, e.env, `${SITE}/`, assertion(person({ exp: NOW + 3600 })));
     expect(logs).toEqual(["access: missing", "access: invalid", "access: invalid", "access: certs"]);
+  });
+});
+
+// Access levels (access levels spec 4, 7): the full level comes from the verified address and
+// the Worker secret PS_FULL_EMAILS, and changes the menu limit only.
+describe("access levels", () => {
+  const FULL = "full@example.org";
+  const adminCookie = `ps_admin=${createHmac("sha256", ADMIN).update("ps_admin").digest("hex")}`;
+  const as = (email: string, headers: Record<string, string> = {}) => ({ "Cf-Access-Jwt-Assertion": token(person({ email })), ...headers });
+  const TENSOR = `/api/tensors/2026-12-15-1.0/${"0".repeat(16)}/5y`;
+  const PUBLIC_BODY = { tier: "public", menu_max: 30, login: "access" };
+  const FULL_BODY = { tier: "full", menu_max: 100, login: "access" };
+  const levelsEnv = (overrides: Record<string, unknown> = {}) =>
+    loginEnv({
+      PS_FULL_EMAILS: `second@example.org,${FULL}`,
+      MAILCHANNELS_API_KEY: "test",
+      SHARE_LIMITER: { idFromName: (name: string) => ({ name }), get: () => ({ fetch: async () => Response.json({ allowed: true }) }) },
+      TICKER_REQUESTS: { idFromName: (name: string) => ({ name }), get: () => ({ fetch: async () => Response.json({ tickers: [] }) }) },
+      ...overrides,
+    });
+  const tierBody = async (worker: Worker, env: unknown, headers: Record<string, string>) => (await get(worker, env, `${SITE}/api/tier`, headers)).json();
+  const share = async (worker: Worker, env: unknown, headers: Record<string, string>, funds: number) => {
+    const list = Array.from({ length: funds }, (_, i) => `F${i}`).join(",");
+    const body = JSON.stringify({ to: "reader@example.net", url: `${SITE}/?f=${list}` });
+    return (await get(worker, env, `${SITE}/api/share`, { ...headers, origin: SITE, "content-type": "application/json", "cf-connecting-ip": "203.0.113.9" }, "POST", body)).status;
+  };
+  /** The tier header the API gets on each kind of forwarded request. */
+  const forwardedTiers = async (worker: Worker, env: unknown, headers: Record<string, string>) => {
+    originCalls = [];
+    await get(worker, env, `${SITE}/api/tensors`, { ...headers, "content-type": "application/json" }, "POST", "{}");
+    await get(worker, env, `${SITE}/api/range`, { ...headers, "content-type": "application/json" }, "POST", "{}");
+    await get(worker, env, `${SITE}/api/health`, headers);
+    await get(worker, env, SITE + TENSOR, headers);
+    await get(worker, env, SITE + TENSOR, headers, "HEAD");
+    expect(originCalls.length).toBe(5);
+    return originCalls.map((request) => request.headers.get("x-ps-tier"));
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW_MS);
+    originResponse = () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  });
+
+  it("an address of the full list gets 100 funds everywhere the Worker applies the limit (S1)", async () => {
+    const worker = await loadWorker();
+    const e = levelsEnv();
+    expect(await tierBody(worker, e.env, as(FULL))).toEqual(FULL_BODY);
+    expect(await tierBody(worker, e.env, as("Full@Example.ORG"))).toEqual(FULL_BODY);
+    expect(await forwardedTiers(worker, e.env, as(FULL))).toEqual(Array(5).fill("admin"));
+    expect(await share(worker, e.env, as(FULL), 31)).toBe(202);
+    expect(await share(worker, e.env, as(FULL), 100)).toBe(202);
+    expect(await share(worker, e.env, as(FULL), 101)).toBe(400);
+  });
+
+  it("any other address stays at 30 (S2)", async () => {
+    const worker = await loadWorker();
+    const e = levelsEnv();
+    expect(await tierBody(worker, e.env, as(EMAIL))).toEqual(PUBLIC_BODY);
+    expect(await forwardedTiers(worker, e.env, as(EMAIL))).toEqual(Array(5).fill(null));
+    expect(await share(worker, e.env, as(EMAIL), 30)).toBe(202);
+    expect(await share(worker, e.env, as(EMAIL), 31)).toBe(400);
+  });
+
+  it("headers a visitor sends change nothing (F1)", async () => {
+    const worker = await loadWorker();
+    const e = levelsEnv();
+    const forged = {
+      "x-ps-tier": "full",
+      "cf-access-authenticated-user-email": FULL,
+      "x-forwarded-email": FULL,
+      "x-ps-email": FULL,
+      email: FULL,
+      cookie: "ps_admin=full; ps_full=1",
+    };
+    for (const tier of ["full", "admin"]) {
+      const headers = as(EMAIL, { ...forged, "x-ps-tier": tier });
+      expect(await tierBody(worker, e.env, headers)).toEqual(PUBLIC_BODY);
+      expect(await forwardedTiers(worker, e.env, headers)).toEqual(Array(5).fill(null));
+      expect(await share(worker, e.env, headers, 31)).toBe(400);
+    }
+  });
+
+  it("a token with a full address that does not verify gets nothing", async () => {
+    const worker = await loadWorker();
+    const e = levelsEnv();
+    const bad = { "Cf-Access-Jwt-Assertion": token(person({ email: FULL }), { key: OTHER.privateKey }) };
+    expect((await get(worker, e.env, `${SITE}/api/tier`, bad)).status).toBe(401);
+    expect(await tierBody(worker, e.env, as(EMAIL))).toEqual(PUBLIC_BODY);
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["empty", ""],
+    ["the single comma of an empty list", ","],
+    ["not a list of addresses", "yes"],
+    ["another separator", `${FULL};second@example.org`],
+  ])("with the secret %s everybody is at 30 and the site works (F2)", async (_name, value) => {
+    const worker = await loadWorker();
+    const e = levelsEnv({ PS_FULL_EMAILS: value });
+    expect(await tierBody(worker, e.env, as(FULL))).toEqual(PUBLIC_BODY);
+    expect(await forwardedTiers(worker, e.env, as(FULL))).toEqual(Array(5).fill(null));
+    expect(await share(worker, e.env, as(FULL), 31)).toBe(400);
+    expect((await get(worker, e.env, `${SITE}/`, as(FULL))).status).toBe(200);
+  });
+
+  it("the smoke service token is never full, whatever the secret holds", async () => {
+    const worker = await loadWorker();
+    const e = levelsEnv({ PS_FULL_EMAILS: `${FULL},robot@example.org` });
+    for (const name of [SERVICE, FULL, "robot@example.org"]) {
+      const headers = { "Cf-Access-Jwt-Assertion": token(service({ common_name: name })) };
+      expect(await tierBody(worker, e.env, headers)).toEqual(PUBLIC_BODY);
+      expect(await forwardedTiers(worker, e.env, headers)).toEqual(Array(5).fill(null));
+    }
+    const listed = levelsEnv({ PS_FULL_EMAILS: SERVICE });
+    expect(await tierBody(worker, listed.env, { "Cf-Access-Jwt-Assertion": token(service()) })).toEqual(PUBLIC_BODY);
+  });
+
+  it("an admin cookie wins over the full level", async () => {
+    const worker = await loadWorker();
+    const e = levelsEnv();
+    expect(await tierBody(worker, e.env, as(FULL, { cookie: adminCookie }))).toEqual({ tier: "admin", menu_max: 100, login: "access" });
+  });
+
+  it("the full level never opens the list of requested tickers (M2)", async () => {
+    const worker = await loadWorker();
+    const e = levelsEnv();
+    const unknown = await get(worker, e.env, `${SITE}/api/no-such-path`, as(FULL));
+    const list = await get(worker, e.env, `${SITE}/api/ticker-requests`, as(FULL, { "x-ps-tier": "admin" }));
+    expect(list.status).toBe(404);
+    expect(await list.text()).toBe(await unknown.text());
+    expect((await get(worker, e.env, `${SITE}/api/ticker-requests`, as(FULL, { cookie: adminCookie }))).status).toBe(200);
+  });
+
+  it("no answer, upstream request or log line carries an address (M1)", async () => {
+    const worker = await loadWorker();
+    const e = levelsEnv();
+    for (const [path, method] of [["/", "GET"], ["/api/tier", "GET"], ["/api/health", "GET"], ["/api/presets", "GET"], ["/api/ticker-requests", "GET"], ["/api/tensors", "POST"]]) {
+      const res = await get(worker, e.env, SITE + path, as(FULL), method, method === "POST" ? "{}" : undefined);
+      expect(`${[...res.headers].join()}${await res.text()}`, path).not.toMatch(/@|example\.org/);
+    }
+    expect(originCalls.length).toBe(2);
+    for (const request of originCalls) expect([...request.headers].join()).not.toMatch(/@|example\.org/);
+    expect(logs).toEqual([]);
+  });
+
+  it("while the login is off nobody is full, even with a valid token", async () => {
+    const worker = await loadWorker();
+    for (const login of ["off", undefined]) {
+      const e = levelsEnv({ PS_LOGIN: login });
+      const headers = as(FULL, { "x-ps-gate": SECRET });
+      expect(await tierBody(worker, e.env, headers)).toEqual({ tier: "public", menu_max: 30 });
+      expect(await forwardedTiers(worker, e.env, headers)).toEqual(Array(5).fill(null));
+      expect(await share(worker, e.env, headers, 31)).toBe(400);
+    }
   });
 });
 

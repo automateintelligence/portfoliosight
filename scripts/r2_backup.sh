@@ -6,6 +6,8 @@
 #
 # The R2 keys are read as plain KEY=value lines from $PS_ENV_FILE, else from
 # ~/.secrets/portfoliosight.env. With D: unmounted nothing runs and the exit status is 2.
+# Exit status 4: the AWS CLI ended with warnings (its own status 2) that are not about file times.
+# scripts/compare_backup.py compares the mirror with the bucket byte for byte.
 # This file is self-contained: it sources nothing, so a copy installed elsewhere behaves the same.
 set -euo pipefail
 
@@ -65,8 +67,27 @@ endpoint="https://${account}.r2.cloudflarestorage.com"
 if [ "${mode}" = "restore" ]; then
   sync_args=("${MIRROR}" "${BUCKET}")
 else
-  sync_args=("${BUCKET}" "${MIRROR}" --delete)
+  # Without --exact-timestamps a file that changed in the bucket but kept its size is skipped
+  # when the local copy is older, so the mirror keeps the old content with exit status 0.
+  sync_args=("${BUCKET}" "${MIRROR}" --delete --exact-timestamps)
 fi
 
+errors="$(mktemp)"
+trap 'rm -f "${errors}"' EXIT
+status=0
+
 AWS_ACCESS_KEY_ID="${key_id}" AWS_SECRET_ACCESS_KEY="${secret}" AWS_DEFAULT_REGION="auto" \
-  aws s3 sync --endpoint-url "${endpoint}" "${sync_args[@]}"
+  aws s3 sync --endpoint-url "${endpoint}" "${sync_args[@]}" 2> "${errors}" || status=$?
+
+# A drive that refuses file times gives one warning per downloaded file and exit status 2. The
+# content is there, so that alone is not a failure; any other line is shown and counts.
+no_time="Successfully Downloaded .* but was unable to update the last modified time"
+untimed="$(grep -c "${no_time}" "${errors}" || true)"
+others="$(grep -v "${no_time}" "${errors}" || true)"
+[ -z "${others}" ] || printf '%s\n' "${others}" >&2
+[ "${untimed}" -eq 0 ] || echo "${untimed} file(s) downloaded; the drive refused their file times" >&2
+if [ "${status}" -eq 2 ]; then
+  if [ "${untimed}" -gt 0 ] && [ -z "${others}" ]; then status=0; else status=4; fi
+fi
+[ "${status}" -eq 0 ] || echo "${mode} failed: exit status ${status}" >&2
+exit "${status}"

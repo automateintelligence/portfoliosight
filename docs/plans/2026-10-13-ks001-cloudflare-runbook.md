@@ -268,6 +268,9 @@ Rules now on the zone `portfoliosight.ai` (and nothing else was written):
 | `http_request_firewall_custom` | `ps-block-api-direct` | Block | `(http.host eq "api.portfoliosight.ai") and not any(http.request.headers["x-ps-gate"][*] == "<PS_GATE_SECRET>")` |
 | `http_ratelimit` | `ps-tensor-post` | Block | `(http.request.uri.path eq "/api/tensors")`, 20 requests per 10 s per IP (`ip.src`, `cf.colo.id`), blocked for 10 s |
 
+Since 2026-12-30 `ps-challenge-site` leaves out the public pages (`PUBLIC_PAGES` in
+`scripts/cloudflare_rules.py`).
+
 Checked 2026-10-13 with `curl` from the laptop (browser-like user agent, no cookies):
 
 - `GET /` without the header: 403, `cf-mitigated: challenge`, Cloudflare's challenge page, no
@@ -497,7 +500,9 @@ secret `PS_ADMIN_SECRET`, its own value (never `PS_GATE_SECRET`'s). Only the Wor
 API trusts `x-ps-tier: admin` beside the gate secret, so KS-001 needs nothing new. That makes
 `PS_GATE_SECRET` the API's tier anchor too: whoever holds it (until step 9 it was also the `?k=`
 preview key) can call `api.portfoliosight.ai` directly with `x-ps-gate` and `x-ps-tier: admin` and get the
-admin limit. Keep the preview key owner-only; if a `?k=` link was ever shared, rotate the gate
+admin limit. (Since the access levels, 2026-12-29, a person can also get 100 funds by login
+address, without this secret and without the list of requested tickers: "Tester login" step 4d.)
+Keep the preview key owner-only; if a `?k=` link was ever shared, rotate the gate
 secret (step 6, "If the gate secret is ever changed"), and give the Worker and the API a
 separate origin secret before a paid tier depends on this. The limits are
 the Worker vars `PS_MENU_MAX_PUBLIC` / `PS_MENU_MAX_ADMIN` and the API settings of the same names
@@ -797,7 +802,8 @@ actually enforcing.
 
 For PortfolioSight that means:
 
-- Exactly one Access application, on the hostname `portfoliosight.ai`, no path, no wildcard.
+- Exactly one Access application, on `portfoliosight.ai/login`, `/api` and `/admin`, no wildcard
+  (until 2026-12-30 on the whole hostname; see "The public pages" below).
 - Never one on `www.portfoliosight.ai` (a Worker 301 to the apex, no content), never on
   `api.portfoliosight.ai` (the tunnel hostname the Worker fetches with `x-ps-gate`; an app there
   would answer the Worker's own upstream requests with a login redirect and the page would get
@@ -807,6 +813,35 @@ For PortfolioSight that means:
   `contabo-backend` tunnel (step 5 above) for the same reason.
 - When an address that is on the list gets no code, the first check is readback 5, not the
   policy: which app is enforcing.
+
+### The public pages
+
+The landing page `/`, the pricing page `/pricing` and its form are open to everyone
+(docs/specs/2026-12-29-portfoliosight-pricing-page-design.md, sections 4 and 8). Cloudflare's login covers
+`/login`, `/api` and `/admin`; the Worker guards the rest. The owner's list of requests is
+`https://portfoliosight.ai/admin/requests`. To put the login in front of every page again, or to open
+the public pages again:
+
+```
+set -a; . ~/.secrets/portfoliosight.env; set +a
+python scripts/cloudflare_access.py --apply --whole-site   # everything behind the login
+python scripts/cloudflare_access.py --apply                # the public pages open
+scripts/smoke_preview.sh                                   # what is open and what is not
+```
+
+### The sign-in with a mailed code
+
+For everyone who sent the form, and for the testers (docs/specs/2026-12-30-portfoliosight-free-login-design.md).
+The switch is `PS_FREE_LOGIN` in `web/wrangler.jsonc`: "on", or "off" and Sign In leads to Cloudflare's
+login again; `make deploy-frontend` after a change. The owner signs in at `/login` for the admin pages.
+
+- End one person's access: Delete in `https://portfoliosight.ai/admin/requests`. A tester's line in the
+  address files goes too, then `python scripts/cloudflare_access.py --apply`.
+- No code arrives: the person looks in the spam folder and asks again. The Worker's log says "sign-in: mail
+  service answered ..." or "sign-in: today's mail limit is reached" (200 codes a day for everyone together,
+  200 more for browsers that signed in before).
+- Before the first "on": `python scripts/cloudflare_access.py --apply` (writes the testers' list to the
+  Worker) and `python scripts/cloudflare_rules.py --apply` (the tensor limit on both addresses).
 
 ### Step 1. Readiness (owner, dashboard, no change to the site)
 
@@ -938,27 +973,50 @@ so between 4c and 6 only a browser that already holds the `ps_preview` cookie (t
 the site; a tester who logs in sees the private-preview page. Do 4c, 5 and 6 in one sitting, and
 do 4c only when the first tester is ready (spec 7 step 4).
 
-#### 4a. The tester list (env file, no change to the site)
+#### 4a. The tester list (two files and the env file, no change to the site)
 
-Five lines in the laptop env file, read by the script and by nothing else (spec 4.11, 4.12):
+The invited addresses are in two files, one per level
+(`docs/specs/2026-12-29-portfoliosight-access-levels-design.md` section 2). Make them once; the
+commands leave files that exist as they are:
 
 ```
-PS_ACCESS_DOMAINS=<domain>,<domain>        # allowed email domains, without "@"
-PS_ACCESS_EMAILS=<address>,<address>       # individually invited addresses; may be empty
+mkdir -p ~/.secrets/portfoliosight-access
+touch ~/.secrets/portfoliosight-access/testers.txt ~/.secrets/portfoliosight-access/full.txt
+chmod 700 ~/.secrets/portfoliosight-access
+chmod 600 ~/.secrets/portfoliosight-access/*.txt
+```
+
+| File | May log in | Funds a portfolio |
+|---|---|---|
+| `testers.txt` | yes | 30 |
+| `full.txt` | yes | 100 |
+
+One address a line. Blank lines and lines that start with `#` are ignored; a note after an address
+on the same line is not allowed. An address goes in one file only. Both files must exist; either may
+be empty. The owner's choice of 2026-12-29: all three current testers start in `full.txt`.
+
+Four lines in the laptop env file (spec 4.11, 4.12):
+
+```
+PS_ACCESS_DOMAINS=<domain>,<domain>        # allowed email domains, without "@"; the 30-fund level
 PS_ACCESS_APP_ID=                          # empty until 4c; then the ids the script printed
 PS_ACCESS_SMOKE_POLICY_ID=
 PS_ACCESS_TESTERS_POLICY_ID=
 ```
+
+The earlier line `PS_ACCESS_EMAILS` is gone: copy its addresses into the files, remove the line and
+start a fresh shell. The script refuses to run while it is set, so that there are never two lists.
 
 The three id lines are the script's only notion of ownership: it updates exactly the resources
 whose ids are recorded, and never adopts anything by name, however it is named or shaped (spec
 4.12 "Ownership"). With the lines empty it creates, and only if nothing in the account already
 carries one of its names.
 
-Both tester lines must be present; either may be empty, not both. Include rules are OR: a
-person passes `Testers` by matching any one domain or address. Nothing
-else is allowed; Access denies by default. The list lives here, in the Access policy the script
-writes, and in the owner's private notes; never in the repo, a commit, a PR or a chat.
+`PS_ACCESS_DOMAINS` must be present and may be empty when a file lists an address. Include rules
+are OR: a person passes `Testers` by matching any one domain or address. Nothing
+else is allowed; Access denies by default. The list lives here, in the Access policy and the Worker
+secret the script writes, and in the owner's private notes; never in the repo, a commit, a PR or a
+chat.
 
 #### 4b. The dry run (reads only, no change to the site)
 
@@ -975,7 +1033,10 @@ a second during a rotation; a token is never picked by its name),
 `PortfolioSight` (type `self_hosted`, destination `portfoliosight.ai` only, session `720h`, the
 One-time PIN provider's id as the only provider, instant authentication on, App Launcher tile
 off, the two policies in that order). It prints counts and ids, never a domain or an address.
-On the first run every `op` is `create`.
+On the first run every `op` is `create`. Two more lines, `PS_TESTER_EMAILS` and
+`PS_FULL_EMAILS`, are the Worker secrets with the testers and domains and with the addresses of
+`full.txt`: they show how many there are, and their `op` is always `write`, because Cloudflare does
+not return a secret's value to compare with.
 
 What the script does not do: it never touches a resource with another name, and it stops before
 any write when it finds any application other than `PortfolioSight` on `portfoliosight.ai`, an
@@ -1027,8 +1088,12 @@ Record: date, the `op` of each of the three lines, the rule counts (counts, not 
 #### 4c. Apply
 
 ```
-python scripts/cloudflare_access.py --apply        # three "create" lines, each with its id
+python scripts/cloudflare_access.py --apply        # three "create" lines, each with its id, and the secret's
 ```
+
+The secret is written last, with `npx wrangler` from `web/` (run `npm ci` there first on a new
+checkout). If only that step fails, the message says that the login list was applied and the full
+list was not, and the exit code is not zero: run `--apply` again, it is safe.
 
 Put the three ids the output shows into the env file's `PS_ACCESS_APP_ID`,
 `PS_ACCESS_SMOKE_POLICY_ID` and `PS_ACCESS_TESTERS_POLICY_ID` lines (they are UUIDs, not
@@ -1036,7 +1101,7 @@ secrets, but they stay in the env file like the rest). Then:
 
 ```
 set -a; . ~/.secrets/portfoliosight.env; set +a
-python scripts/cloudflare_access.py --dry-run      # three times "unchanged"
+python scripts/cloudflare_access.py --dry-run      # three times "unchanged", and the secret's "write"
 ```
 
 Without the ids recorded, the next run refuses ("no recorded id" for each of the three names):
@@ -1072,10 +1137,11 @@ after step 9 it opens nothing at all.
 `scripts/smoke_preview.sh` now needs the token of step 3 (it sends it when the two names are in
 the env file).
 
-To add a tester later: the address or domain into 4a's lines, load the file again (a fresh
-shell when a line was removed), `--dry-run` (the `Testers` line shows `update` and one rule
+To add a tester later: the address into one of 4a's files, or the domain into its line; load the env
+file again (a fresh shell when a line of it was removed), `--dry-run` (the `Testers` line shows `update` and one rule
 more), `--apply`; the change applies to the app at once. To remove
-one: take it out of the line and run the script the same way; if they should be out now as well,
+one: take the address out of its file, or the domain out of the line, and run the script the same
+way; if they should be out now as well,
 Applications > PortfolioSight > Edit > Revoke existing tokens (that signs every tester out, once)
 or Team & Resources > Users > the user > Action > Revoke (that user only; up to a minute to take
 effect). Removing the user under Team & Resources > Users also frees the seat.
@@ -1091,6 +1157,33 @@ audience tag, so step 5 is run again before step 6.
 
 Record: date and time, the AUD's first four characters (enough to match the readback, not enough
 to use), session duration as printed.
+
+#### 4d. Change a person's level
+
+30 funds or 100 funds, by login address (access levels spec). No deploy.
+
+1. Move the person's line from `testers.txt` to `full.txt` (100 funds), or back (30 funds). For a
+   person who gets in by domain only, add the address to `full.txt`; remove it to go back.
+2. Run:
+
+   ```
+   set -a; . ~/.secrets/portfoliosight.env; set +a
+   python scripts/cloudflare_access.py --dry-run
+   python scripts/cloudflare_access.py --apply
+   ```
+
+   A moved line leaves the login list as it is: three times `unchanged`. The `PS_FULL_EMAILS` line
+   shows the new number of addresses.
+3. The person reloads the page: the funds list says "Up to 100 funds." (or 30). They stay signed
+   in. The Worker reads the level on every request.
+
+Everybody back to 30: empty `full.txt` (move the lines to `testers.txt`, or those people cannot log
+in again) and `--apply`. After `npx wrangler rollback`, run `--apply` again: an earlier Worker version
+may hold an earlier list.
+
+The full level opens nothing else: the list of requested tickers still needs the admin link.
+
+Record: date, the number of addresses at the full level (a count, no address).
 
 ### Step 5. Secrets (laptop)
 
@@ -1222,9 +1315,15 @@ demo spec's dated notes (question 7, deferred until the switch date is known).
 
 Record: the owner declared the rollout done on 2026-12-27 (both testers signed in). Task 5.1
 merged 2026-12-28 as PR #250 (07e0f8b); task 5.2 (the dated notes) in the following docs PR.
-Not yet deployed: the `?k=` path works on the live site until the next `make deploy-frontend`,
-which needs the owner's own yes. Pre-cleanup Worker version id (record before that deploy):
-______.
+Not yet deployed. The `?k=` link already opens nothing on the live site: with `PS_LOGIN=access`
+the Worker ignores it (test `login_on_ignores_the_preview_credentials`). PR E only removes it from
+the `off` fallback. Marshal's call of 2026-12-29: no deploy for this alone; it goes live with the
+next deploy that changes something visible, and if the login must be switched off before then,
+PR E's version is deployed first. Pre-cleanup Worker version id (live since 2026-12-27; confirm
+with `npx wrangler deployments list` before that deploy): dcced954.
+
+Deployed 2026-12-29 15:44 PST from 6c2f2d5 (PR #266, access levels) with PR #250: Worker version
+d92abce8. Confirmed before it: dcced954 was live. The three testers of that day are in `full.txt`.
 
 **Before the deploy of PR E, record the active Worker version id** (`cd web && npx wrangler
 deployments list`): it is the last version that still has the `?k=` path. A Worker version
@@ -1272,7 +1371,8 @@ Record: PR number, merge date, the pre-cleanup Worker version id.
 All read-only. Run after step 4c, after step 6, after any run of the script and after a
 rollback. Every command below hides addresses: the Python prints counts and rule keys, never rule
 values. (The script's own `--dry-run` is the first readback: three times `unchanged` means the
-account holds exactly what spec 4.12 says. The checks below look at what the script does not
+account holds exactly what spec 4.12 says; the fourth line, the Worker secret, always says `write`
+and proves nothing. The checks below look at what the script does not
 write: other apps, SecuritySight's policies, the edge, the Worker, the log.)
 
 ```
@@ -1318,11 +1418,12 @@ cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cl
    non-public list unchanged from before step 4c (eye-check any new entry in the dashboard: an
    app on a Worker or a private network cannot govern this hostname, but a new one is a
    question), `uris:
-   ['portfoliosight.ai']` (one entry, no path, no wildcard), type `self_hosted`, session `720h`
+   ['portfoliosight.ai/admin', 'portfoliosight.ai/api', 'portfoliosight.ai/login']` (in any order, no wildcard; one entry
+   `portfoliosight.ai` until 2026-12-30), type `self_hosted`, session `720h`
    (question 3 a), the `aud` start matching the step 4c record, and the policies: `Smoke tests`
    `non_identity` (the API's name for the dashboard's Service Auth) with include keys
    `['service_token']` and `Testers` `allow` with include keys a subset of
-   `['email', 'email_domain']` (both keys when `PS_ACCESS_EMAILS` is not empty), require and
+   `['email', 'email_domain']` (`email` when a level file lists an address), require and
    exclude 0, nothing else. This is the check `web/e2e/preview.spec.ts` automates (plan task
    2.2; it should read `destinations` the same way). Any other app whose URIs include a parent
    of `portfoliosight.ai` or a wildcard covering it is a 2026-08-05 pattern: stop and ask the
@@ -1407,7 +1508,7 @@ PR E with `"PS_LOGIN": "off"`, deploy, then delete the app):
    minute `?k=<PS_GATE_SECRET>` opens the site again and check 4 shows no 302 to
    `cloudflareaccess.com`.
 3. Optional: delete the two policies and the service token (Policies > each > Delete; Service
-   Tokens > `portfoliosight-smoke` > Delete) and remove the nine `PS_ACCESS_*` lines from the
+   Tokens > `portfoliosight-smoke` > Delete) and remove the eight `PS_ACCESS_*` lines from the
    env file. Harmless if left; `scripts/smoke_preview.sh` sends the token headers only while
    the two names are in the file. Coming back later is step 3 and step 4 again
    (`--dry-run`, `--apply`, the new ids and the new AUD into the env file), then step 5.

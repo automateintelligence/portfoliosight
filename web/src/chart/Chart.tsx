@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
 import type { Tensor } from "../api/tensor";
 import { diversificationLine, lookbackLine, plain, primaryLineName, technical } from "../copy";
 import { pct, signedPct } from "../format";
@@ -7,7 +7,7 @@ import { Heatmap, NO_LIMITS, type Ghost } from "./Heatmap";
 import { MixCard, topHoldings, type CardMix } from "./MixCard";
 import { Overlay, labelCharWidth, type LineEnd, type MarkId } from "./Overlay";
 import { avoidPinned, CLICK_SLOP, KEEPS_PIN, PIN_START, PIN_WIDTH, pinnedPlacement, pinStep } from "./pin";
-import { X_TITLE_GAP, type ChartScales } from "./scales";
+import { LEGEND_AT, X_TITLE_GAP, type ChartScales } from "./scales";
 
 type Props = {
   tensor: Tensor | null;
@@ -25,6 +25,8 @@ type Props = {
   busy: boolean;
   /** The mix computed for cell (j, k) and its actual statistics, or null for an empty cell. */
   cellMix: (j: number, k: number) => { weights: number[]; stats: Stats } | null;
+  /** The legend's size, when it is drawn and whenever it changes. */
+  onLegend: (size: { width: number; height: number }) => void;
   onRiskPixel: (px: number) => void;
   onDivDrag: (dy: number, start: boolean) => void;
   onNudge: (ds: number, dt: number) => void;
@@ -88,13 +90,18 @@ export function MarkKeys({ hasCurrent, hasGhosts, hasNoLimits, compact = false }
   );
 }
 
+const legendAt = (scales: ChartScales, phone: boolean) => {
+  const at = LEGEND_AT[phone ? "phone" : "desktop"];
+  return { left: scales.plot.left + at.left, top: scales.plot.top + at.top };
+};
+
 /**
  * The colour map's key. On a phone it is the title and the swatch row only: its technical line,
  * like the axes' own, is in the details under the chart. A pinned card in the top-left covers it.
  */
-function Legend({ scales, phone, details, covered, hasCurrent, hasGhosts, hasNoLimits }: { scales: ChartScales; phone: boolean; details: boolean; covered: boolean; hasCurrent: boolean; hasGhosts: boolean; hasNoLimits: boolean }) {
+function Legend({ ref, scales, phone, details, covered, hasCurrent, hasGhosts, hasNoLimits }: { ref: Ref<HTMLDivElement>; scales: ChartScales; phone: boolean; details: boolean; covered: boolean; hasCurrent: boolean; hasGhosts: boolean; hasNoLimits: boolean }) {
   return (
-    <div className={covered ? "legend is-covered" : "legend"} data-testid="chart-legend" style={{ left: scales.plot.left + (phone ? 8 : 18), top: scales.plot.top + (phone ? 0 : 4) }}>
+    <div ref={ref} className={covered ? "legend is-covered" : "legend"} data-testid="chart-legend" style={legendAt(scales, phone)}>
       <p className="legend-title">{plain.heatLegend}</p>
       {details && !phone && <p className="legend-tech">{technical.heatLegend}</p>}
       <div className="ramp" aria-hidden="true">
@@ -109,9 +116,27 @@ function Legend({ scales, phone, details, covered, hasCurrent, hasGhosts, hasNoL
 
 /** The chart: canvas heatmap and frontier, SVG markers, DOM labels. */
 export const Chart = forwardRef<HTMLDivElement, Props>(function Chart(
-  { tensor, view, scales, ghosts, frontierEnb, current, details, phone, themeEpoch, reveal, notice, busy, cellMix, onRiskPixel, onDivDrag, onNudge },
+  { tensor, view, scales, ghosts, frontierEnb, current, details, phone, themeEpoch, reveal, notice, busy, cellMix, onLegend, onRiskPixel, onDivDrag, onNudge },
   ref,
 ) {
+  const [legendSize, setLegendSize] = useState<{ width: number; height: number } | null>(null);
+  const legendRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el) return;
+      const measure = () => {
+        const size = { width: el.offsetWidth, height: el.offsetHeight };
+        setLegendSize((was) => (was && was.width === size.width && was.height === size.height ? was : size));
+        onLegend(size);
+      };
+      measure();
+      if (typeof ResizeObserver === "undefined") return;
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    },
+    [onLegend],
+  );
+  const legendBox = useMemo(() => (scales && legendSize ? { ...legendAt(scales, phone), ...legendSize } : null), [scales, legendSize, phone]);
   const funds = useMemo(
     () => (details && tensor ? tensor.universe.funds.map((f, i) => ({ id: f.id, sigma: tensor.sigma[i], mu: tensor.mu_s[i] })) : null),
     [details, tensor],
@@ -268,6 +293,7 @@ export const Chart = forwardRef<HTMLDivElement, Props>(function Chart(
           current: curMix ? card("current", plain.currentMix, curMix, current?.range ? undefined : ` ${technical.rangePending}`) : null,
         }}
         lines={lines}
+        legend={legendBox}
         lineCharW={lineCharW}
         hot={hot}
         onRiskPixel={onRiskPixel}
@@ -303,7 +329,7 @@ export const Chart = forwardRef<HTMLDivElement, Props>(function Chart(
             {plain.xAxis}
             {details && !phone && <span className="tech">{technical.xAxis}</span>}
           </p>
-          <Legend scales={scales} phone={phone} details={details} covered={pinBox?.corner === "top-left"} hasCurrent={current !== null} hasGhosts={lookbackGhosts > 0} hasNoLimits={ghosts.length > lookbackGhosts} />
+          <Legend ref={legendRef} scales={scales} phone={phone} details={details} covered={pinBox?.corner === "top-left"} hasCurrent={current !== null} hasGhosts={lookbackGhosts > 0} hasNoLimits={ghosts.length > lookbackGhosts} />
           {overlay}
           {pinnedCard}
         </>

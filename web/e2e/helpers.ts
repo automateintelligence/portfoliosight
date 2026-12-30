@@ -110,8 +110,30 @@ export type Site = {
   json(url: string): Promise<unknown>;
 };
 
+let session: Promise<string> | null = null;
+/**
+ * The login's cookie for the service token, as a signed-in browser holds it: the pages of the app are
+ * outside Cloudflare's login and the Worker reads it there. Empty without a token. Asked once a run.
+ */
+function loginCookie(baseURL: string): Promise<string> {
+  session ??= (async () => {
+    if (DRY_RUN || !process.env.PS_ACCESS_CLIENT_ID?.trim()) return "";
+    const answer = await fetch(`${new URL(baseURL).origin}/login`, { headers: { "user-agent": BROWSER_UA, ...authHeaders(process.env) }, redirect: "manual" });
+    const value = /(?:^|, |; )ps_login=([^;,]+)/.exec(answer.headers.get("set-cookie") ?? "")?.[1];
+    if (!value) throw new Error(`the login set no cookie for the service token (status ${answer.status})`);
+    return value;
+  })();
+  return session;
+}
+
+/** Signs a browser context in to the app's pages; without a login `/` is the landing page. */
+export async function signIn(context: BrowserContext, baseURL: string): Promise<void> {
+  const value = await loginCookie(baseURL);
+  if (value) await context.addCookies([{ name: "ps_login", value, url: new URL(baseURL).origin, httpOnly: true, secure: true }]);
+}
+
 /** Exported so e2e/local/header-scoping.spec.ts can aim the Site at loopback servers. */
-export function makeSite(ctx: APIRequestContext, baseURL: string): Site {
+export function makeSite(ctx: APIRequestContext, baseURL: string, cookie = ""): Site {
   const hosts = siteHosts(baseURL);
   const own = new Set([hosts.site, hosts.www, hosts.api]);
   const absolute = (url: string) => (url.startsWith("/") ? hosts.site + url : url);
@@ -121,7 +143,8 @@ export function makeSite(ctx: APIRequestContext, baseURL: string): Site {
     const credentials = authHeaders(process.env, options);
     if (Object.keys(credentials).length === 0) return out;
     if (!own.has(new URL(url).origin)) throw new Error(`the gate and token headers are only ever sent to the site's own hosts, not to ${new URL(url).origin}`);
-    return { ...out, ...credentials };
+    const signedIn = cookie && (options.token ?? options.gate ?? true) && new URL(url).origin === hosts.site;
+    return { ...out, ...credentials, ...(signedIn ? { cookie: `ps_login=${cookie}` } : {}) };
   };
   const site: Site = {
     origin: hosts.site,
@@ -150,6 +173,10 @@ export async function gateContext(context: BrowserContext, baseURL: string): Pro
   const origin = new URL(baseURL).origin;
   const credentials = DRY_RUN ? {} : authHeaders(process.env);
   const foreign = new Set<string>();
+  // The checks run as a returning visitor: the welcome of a first visit would push the first screen down.
+  await context.addInitScript((site) => {
+    if (location.origin === site) localStorage.setItem("ps.intro", "done");
+  }, origin);
   context.on("request", (request) => {
     const url = new URL(request.url());
     if ((url.protocol === "http:" || url.protocol === "https:") && url.origin !== origin) foreign.add(url.origin);
@@ -188,6 +215,7 @@ export const test = base.extend<Fixtures>({
   gate: [
     async ({ context, baseURL }, provide) => {
       const foreign = await gateContext(context, baseURL as string);
+      await signIn(context, baseURL as string);
       await provide(foreign);
       await context.unrouteAll({ behavior: "ignoreErrors" });
       // Fonts are self-hosted and the page names no other origin (run rule 15, INTERFACES.md).
@@ -197,7 +225,7 @@ export const test = base.extend<Fixtures>({
   ],
   site: async ({ baseURL }, provide) => {
     const ctx = await playwrightRequest.newContext();
-    await provide(makeSite(ctx, baseURL as string));
+    await provide(makeSite(ctx, baseURL as string, await loginCookie(baseURL as string)));
     await ctx.dispose();
   },
 });

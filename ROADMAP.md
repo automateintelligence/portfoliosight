@@ -32,12 +32,17 @@ method are in `docs/reviews/`.
 - Data: Tiingo and tsp.gov behind one provider Protocol, R2 as the canonical store with a laptop
   backup, a nightly refresh on KS-001 inside the measured request budget.
 - Front door: a Cloudflare Worker, Cloudflare's own human check, and a private-preview gate that
-  stays on until the commercial data license is bought.
-- Tester access (live 2026-12-27): a Cloudflare Access login with a one-time PIN sent by email,
-  for the testers named in the Access policy, 30-day session
+  stays on until the owner opens the site to the public.
+- Tester access (live 2026-12-27): a Cloudflare Access login with a one-time code sent by email,
+  for authorized email domains and addresses, 30-day session
   (`docs/specs/2026-11-15-portfoliosight-otp-login-design.md`). It replaces the private-preview
-  link: the `?k=` path is removed from the Worker (PR #250, merged 2026-12-28) and stops working
-  at the next site deploy.
+  link, which opens nothing since that day; PR #250 removed the `?k=` path from the Worker's
+  fallback gate too (live 2026-12-29).
+- Access levels (live 2026-12-29): chosen login emails get 100 funds per portfolio, everyone else 30
+  (`docs/specs/2026-12-29-portfoliosight-access-levels-design.md`).
+- Welcome and five short steps for new users, a Help panel, the section buttons in the top bar, Stress
+  tests always open under Selected mix, and "Start with an empty list" in Funds & amounts
+  (`docs/specs/2026-12-29-portfoliosight-intro-and-help-design.md`).
 - A frozen done-gate of 68 machine assertions and one production smoke test per definition of
   done.
 
@@ -49,14 +54,20 @@ method are in `docs/reviews/`.
   Select the funds and starting allocation percentages when designing each menu.
 - Example Portfolio 2's starting mix: today an equal share (about 5.26%) in each of its 19
   holdings, a placeholder until the owner picks a mix from the chart (`data/presets.json`).
-- Brokerage CSV exports (Fidelity, Schwab, …) as an upload format, beside the PortfolioSight template
-  that Funds & amounts reads today.
-- Paid tier: more than 30 funds per portfolio, and tickers outside the served universe fetched on
-  demand, behind a small annual paywall.
-- Data license and tier 3: confirm or upgrade the Tiingo plan (Power or internal-commercial) and
-  obtain written storage/display terms before marketing the site; on a Power-class plan the
-  nightly job serves all of tier 3 without code changes. A second price provider (EODHD if its
-  plan gains prices) is one adapter behind the existing Protocol.
+- Pricing page with a "Request access" button that opens a short form (owner decision 2026-12-29;
+  design in PR #270). The landing page at `/`, `/pricing` and its form are the only parts of the
+  site without a login (runbook, "The public pages").
+- Paid tier, $20 a year (planned): up to 100 funds, a page that compares the balance of the original
+  portfolio with the chosen mix, and a quarterly email with that comparison and something to learn. It
+  sends no trades. Built once at least 10 people request it; the goal is 50 (owner decision 2026-12-29).
+- Paid tier, $100 a year (planned): how the balance lasts through retirement, from the person's own
+  assumptions.
+- Tickers outside the served universe, fetched on demand.
+- Parked until there is traction (owner decision 2026-12-29): brokerage CSV exports (Fidelity, Schwab, …)
+  as an upload format, beside the PortfolioSight template that Funds & amounts reads today.
+- Data license: no license step blocks marketing. The owner confirmed on 2026-12-29 the decision of
+  2026-11-16 that the data is used for analysis and results and is not passed on.
+- Second price provider: one adapter behind the existing Protocol.
 - Simulation engines and diversification measures, specified in
   `docs/specs/2026-10-14-portfoliosight-simulation-engines-design.md` (awaiting the owner's
   approval; no implementation plan yet). Three engines selectable in Settings behind the one

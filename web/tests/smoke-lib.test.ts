@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   accessAppProblems, authHeaders, benchmarkRecords, collapsedPosition, decisionDates, frontAt, isTensorBuildPost, mixStats, pacingDelayMs, parsePercent, parseTensorPostLedger, pickCells, readmeProblems,
-  countListed, redact, rgbBasis, ruleMaxPct, sliderDomain, stressOf, universeHash, walkableColumn, diversificationText, BACKUP_PATH, LAKE_PATH, TENSOR_POST_LIMIT,
+  countAddresses, countListed, redact, rgbBasis, ruleMaxPct, sliderDomain, stressOf, universeHash, walkableColumn, diversificationText, BACKUP_PATH, LAKE_PATH, TENSOR_POST_LIMIT,
   TENSOR_POST_MARGIN_MS, type TensorLike,
 } from "../e2e/smoke-lib";
 import * as lib from "../e2e/smoke-lib";
@@ -319,8 +319,18 @@ describe("countListed", () => {
   });
 });
 
+describe("countAddresses", () => {
+  it("counts the distinct addresses of the level files, as scripts/cloudflare_access.py reads them", () => {
+    expect(countAddresses("a@one.test\n")).toBe(1);
+    expect(countAddresses("# a note\n\n  A@One.test\r\nb@one.test\n   # c@one.test\na@one.test", "")).toBe(2);
+    expect(countAddresses("a@one.test\n", "c@one.test\nd@one.test")).toBe(3);
+    expect(countAddresses("", "\n# nobody\n")).toBe(0);
+  });
+});
+
 describe("accessAppProblems: the Access application against the desired state of spec 4.12", () => {
   const APEX = "site.test";
+  const LOGIN = [`${APEX}/login`, `${APEX}/api`, `${APEX}/admin`];
   const want = { apex: APEX, clientIds: 1, domains: 1, emails: 2 };
   const smoke = (tokens = 1) => ({
     name: "Smoke tests",
@@ -341,9 +351,9 @@ describe("accessAppProblems: the Access application against the desired state of
     name: "PortfolioSight",
     type: "self_hosted",
     session_duration: "720h",
-    domain: APEX,
-    self_hosted_domains: [APEX],
-    destinations: [{ type: "public", uri: APEX }],
+    domain: LOGIN[0],
+    self_hosted_domains: LOGIN,
+    destinations: LOGIN.map((uri) => ({ type: "public", uri })),
     policies: [smoke(), testers()],
     ...over,
   });
@@ -367,8 +377,8 @@ describe("accessAppProblems: the Access application against the desired state of
   });
 
   it("reads the hostnames the way the runbook's readback does: destinations, then self_hosted_domains, then domain; case and scheme do not matter", () => {
-    expect(accessAppProblems(listing([ours({ destinations: undefined, self_hosted_domains: undefined })]), want)).toEqual([]);
-    expect(accessAppProblems(listing([ours({ destinations: [{ uri: "HTTPS://Site.Test" }], self_hosted_domains: undefined, domain: undefined })]), want)).toEqual([]);
+    expect(accessAppProblems(listing([ours({ destinations: undefined })]), want)).toEqual([]);
+    expect(accessAppProblems(listing([ours({ destinations: LOGIN.map((uri) => ({ uri: `HTTPS://${uri.toUpperCase()}` })), self_hosted_domains: undefined, domain: undefined })]), want)).toEqual([]);
   });
 
   it("passes two Client IDs during a rotation and no more", () => {
@@ -395,9 +405,11 @@ describe("accessAppProblems: the Access application against the desired state of
     ["Smoke tests that allows", listing([ours({ policies: [{ ...smoke(), decision: "allow" }, testers()] })]), "decision"],
     ["a require rule", listing([ours({ policies: [smoke(), { ...testers(), require: [{ email: { email: "a@x.test" } }] }] })]), "require"],
     ["an exclude rule", listing([ours({ policies: [{ ...smoke(), exclude: [{ everyone: {} }] }, testers()] })]), "exclude"],
-    ["a second hostname on the application", listing([ours({ destinations: [{ type: "public", uri: APEX }, { type: "public", uri: `www.${APEX}` }], self_hosted_domains: [APEX, `www.${APEX}`] })]), "hostnames"],
+    ["a second hostname on the application", listing([ours({ self_hosted_domains: [...LOGIN, `www.${APEX}`] })]), "hostnames"],
     ["a path on the application's hostname", listing([ours({ destinations: [{ type: "public", uri: `${APEX}/app` }], self_hosted_domains: [], domain: `${APEX}/app` })]), "applications on the site's hostname: 0"],
-    ["a non-public destination on the application", listing([ours({ destinations: [{ type: "public", uri: APEX }, { type: "private", uri: "10.0.0.0/8" }] })]), "non-public"],
+    ["the login in front of the whole site", listing([ours({ destinations: [{ type: "public", uri: APEX }], self_hosted_domains: [APEX], domain: APEX })]), "cover"],
+    ["one of the login's addresses missing", listing([ours({ destinations: undefined, self_hosted_domains: [LOGIN[0], LOGIN[2]] })]), "hostnames"],
+    ["a non-public destination on the application", listing([ours({ destinations: [{ type: "public", uri: LOGIN[0] }, { type: "private", uri: "10.0.0.0/8" }] })]), "non-public"],
     ["another type of application", listing([ours({ type: "saas" })]), "type"],
     ["a day's session", listing([ours({ session_duration: "24h" })]), "session_duration"],
     ["no session length", listing([ours({ session_duration: undefined })]), "session_duration"],

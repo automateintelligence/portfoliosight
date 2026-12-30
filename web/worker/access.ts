@@ -4,8 +4,8 @@
 // or overridden, or if a request reaches the Worker without Cloudflare's decision.
 //
 // Fail closed: any doubt is a refusal, and a refusal never throws to the caller. The claims are
-// used for the pass decision only: nothing from the token is logged, stored or forwarded
-// (spec 4.10). After SecuritySight's `frontend/functions/api/[[path]].js`.
+// used for the pass decision and, the address only, for the access level (admin.ts, access levels
+// spec 4): nothing from the token is logged, stored or forwarded (spec 4.10). After SecuritySight's `frontend/functions/api/[[path]].js`.
 //
 // This module must load in plain Node (unit tests): nothing is imported from `cloudflare:*`.
 
@@ -14,9 +14,12 @@ import { jsonError } from "./share";
 export interface AccessEnv {
   PS_ACCESS_TEAM_DOMAIN?: string;
   PS_ACCESS_AUD?: string;
+  /** Unix seconds: a login made before this moment counts no more. The way to sign everyone out of the site's own cookie. */
+  PS_LOGIN_NOT_BEFORE?: string;
 }
 
-export type AccessVerdict = { ok: true; subject: "email" | "common_name" } | { ok: false; reason: "missing" | "invalid" | "certs" };
+/** `email` is the verified token's address in lower case, or `null` for a service token. */
+export type AccessVerdict = { ok: true; subject: "email" | "common_name"; email: string | null } | { ok: false; reason: "missing" | "invalid" | "certs" };
 
 export interface AccessDeps {
   fetchCerts: (url: string, init: RequestInit) => Promise<Response>;
@@ -24,6 +27,12 @@ export interface AccessDeps {
 }
 
 export const ACCESS_HEADER = "Cf-Access-Jwt-Assertion";
+/**
+ * The site's own cookie with the same assertion, for addresses that Cloudflare's login does not stand in
+ * front of. Not Cloudflare's `CF_Authorization`: Cloudflare keeps that one from the Worker.
+ */
+export const LOGIN_COOKIE = "ps_login";
+const LOGIN_COOKIE_VALUE = /(?:^|;\s*)ps_login=([^;]+)/;
 export const CERTS_PATH = "/cdn-cgi/access/certs";
 export const CERTS_TTL_MS = 5 * 60_000;
 
@@ -70,16 +79,20 @@ function configuredIssuer(env: AccessEnv): string | null {
   }
 }
 
-const nonEmpty = (value: unknown): boolean => typeof value === "string" && value.length > 0;
+const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+
+/** `value` with A to Z in lower case. Nothing else changes: a letter outside ASCII must not become a listed one. */
+export const lowerAscii = (value: string): string => value.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 
 /** The claims checks of spec 4.5, cheap and before any network; the subject, or `null` to refuse. */
-function checkClaims(claims: Record<string, unknown>, issuer: string, audience: string, nowS: number): "email" | "common_name" | null {
+function checkClaims(claims: Record<string, unknown>, issuer: string, audience: string, nowS: number, notBefore: string | undefined): "email" | "common_name" | null {
   if (claims.iss !== issuer) return null;
   const aud = claims.aud;
   const audiences = Array.isArray(aud) ? aud : [aud];
   if (!audiences.some((entry) => entry === audience)) return null;
   if (typeof claims.exp !== "number" || !Number.isInteger(claims.exp) || claims.exp <= nowS) return null;
   if (claims.nbf !== undefined && (typeof claims.nbf !== "number" || !Number.isInteger(claims.nbf) || claims.nbf > nowS)) return null;
+  if (notBefore !== undefined && !(/^\d{10}$/.test(notBefore) && typeof claims.iat === "number" && claims.iat >= Number(notBefore))) return null;
   if (nonEmpty(claims.email)) return "email";
   if (nonEmpty(claims.common_name)) return "common_name";
   return null;
@@ -134,14 +147,17 @@ async function signatureVerifies(key: JsonWebKey, signingInput: string, signatur
   }
 }
 
-/** Spec 4.5: whether the request carries a valid Access assertion for this app. Never throws. */
-export async function verifyAccess(request: Request, env: AccessEnv, deps: AccessDeps): Promise<AccessVerdict> {
+/**
+ * Spec 4.5: whether the request carries a valid Access assertion for this app. `cookie`: the site's
+ * own cookie counts too, with the same checks. Never throws.
+ */
+export async function verifyAccess(request: Request, env: AccessEnv, deps: AccessDeps, cookie = false): Promise<AccessVerdict> {
   try {
     const issuer = configuredIssuer(env);
     const audience = env.PS_ACCESS_AUD;
     if (issuer === null || !audience) return refuse("certs");
 
-    const assertion = request.headers.get(ACCESS_HEADER);
+    const assertion = request.headers.get(ACCESS_HEADER) ?? (cookie ? LOGIN_COOKIE_VALUE.exec(request.headers.get("cookie") ?? "")?.[1] : null);
     if (!assertion) return refuse("missing");
     const parts = assertion.split(".");
     if (parts.length !== 3) return refuse("invalid");
@@ -151,7 +167,7 @@ export async function verifyAccess(request: Request, env: AccessEnv, deps: Acces
     const claims = jsonObject(encodedClaims);
     const signature = base64UrlBytes(encodedSignature);
     if (claims === null || signature === null) return refuse("invalid");
-    const subject = checkClaims(claims, issuer, audience, Math.floor(deps.nowMs() / 1000));
+    const subject = checkClaims(claims, issuer, audience, Math.floor(deps.nowMs() / 1000), env.PS_LOGIN_NOT_BEFORE);
     if (subject === null) return refuse("invalid");
 
     const found = await keyFor(issuer, header.kid, deps);
@@ -162,8 +178,8 @@ export async function verifyAccess(request: Request, env: AccessEnv, deps: Acces
     // the token must not have expired while the keys were read or the signature checked
     const answeredAt = deps.nowMs();
     if (answeredAt - found.readAt >= CERTS_TTL_MS) return refuse("certs");
-    if (checkClaims(claims, issuer, audience, Math.floor(answeredAt / 1000)) === null) return refuse("invalid");
-    return { ok: true, subject };
+    if (checkClaims(claims, issuer, audience, Math.floor(answeredAt / 1000), env.PS_LOGIN_NOT_BEFORE) === null) return refuse("invalid");
+    return { ok: true, subject, email: subject === "email" && nonEmpty(claims.email) ? lowerAscii(claims.email) : null };
   } catch {
     return refuse("invalid");
   }

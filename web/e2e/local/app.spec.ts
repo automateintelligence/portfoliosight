@@ -2,8 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 
 // Local behaviour checks against `vite preview` with /api proxied to mock/server.mjs. They cover
 // what the frozen gate does not: failure paths, the mock's switches and the details-on layout.
-test.beforeEach(async ({ request }) => {
+// They run as a returning visitor: the welcome and the intro have their own tests (intro.spec.ts).
+test.beforeEach(async ({ request, context }) => {
   await request.post("/__mock/reset");
+  await context.addInitScript(() => localStorage.setItem("ps.intro", "done"));
 });
 
 const open = async (page: Page, query = "") => {
@@ -767,6 +769,13 @@ test("a link with no d, or with the old d=auto, opens on the best-return mix; an
   // no button goes back (owner direction 2026-11-11): not by test id and not by name
   await expect(page.getByTestId("div-reset")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /back to/i })).toHaveCount(0);
+  // a move of the risk snaps back to the frontier (owner direction 2026-12-30)
+  await page.getByTestId("risk-slider").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "Best-return mix");
+  await slider.focus();
+  await page.keyboard.press((await slider.getAttribute("aria-orientation")) === "horizontal" ? "ArrowRight" : "ArrowDown");
+  await expect(slider).not.toHaveAttribute("aria-valuetext", "Best-return mix");
   // the slider returns to 0 by the keyboard: End on the vertical one, Home on the horizontal one
   await slider.focus();
   await page.keyboard.press((await slider.getAttribute("aria-orientation")) === "horizontal" ? "Home" : "End");

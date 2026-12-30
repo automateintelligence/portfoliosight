@@ -42,6 +42,16 @@ class Step:
     rule_id: str | None
 
 
+# The public pages and their pictures (pricing page spec 8): no browser check, so link previews and
+# search engines can read them. A signed-in person's ``/`` is the app: it keeps the check, whose
+# clearance the app's own files and API calls then need.
+PUBLIC_PAGES = (
+    '(http.request.method in {"GET" "HEAD"} and http.request.uri.path in '
+    '{"/" "/pricing" "/landing-chart.png" "/landing-chart-phone.png"} '
+    'and not http.cookie contains "ps_login=" and not http.cookie contains "ps_session=")'
+)
+
+
 def build_waf_rules(secret: str) -> list[dict[str, Any]]:
     if not SECRET_RE.fullmatch(secret):
         raise ValueError("PS_GATE_SECRET must be 24 to 128 characters of A-Z a-z 0-9 _ -")
@@ -50,7 +60,8 @@ def build_waf_rules(secret: str) -> list[dict[str, Any]]:
         {
             "description": "ps-challenge-site",
             "expression": (
-                '(http.host in {"portfoliosight.ai" "www.portfoliosight.ai"}) and ' + without_header
+                '(http.host in {"portfoliosight.ai" "www.portfoliosight.ai"}) and '
+                f"{without_header} and not {PUBLIC_PAGES}"
             ),
             "action": "managed_challenge",
             "enabled": True,
@@ -67,7 +78,7 @@ def build_waf_rules(secret: str) -> list[dict[str, Any]]:
 def build_ratelimit_rule() -> dict[str, Any]:
     return {
         "description": "ps-tensor-post",
-        "expression": '(http.request.uri.path eq "/api/tensors")',
+        "expression": '(http.request.uri.path in {"/api/tensors" "/free/api/tensors"})',
         "action": "block",
         "enabled": True,
         "ratelimit": {

@@ -78,7 +78,7 @@ export const plain = {
   sharePreview: "PortfolioSight is in private preview: the link opens for invited testers only until the site is public.",
   /** The share hint while the tester login is on (otp-login spec 8); shown only then. */
   shareLogin: "PortfolioSight is in private testing: the link opens for invited testers after they sign in.",
-  /** Settings' link to Cloudflare's logout while the tester login is on (otp-login spec 4.4); shown only then. */
+  /** The top bar's button and Settings' link to Cloudflare's logout while the tester login is on (otp-login spec 4.4); shown only then. */
   signOut: "Sign out",
   custom: "Custom…",
   symbolsHelp: "Only funds and stocks with verified current data are offered.",
@@ -92,6 +92,8 @@ export const plain = {
   fundsNone: "No amounts entered: tickers only.",
   fundsClear: "Clear all",
   fundsClearHint: "Clear every amount; the funds stay in the list",
+  fundsEmpty: "Start with an empty list",
+  fundsEmptyHint: "Take every fund out of the list; the chart stays until you recalculate",
   fundsTemplate: "Download template",
   fundsTemplateHint: "A sample CSV file to fill in: a ticker column, then shares, dollars or percent",
   fundsUpload: "Upload CSV",
@@ -111,6 +113,9 @@ export const plain = {
   sortTicker: "Ticker",
   sortName: "Fund name",
   sortAmount: "Amount",
+  /** Beside a stress figure that covers only part of a mix, and the button that shows the full sentence. */
+  stressPart: "part of the mix",
+  stressWhy: "why only part of the mix",
   stressSentinel: "Not enough of this mix existed then to say.",
   notEnoughHistory: "not enough shared history",
   allSetAside: "Your starting mix uses only funds set aside in this view",

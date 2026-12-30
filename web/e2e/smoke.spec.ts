@@ -11,7 +11,7 @@ import {
   ARTIFACTS, DRY_RUN, EDGE_INJECTED_ORIGINS, REPO, RUNBOOK, WEB, benchmarkRecords, canvasPixels, canvasPrint, channelDistance, chartScales, choosePreset, collapsedPosition,
   decisionDates, env, expect, frontAt, fundRowIds, gateContext, generationDate, idleQueue, losAngelesHour, mixStats, nudge, openApp, openSection,
   levelRangePct, limitsBind, paceTensorPosts, pageWords, param, parsePercent, pickCells, pressDivEnd, python, readmeProblems, rectOf, rgbBasis, riskPosition, ruleMaxPct, run,
-  samePrint, secretValues, sessionWindow, setMenu, settledPrint, shownTensor, sliderDomain, stressOf, test, themeColors, towardDiversified, typeFund,
+  samePrint, secretValues, sessionWindow, setMenu, settledPrint, shownTensor, signIn, sliderDomain, stressOf, test, themeColors, towardDiversified, typeFund,
   universeHash, walkableColumn, watchApi, diversificationText, ROADMAP_ITEMS, type TensorLike,
 } from "./helpers";
 
@@ -96,8 +96,8 @@ test("DoD-02 the gate: challenge without the header, origin block, www redirect,
   // Control: with the header the Worker answers, so the refusals below are the gate and not an outage.
   expect((await site.get("/")).status(), "GET / with the header").toBe(200);
 
-  const bare = await site.get("/", { gate: false });
-  expect(bare.status(), "GET / without the header or a cookie").toBe(403);
+  const bare = await site.get("/api/presets", { gate: false });
+  expect(bare.status(), "GET /api/presets without the header or a cookie").toBe(403);
   expect(bare.headers()["cf-mitigated"], "the refusal is Cloudflare's challenge").toBe("challenge");
   expect(await bare.text()).not.toContain('data-testid="chart');
 
@@ -138,7 +138,7 @@ test("DoD-02 the gate: challenge without the header, origin block, www redirect,
   expect(text).not.toContain("private preview");
 });
 
-test("DoD-03 desktop first screen: chart, sliders, result strip and chips; sections collapsed", async ({ page }) => {
+test("DoD-03 desktop first screen: chart, sliders, result strip, chips and Stress tests; other sections collapsed", async ({ page }) => {
   await openApp(page);
   const height = page.viewportSize()!.height;
   for (const id of ["chart", "risk-slider", "div-slider", "range-low", "range-typical", "range-high", "div-word", "chip-funds", "chip-trades", "chip-stress", "chip-settings"]) {
@@ -148,9 +148,12 @@ test("DoD-03 desktop first screen: chart, sliders, result strip and chips; secti
   }
   await expect(page.locator("table")).toHaveCount(0);
   await expect(page.locator('[data-testid^="fund-row-"]')).toHaveCount(0);
-  await expect(page.locator('[data-testid^="stress-"]')).toHaveCount(0);
+  // Stress tests is always open, on the first screen (owner, 2026-12-29); the others start collapsed.
+  await expect(page.locator('[data-testid^="stress-"]')).toHaveCount(3);
+  await expect(page.getByTestId("section-stress")).toHaveAttribute("aria-expanded", "true");
+  expect((await rectOf(page.getByTestId("section-stress"))).bottom, "Stress tests ends inside the first viewport").toBeLessThanOrEqual(height);
   await expect(page.getByText("Total moved")).toHaveCount(0);
-  for (const id of ["funds", "trades", "stress", "settings"]) {
+  for (const id of ["funds", "trades", "settings"]) {
     await expect(page.getByTestId(`section-${id}`), `section ${id} starts collapsed`).toHaveAttribute("aria-expanded", "false");
   }
   // A chip opens its own section and nothing else, and brings it into view.
@@ -823,7 +826,7 @@ test("DoD-15 lookbacks: 10 years redraws and lists the computed exclusions; a gh
   await shownTensor(api, "5y");
   const drawn5y = await settledPrint(page);
   const settings = await openSection(page, "settings");
-  await page.getByTestId("lookback-10y").check({ force: true });
+  await page.getByTestId("lookback-10y").check();
   const tensor = await shownTensor(api, "10y");
   await expect.poll(() => param(page, "lb")).toBe("10y");
   expect(api.gets.filter((item) => item === preset.lookbacks["10y"].url).length, "requests for the preset's 10y tensor").toBe(1);
@@ -870,11 +873,11 @@ test("DoD-15 lookbacks: 10 years redraws and lists the computed exclusions; a gh
   const chart = page.getByTestId("chart");
   await expect(chart).toHaveAttribute("data-ghost-count", "0", { timeout: 15_000 });
   const off = await settledPrint(page);
-  await page.getByTestId("ghost-1y").check({ force: true });
+  await page.getByTestId("ghost-1y").check();
   await expect(chart).toHaveAttribute("data-ghost-count", "1", { timeout: 30_000 });
   await expect.poll(async () => !samePrint(await canvasPrint(page), off), { timeout: 15_000 }).toBe(true);
   await expect.poll(() => param(page, "g")).toBe("1y");
-  await page.getByTestId("ghost-1y").uncheck({ force: true });
+  await page.getByTestId("ghost-1y").uncheck();
   await expect(chart).toHaveAttribute("data-ghost-count", "0");
   await expect.poll(async () => samePrint(await canvasPrint(page), off), { timeout: 15_000 }).toBe(true);
 });
@@ -1009,7 +1012,8 @@ test("DoD-19 the address describes the view: a fresh browser reproduces it, and 
   await choosePreset(page, other.name);
   await expect.poll(() => param(page, "u")).toBe(other.id);
   await openSection(page, "settings");
-  await page.getByTestId("lookback-3y").check({ force: true });
+  // not forced: on a phone the opened section is still scrolling, and the click must wait until it stands still
+  await page.getByTestId("lookback-3y").check();
   await shownTensor(api, "3y");
   await expect.poll(() => param(page, "lb")).toBe("3y");
   const risk = page.getByTestId("risk-slider");
@@ -1033,6 +1037,7 @@ test("DoD-19 the address describes the view: a fresh browser reproduces it, and 
   // A browser that has never seen the site, opened on that address alone.
   const fresh = await browser.newContext({ viewport: page.viewportSize() ?? undefined });
   const foreign = await gateContext(fresh, baseURL as string);
+  await signIn(fresh, baseURL as string);
   const copy = await fresh.newPage();
   await copy.goto(address);
   await expect(copy.getByTestId("point-selected")).toBeVisible({ timeout: 30_000 });
@@ -1066,8 +1071,9 @@ test("DoD-20 the disclaimer, the family links and the not-advice line are on the
   expect(style.size, "readable disclaimer type").toBeGreaterThanOrEqual(11);
   expect(style.opacity).toBe(1);
   expect(style.height).toBeGreaterThan(20);
-  // Not inside a collapsible section: it shows with every section closed.
-  for (const id of ["funds", "stress", "settings"]) await expect(page.getByTestId(`section-${id}`)).toHaveAttribute("aria-expanded", "false");
+  // Not inside a collapsible section: it shows with the sections as they load, only Stress tests open.
+  await expect(page.getByTestId("section-stress")).toHaveAttribute("aria-expanded", "true");
+  for (const id of ["funds", "settings"]) await expect(page.getByTestId(`section-${id}`)).toHaveAttribute("aria-expanded", "false");
   expect(await disclaimer.evaluate((el) => el.closest("[aria-expanded]") === null)).toBe(true);
 
   const cta = page.getByTestId("footer-cta");
