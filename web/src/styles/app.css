@@ -357,7 +357,7 @@ button {
 .app:has(.stage.side-open),
 .app.help-open {
   --maxw: 1760px;
-  --chart-h: clamp(330px, calc(100vh - 446px), 700px);
+  --chart-h: clamp(330px, calc(100vh - 456px), 700px);
 }
 
 .side {
@@ -414,7 +414,7 @@ button {
  * the left limit of the domain: the chart gives up that height. */
 .app:has(.stage.tight) {
   --div-col: 108px;
-  --chart-h: clamp(330px, calc(100vh - 480px), 700px);
+  --chart-h: clamp(330px, calc(100vh - 500px), 700px);
 }
 
 .tight .strip {
