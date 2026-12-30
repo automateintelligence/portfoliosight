@@ -13,22 +13,31 @@ except those in PUBLIC. A new setting is therefore hidden until someone lists it
 
 Limits: pieces under eight characters stay, and so does a secret that a program has encoded. Only
 what is printed is filtered, not a file that a check writes; pytest's own report and log files are
-refused. The child's error output comes out with its normal output.
+refused. The child's error output comes out with its normal output. Programs that the check leaves
+running are ended with it. Linux only (the child dies with the guard, even when that is killed).
+
+PYTEST_DONT_REWRITE: the child has loaded this file before pytest starts.
 """
 
 from __future__ import annotations
 
+import contextlib
+import ctypes
 import os
 import re
 import signal
 import subprocess
 import sys
+import threading
+from pathlib import Path
 
 pytest_plugins = ("no_secret_printed",)
 
 PIECE = 8
 HIDDEN = "<hidden>"
-CHILD_OF = "PS_PRINT_GUARD_PID"  # the child knows its guard by this process id
+DRAIN_S = 10  # how long the last output may take after the child and its programs have ended
+FORWARDED = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+CHILD = "import sys; sys.path.insert(0, sys.argv.pop(1)); import no_secret_printed as g; g.child()"
 SECRET_NAME = re.compile(
     r"^(PS|CLOUDFLARE|TIINGO|MAILCHANNELS|EODHD|AWS)_|(KEY|KEY_ID|SECRET|TOKEN|PASSWORD)$"
 )
@@ -92,35 +101,71 @@ def hide(text: str, pieces: frozenset[str]) -> str:
     return "".join(out) + text[shown_to:]
 
 
-def _run_filtered(config) -> int:
-    """The same pytest as a child; its output line by line through `hide`; its exit code."""
+_filtered = False  # true only in a child that `child` started; no setting can switch the guard off
+
+
+def child() -> None:
+    """The child's start: pytest with the arguments given, and no second guard."""
+    global _filtered
+    _filtered = True
+    import pytest
+
+    sys.exit(pytest.main(sys.argv[1:]))
+
+
+def _start(config) -> subprocess.Popen[bytes]:
     params = config.invocation_params
-    pieces = secret_pieces(os.environ)
-    signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl-C ends the child, and the child ends this
-    child = subprocess.Popen(
-        [sys.executable, "-m", "pytest", *map(str, params.args)],
+    libc = ctypes.CDLL(None)
+    return subprocess.Popen(
+        [sys.executable, "-c", CHILD, str(Path(__file__).parent), *map(str, params.args)],
         cwd=params.dir,
-        env={**os.environ, CHILD_OF: str(os.getpid())},
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
-        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.default_int_handler),
+        start_new_session=True,  # its own group: a signal reaches it once, through the guard
+        preexec_fn=lambda: libc.prctl(
+            1, signal.SIGKILL
+        ),  # PR_SET_PDEATHSIG: it dies with the guard
     )
-    assert child.stdout is not None, "the child's output is not connected to the filter"
-    for line in child.stdout:  # whole lines, however many writes a line took
-        sys.stdout.write(hide(line.decode("utf-8", "replace"), pieces))
-        sys.stdout.flush()
-    return child.wait()
+
+
+def _print_filtered(process: subprocess.Popen[bytes], pieces: frozenset[str]) -> None:
+    assert process.stdout is not None, "the child's output is not connected to the filter"
+    try:
+        for line in process.stdout:  # whole lines, however many writes a line took
+            sys.stdout.write(hide(line.decode("utf-8", "replace"), pieces))
+            sys.stdout.flush()
+    except OSError:  # nobody reads the output any more
+        process.terminate()
+
+
+def _run_filtered(config) -> int:
+    """The same pytest as a child, its output through the filter; its exit code."""
+    process = _start(config)
+    for number in FORWARDED:
+        signal.signal(number, lambda received, _frame: process.send_signal(received))
+    printer = threading.Thread(
+        target=_print_filtered, args=(process, secret_pieces(os.environ)), daemon=True
+    )
+    printer.start()
+    code = process.wait()
+    with contextlib.suppress(
+        ProcessLookupError
+    ):  # what the check left running holds the output open
+        os.killpg(process.pid, signal.SIGKILL)
+    printer.join(DRAIN_S)
+    return code
 
 
 def pytest_configure(config) -> None:
     """Runs as soon as pytest loads this file, before any check runs."""
-    if os.environ.get(CHILD_OF) == str(os.getppid()):
-        return  # this is the child: its output is filtered already
-    for option in ("xmlpath", "log_file"):
-        assert not config.getoption(option, None), f"{option}: a report file would not be filtered"
+    if _filtered:
+        return
+    files = (config.getoption("xmlpath", None), config.getoption("log_file", None))
+    assert not any((*files, config.getini("log_file"))), "a report file would not be filtered"
     with config.pluginmanager.getplugin("capturemanager").global_and_fixture_disabled():
         code = _run_filtered(config)
     if code < 0:  # the child died by a signal: end in the same way
-        signal.signal(-code, signal.SIG_DFL)
+        if -code != signal.SIGKILL:  # that one has no handler to reset
+            signal.signal(-code, signal.SIG_DFL)
         os.kill(os.getpid(), -code)
     os._exit(code)

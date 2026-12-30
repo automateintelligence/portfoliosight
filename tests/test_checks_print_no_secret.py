@@ -5,8 +5,10 @@ from __future__ import annotations
 import importlib.util
 import os
 import re
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -112,23 +114,47 @@ def test_it():
     print("status 302, expected 200", KEY, flush=True)
     os.kill(os.getpid(), signal.SIGSEGV)
 """
+KILLED = """
+def test_it():
+    print("status 302, expected 200", KEY, flush=True)
+    os.kill(os.getpid(), signal.SIGKILL)
+"""
 IMPORT = """
 raise RuntimeError("status 302, expected 200 " + KEY)
 """
 
 
-def _pytest(folder: Path, check: str, *options: str) -> subprocess.CompletedProcess[str]:
+def _start(folder: Path, check: str, *options: str) -> subprocess.Popen[str]:
     (folder / "test_check.py").write_text(HEAD + check, encoding="utf-8")
     env = dict(os.environ, PS_GATE_SECRET=MADE_UP, PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
     argv = [sys.executable, "-m", "pytest", "-q", "--noconftest", "-p", "no:cacheprovider"]
-    return subprocess.run(
+    return subprocess.Popen(
         [*argv, *options, str(GUARD), "test_check.py"],
         cwd=folder,
         env=env,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
-        timeout=60,
     )
+
+
+def _pytest(folder: Path, check: str, *options: str) -> tuple[int, str]:
+    process = _start(folder, check, *options)
+    output, _ = process.communicate(timeout=60)
+    return process.returncode, output
+
+
+def _gone(pid: int) -> bool:
+    """True when the process has ended (a zombie counts as ended)."""
+    for _ in range(200):
+        try:
+            state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        except (FileNotFoundError, ProcessLookupError):
+            return True
+        if state == "Z":
+            return True
+        time.sleep(0.05)
+    return False
 
 
 @pytest.mark.parametrize(
@@ -141,7 +167,8 @@ def _pytest(folder: Path, check: str, *options: str) -> subprocess.CompletedProc
         (PROGRAM, ("-s",), 1),
         (DISABLED, (), 1),
         (AT_EXIT, (), 1),
-        (CRASH, ("-s",), -11),
+        (CRASH, ("-s",), -signal.SIGSEGV),
+        (KILLED, ("-s",), -signal.SIGKILL),
         (IMPORT, (), 2),
     ],
     ids=[
@@ -153,25 +180,68 @@ def _pytest(folder: Path, check: str, *options: str) -> subprocess.CompletedProc
         "by-char",
         "at-exit",
         "crash",
+        "killed",
         "import",
     ],
 )
 def test_a_failure_keeps_its_message_and_code_and_prints_no_secret(tmp_path, check, options, code):
-    done = _pytest(tmp_path, check, *options)
-    output = done.stdout + done.stderr
+    ended, output = _pytest(tmp_path, check, *options)
     assert not any(piece in output for piece in PIECES), "a piece of the secret was printed"
     assert "status 302, expected 200" in output and "<hidden>" in output
-    assert done.returncode == code
+    assert ended == code
 
 
 def test_a_pass_is_a_pass_and_no_check_at_all_is_not(tmp_path):
-    assert _pytest(tmp_path, "def test_it(): assert KEY").returncode == 0
-    assert _pytest(tmp_path, "").returncode == 5
+    assert _pytest(tmp_path, "def test_it(): assert KEY")[0] == 0
+    assert _pytest(tmp_path, "")[0] == 5
 
 
-@pytest.mark.parametrize("option", ["--junitxml=report.xml", "--log-file=report.log"])
-def test_a_report_file_is_refused(tmp_path, option):
-    done = _pytest(tmp_path, ASK, option)
-    assert done.returncode not in (0, 1) and "would not be filtered" in done.stdout + done.stderr
+@pytest.mark.parametrize(
+    "options",
+    [("--junitxml=report.xml",), ("--log-file=report.log",), ("-o", "log_file=report.log")],
+)
+def test_a_report_file_is_refused(tmp_path, options):
+    code, output = _pytest(tmp_path, ASK, *options)
+    assert code not in (0, 1) and "would not be filtered" in output
     written = [path.read_text(encoding="utf-8") for path in tmp_path.glob("report.*")]
     assert not any(MADE_UP in text for text in written)
+
+
+LEAVES_A_PROGRAM = """
+def test_it():
+    left = subprocess.Popen(["sleep", "300"], stdout=sys.__stdout__, stderr=sys.__stderr__)
+    with open("left.pid", "w") as file:
+        file.write(str(left.pid))
+"""
+WAITS = """
+def test_it():
+    import time
+    os.write(1, b"status 302 " + KEY.encode())  # no line end
+    with open("new", "w") as file:
+        file.write(str(os.getpid()))
+    os.rename("new", "child.pid")
+    time.sleep(300)
+"""
+
+
+def test_a_program_left_running_neither_blocks_the_check_nor_stays(tmp_path):
+    code, output = _pytest(tmp_path, LEAVES_A_PROGRAM, "-s")
+    assert code == 0 and "1 passed" in output
+    assert _gone(int((tmp_path / "left.pid").read_text()))
+
+
+@pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM, signal.SIGKILL])
+def test_a_signal_to_the_guard_ends_the_check(tmp_path, number):
+    process = _start(tmp_path, WAITS, "-s")
+    ready = tmp_path / "child.pid"
+    for _ in range(600):
+        if ready.exists():
+            break
+        time.sleep(0.05)
+    process.send_signal(number)
+    output, _ = process.communicate(timeout=30)
+    assert _gone(int(ready.read_text())), "the check still runs"
+    assert not any(piece in output for piece in PIECES), "a piece of the secret was printed"
+    if number != signal.SIGKILL:
+        assert "status 302 <hidden>" in output, "output that was already written is lost"
+    assert process.returncode == (2 if number == signal.SIGINT else -number)

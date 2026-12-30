@@ -24,14 +24,15 @@ Other machines were not searched. No change of the key is needed on this evidenc
 
 `tests/no_secret_printed.py` is the guard. When pytest loads it, it starts the same pytest again as a child process,
 prints the child's output line by line through a filter, and ends with the child's exit code. So `-s`, exit handlers,
-crashes and other programs pass the filter too. A setting is hidden by its name; only a list of public names is shown,
+crashes and other programs pass the filter too. A signal to the guard ends the check, and what the check leaves
+running ends with it. A setting is hidden by its name; only a list of public names is shown,
 so a new setting is hidden until someone lists it. Wrapping each value was the first idea. It cannot stop Playwright,
 which prints the header itself. A filter inside pytest was the second; the review found ways around it.
 
 17 checks load it and name it in their command, so the gate locks it with them: the 15 above, A-PS-32 and A-PS-52 (both
 search for leaked values). `tests/test_checks_print_no_secret.py` covers both gates: a check that names a secret setting
-must load the guard or stand on a list. The 28 on the list were read one by one: each uses a made-up value or only
-names the setting.
+must load the guard or stand on a list. For the 28 on the list, every line that takes a setting was read: each uses a
+made-up value or only names the setting.
 
 A-PS-68 also sends the test login, for the portfolio list and both bursts. Every demand on the request limit is
 unchanged. No other check changes in what it demands.
