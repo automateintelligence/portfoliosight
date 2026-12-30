@@ -1450,14 +1450,14 @@ Phase 3 · ui
 
 **Signed in** (since 2026-12-30, PS-UI-Q22 and Marshal's calls after it): A-PS-54, 56, 57, 59, 60, 62, 63 and 64
 send the key and the live checks' test login (`tests/signed_in.py`) to the site's own origin and to no
-other; a browser also holds the cookie that `/login` gives, and comes as a returning visitor.
+other; a browser's requests also carry the cookie that `/login` gives, and it comes as a returning visitor.
 
 ### A-PS-54 — the page loads with the header on both viewports
 Phase 4 · prod
 - **Claim.** With the key and the live checks' test login, `GET https://portfoliosight.ai/` returns 200 and
   `chart-canvas` is visible within 5 s on `chromium-desktop` (1366×900) and `chromium-phone`
   ("iPhone 13"), and the page's `/api/presets` response carries `x-ps-source: r2`.
-- **Setup.** Playwright, signed in as below; a fresh context per project, with no cookie but the login's;
+- **Setup.** Playwright, signed in as below; a fresh context per project;
   the network log recorded.
 - **Observation.** Navigation response status 200; `chart-canvas` visible ≤ 5 s; the logged
   `/api/presets` response has status 200 and `x-ps-source: r2`; the canvas is non-blank (≥ 3
@@ -1628,7 +1628,8 @@ Phase 4 · prod (depends on the rate-limiting rule `ps-tensor-post`; same depend
   header; among the 25 GET responses: zero responses that are 429 without `x-ps-source` (200s
   and application 429s are allowed). The rule confirmed present via the rulesets API.
   Both bursts are spread over about 5 s. Then, after
-  61 s, 25 POSTs at once: 1 to 5 with status 200 or 202, all others 429.
+  61 s, 25 POSTs at once: 1 to 5 with status 200 or 202, all others 429, and more
+  than 5 reached the application (`x-ps-source: origin` on its 429s).
   **Must-not-contain:** 25 spread POSTs all reaching the origin (every response carrying
   `x-ps-source`). Fail = any leg.
 - **Kind.** example (three bursts).

@@ -97,8 +97,7 @@ async function distinctColors(page: any): Promise<number> {
 
 test("page loads with the gate header", async ({ page, context }) => {
   expect(process.env.PS_GATE_SECRET, "PS_GATE_SECRET must be set").toBeTruthy();
-  const others = (await context.cookies()).filter((cookie) => cookie.name !== "ps_login");
-  expect(others.length, "the context must start with no cookie but the login's").toBe(0);
+  expect((await context.cookies()).length, "the context must start with no cookies").toBe(0);
 
   const presets: { status: number; source: string | undefined; mitigated: string | undefined }[] = [];
   const mitigated: string[] = [];

@@ -29,9 +29,10 @@ def headers() -> dict[str, str]:
     return found
 
 
-# Goes into an embedded Playwright spec after its imports (`expect` and `test`). The headers go to the
-# site's own origin and nowhere else. The app's pages want the cookie that `/login` gives. No request
-# is made in a way that puts headers or the cookie into an error text.
+# Goes into an embedded Playwright spec after its imports (`expect` and `test`). The app's pages want the
+# cookie that `/login` gives. The browser holds neither the headers nor that cookie: the route adds them
+# to each request to the site's own origin, so no other address, port, redirect or socket can get them.
+# No request is made in a way that puts them into an error text.
 BROWSER_TS = r"""
 const SITE_ORIGIN = new URL(process.env.PS_GATE_BASE_URL!).origin;
 const LOGIN: Record<string, string> = {
@@ -51,9 +52,6 @@ test.beforeEach(async ({ context }) => {
   const answer = await askSite("/login");
   const cookie = /(?:^|, |; )ps_login=([^;,]+)/.exec(answer.headers.get("set-cookie") ?? "")?.[1];
   expect(cookie !== undefined, `the test login is accepted (/login answered ${answer.status})`).toBe(true);
-  await context.addCookies([
-    { name: "ps_login", value: cookie!, url: SITE_ORIGIN, httpOnly: true, secure: SITE_ORIGIN.startsWith("https:") },
-  ]);
   // a returning visitor: the welcome of a first visit would cover the page
   await context.addInitScript((site) => {
     if (location.origin === site) localStorage.setItem("ps.intro", "done");
@@ -61,9 +59,11 @@ test.beforeEach(async ({ context }) => {
   await context.route(
     (url) => url.origin === SITE_ORIGIN,
     async (route) => {
+      const own = await route.request().allHeaders();
+      const cookies = [own.cookie, `ps_login=${cookie}`].filter(Boolean).join("; ");
       let response;
       try {
-        response = await route.fetch({ headers: { ...route.request().headers(), ...LOGIN }, maxRedirects: 0 });
+        response = await route.fetch({ headers: { ...own, ...LOGIN, cookie: cookies }, maxRedirects: 0 });
       } catch {
         await route.abort().catch(() => undefined);
         return;

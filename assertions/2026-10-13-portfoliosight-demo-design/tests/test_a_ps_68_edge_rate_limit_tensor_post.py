@@ -370,12 +370,16 @@ def test_a_ps_68_posts_in_the_same_moment_are_held_by_the_application():
     write_headers = {**read_headers, "Content-Type": "application/json"}
     posts, seconds = _burst("POST", SITE + "/api/tensors", write_headers, post_body, 0.0)
     statuses = sorted(resp.status for resp in posts)
-    print(f"POST burst at once: statuses {statuses} in {seconds:.1f} s")
+    counts = _classify(posts)
+    refused = sum(r.status == 429 and r.headers.get("x-ps-source") == "origin" for r in posts)
+    print(f"POST burst at once: {counts}, refused by the application {refused}, in {seconds:.1f} s")
     try:
         assert len(posts) == BURST and seconds <= WINDOW_S, f"the burst took {seconds:.1f} s: void"
         accepted = sum(status in (200, 202) for status in statuses)
         assert accepted >= 1, f"no POST was accepted, so the limit was not tried: {statuses}"
         assert accepted <= APP_LIMIT, f"{accepted} POSTs were accepted, the limit is {APP_LIMIT}"
         assert not set(statuses) - {200, 202, 429}, f"other answers than 429: {statuses}"
+        # a 429 of the edge says nothing about the application's limit
+        assert accepted + refused > APP_LIMIT, f"too few POSTs reached the application: {counts}"
     finally:
         time.sleep(61)

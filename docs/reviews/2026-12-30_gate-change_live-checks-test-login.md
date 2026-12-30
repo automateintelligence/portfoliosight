@@ -11,20 +11,19 @@ without a login. A-PS-54, 56, 57, 59, 60, 62, 63 and 64 still sent the key alone
 
 ## What changed
 
-- **Sign-in in one place:** `tests/signed_in.py`. It sends the key and the test login. A browser also gets the cookie
-  of `/login` and comes as a returning visitor, without the welcome of a first visit.
+- **Sign-in in one place:** `tests/signed_in.py`. It sends the key and the test login. A browser's requests
+  also carry the cookie of `/login`, and it comes as a returning visitor, without the welcome of a first visit.
 - **The key goes to our own site only.** The five browser checks (54, 57, 62, 63, 64) set the key as a header for every
   address that a page contacts, so also for Cloudflare's statistics address. They did so since they were written
   (f0f565d, 2026-10-13). Since when the page contacts that address was not searched. Cloudflare already handles every
   request to the site, key included. Shown on a page with a script from another address: the old way sent it the key and
-  the login, the new way neither.
-- **A-PS-54** starts with no cookie but the login's (before: no cookie).
+  the login, the new way neither. The browser itself holds neither, so another port or a redirect cannot get them.
 - **A-PS-62** picks a fund by its ticker. It took AAAC for AAA, because AAAC's name holds "AAA".
 - **A-PS-64** demanded the words "private preview". Since #231 the window shows another sentence with the tester login.
   The check reads the mode from the site (`login` of `/api/tier`) and demands that mode's exact sentence; the other
   mode's sentence, or an unknown mode, fails. No loosening: a notice is demanded in both modes.
 - **A-PS-68** spreads its two bursts over 5 seconds and has a new part: of 25 posts in the same moment the app accepts
-  1 to 5.
+  1 to 5, and more than 5 must have reached the app, so that a stop by Cloudflare does not count as the app's limit.
 
 No other demand changed.
 
