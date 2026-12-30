@@ -13,9 +13,10 @@
 # ssh's stdin, into ~/.secrets/portfoliosight.env with mode 600. The mail keys and the share
 # test recipient must be present on the laptop but are never copied. Only key names are printed.
 #
-# It replaces the host's whole file (issue #279: change single lines instead). So it refuses, and
-# changes nothing, unless every line there is a comment, blank, or one of the four keys with a
-# plain value. The new file takes the old one's place only after all of it has arrived.
+# Every other line of the host's file stays as it is. The four keys' old lines go, and the new ones
+# stand at the end, where they count for every reader. It refuses, and changes nothing, when a line
+# there starts with one of the four keys but is more than a plain value, or ends in a backslash. The
+# new file takes the old one's place in one step, only after all of it has arrived.
 #
 # The host is --host, else PS_KS001_SSH_HOST from the environment, else from the env file.
 set -euo pipefail
@@ -100,7 +101,7 @@ if [ -z "${host}" ]; then
   exit 3
 fi
 
-# Runs on the host. Any doubt (other line, link, unreadable file, short input) ends before the mv.
+# Runs on the host. Any doubt (odd line, link, unreadable file, short input) ends before the mv.
 IFS= read -r -d '' remote << 'REMOTE' || true
 umask 077
 dir=~/.secrets
@@ -108,30 +109,38 @@ file="$dir/portfoliosight.env"
 keys="CLOUDFLARE_ACCOUNT_ID|CLOUDFLARE_R2_ACCESS_KEY_ID|CLOUDFLARE_R2_SECRET_ACCESS_KEY|PS_GATE_SECRET"
 chars="[A-Za-z0-9_./+=:@%,-]*"
 mkdir -p "$dir" || exit 1
-new=$(mktemp "$dir/.portfoliosight.env.XXXXXX") || exit 1
-trap 'rm -f "$new"' EXIT
+new=
+sent=
+trap 'rm -f "$new" "$sent"' EXIT
 trap 'exit 1' HUP INT TERM
-cat > "$new" || exit 1
-lines=$(wc -l < "$new") || exit 1
+new=$(mktemp "$dir/.portfoliosight.env.XXXXXX") || exit 1
+sent=$(mktemp "$dir/.portfoliosight.env.XXXXXX") || exit 1
+cat > "$sent" || exit 1
+lines=$(wc -l < "$sent") || exit 1
 [ "$lines" -eq 4 ] || {
   echo "the settings did not all arrive on the host; nothing copied" >&2
   exit 5
 }
 if [ -e "$file" ] || [ -L "$file" ]; then
-  other=0
+  odd=0
   if [ -f "$file" ] && [ ! -L "$file" ]; then
     cr=$(printf '\r')
-    key="(export[[:blank:]]+)?($keys)=($chars|\"$chars\"|'$chars')[[:blank:]]*"
-    # only printable ASCII in a comment: any other byte could end the line for another reader
-    LC_ALL=C grep -qvE "^[[:blank:]]*($key|#[[:print:][:blank:]]*)?$cr?\$" "$file" 2> /dev/null
-    other=$?
+    # not safe: one of the keys in another form, or a line that a shell joins with the next one
+    unsafe="^[[:blank:]]*(export[[:blank:]]+)?($keys)[[:blank:]]*=|\\\\$cr?\$"
+    plain="^[[:blank:]]*(export[[:blank:]]+)?($keys)=($chars|\"$chars\"|'$chars')[[:blank:]]*$cr?\$"
+    # grep: 0 is a match, 1 is none, above 1 is an error. -a: a file with odd bytes is still text.
+    LC_ALL=C grep -avE "$plain" "$file" > "$new" 2> /dev/null
+    if [ "$?" -le 1 ]; then
+      LC_ALL=C grep -aqE "$unsafe" "$new" 2> /dev/null
+      odd=$?
+    fi
   fi
-  # grep -v: 1 means no other line; 0 means there is one; above 1 means it could not read the file
-  [ "$other" -eq 1 ] || {
-    echo "the settings file on the host holds other settings, or could not be checked (issue #279); nothing copied" >&2
+  [ "$odd" -eq 1 ] || {
+    echo "the settings file on the host has a line this script cannot change safely, or could not be read; nothing copied" >&2
     exit 4
   }
 fi
+cat "$sent" >> "$new" || exit 1
 mv -f "$new" "$file"
 REMOTE
 

@@ -137,7 +137,7 @@ SENT = "".join(f"{key}={VALUES[key]}\n" for key in HOST_KEYS)
     [
         None,
         "",
-        "# old\n\nexport CLOUDFLARE_ACCOUNT_ID=a\nPS_GATE_SECRET=b\n",
+        "export CLOUDFLARE_ACCOUNT_ID=a\nPS_GATE_SECRET=b\n",
         "  PS_GATE_SECRET=b\nexport\tCLOUDFLARE_ACCOUNT_ID=a\r\n",
         "PS_GATE_SECRET=\"b/+=\"\nCLOUDFLARE_ACCOUNT_ID='a'",
     ],
@@ -154,26 +154,63 @@ def test_secrets_replaces_a_host_file_with_only_the_four_keys(tmp_path, held):
     assert _no_value(done.stdout + done.stderr)
 
 
+OTHER = "PS_ADMIN_SECRET=host-only-value"
+
+
+@pytest.mark.parametrize(
+    ("held", "kept"),
+    [
+        (f"# host\n\nPS_GATE_SECRET=b\n{OTHER}\n# end\n", f"# host\n\n{OTHER}\n# end\n"),
+        (f"export PS_GATE_SECRET='b'\r\n{OTHER}\r\nPS_GATE_SECRET=c\n", f"{OTHER}\r\n"),
+        (OTHER, f"{OTHER}\n"),
+        ('A="x y"; B=$(date)\nPS_GATE_SECRET_OLD=b\nMY_PS_GATE_SECRET=b\n', None),
+        ("#PS_GATE_SECRET=b\n# PS_GATE_SECRET=b\n", None),
+        ("# old\n\nexport CLOUDFLARE_ACCOUNT_ID=a\nPS_GATE_SECRET=b\n", "# old\n\n"),
+        (f"# caf\u00e9 \u2028{OTHER}\n", None),
+        (f"# settings\0{OTHER}\n", None),
+    ],
+)
+def test_secrets_keeps_every_other_line_of_the_host_file(tmp_path, held, kept):
+    box = HostBox(tmp_path)
+    box.hold(held)
+    for _ in range(2):  # a second run changes nothing
+        done = box.run()
+        assert done.returncode == 0, done.stderr
+        expected = (held if kept is None else kept) + SENT
+        assert box.there.read_bytes() == expected.encode()
+        assert box.there.stat().st_mode & 0o777 == 0o600
+        assert box.names() == ["portfoliosight.env"]
+        assert "host-only-value" not in done.stdout + done.stderr
+        assert _no_value(done.stdout + done.stderr)
+
+
+def test_secrets_new_values_count_for_a_shell_that_reads_the_host_file(tmp_path):
+    box = HostBox(tmp_path)
+    box.hold(f"PS_GATE_SECRET=old\n{OTHER}; PS_GATE_SECRET=hidden\n")
+    assert box.run().returncode == 0
+    script = '. "$0"; printf "%s %s" "$PS_GATE_SECRET" "$PS_ADMIN_SECRET"'
+    read = subprocess.run(["sh", "-c", script, box.there], capture_output=True, text=True)
+    assert read.stdout == f"{VALUES['PS_GATE_SECRET']} host-only-value"
+
+
 @pytest.mark.parametrize(
     "held",
     [
-        "PS_GATE_SECRET=b\nPS_ADMIN_SECRET=host-only-value\n",
-        "export TIINGO_API_KEY=host-only-value\n",
-        "PS_ADMIN_SECRET=host-only-value",
-        "PS_GATE_SECRET=b; PS_ADMIN_SECRET=host-only-value\n",
-        "PS_GATE_SECRET=b PS_ADMIN_SECRET=host-only-value\n",
-        "export PS_GATE_SECRET=b PS_ADMIN_SECRET=host-only-value\n",
-        'PS_GATE_SECRET="b\nPS_ADMIN_SECRET=host-only-value"\n',
+        f"PS_GATE_SECRET=b; {OTHER}\n",
+        f"PS_GATE_SECRET=b {OTHER}\n",
+        f"export PS_GATE_SECRET=b {OTHER}\n",
+        f'PS_GATE_SECRET="b\n{OTHER}"\n',
         "PS_GATE_SECRET=b\\\nhost-only-value\n",
-        "PS_GATE_SECRET=b\rPS_ADMIN_SECRET=host-only-value\n",
-        "PS_GATE_SECRET_OLD=host-only-value\n",
+        "PS_GATE_SECRET = host-only-value\n",
+        "PS_ADMIN_SECRET=host-only-value\\\n",
+        "PS_ADMIN_SECRET=host-only-value\\\nPS_GATE_SECRET=b\n",
         *(
-            f"# settings{separator}PS_ADMIN_SECRET=host-only-value\n"
+            f"PS_GATE_SECRET=b{separator}{OTHER}\n"
             for separator in ("\r", "\v", "\f", "\x1c", "\x85", "\u2028", "\0")
         ),
     ],
 )
-def test_secrets_never_deletes_other_settings_of_the_host(tmp_path, held):
+def test_secrets_refuses_a_line_it_cannot_change_safely(tmp_path, held):
     box = HostBox(tmp_path)
     box.hold(held)
     before = box.there.read_bytes()
@@ -226,12 +263,13 @@ def test_secrets_keeps_the_host_file_when_a_host_command_fails(tmp_path, tool):
     box = HostBox(tmp_path, feed="head -c 10")
     if tool != "wc":
         box = HostBox(tmp_path / "whole")
-    box.hold("PS_GATE_SECRET=b\n")
+    held = f"PS_GATE_SECRET=b\n{OTHER}\n"
+    box.hold(held)
     _write_exe(box.bin / tool, "#!/bin/sh\nexit 2\n")
     if tool == "cat":  # the fake ssh itself feeds with cat
         _write_exe(box.bin / "ssh", f'#!/bin/sh\nHOME="{box.host_home}" sh -c "$2"\n')
     assert box.run().returncode != 0
-    assert box.there.read_text() == "PS_GATE_SECRET=b\n"
+    assert box.there.read_text() == held
     assert box.names() == ["portfoliosight.env"]
 
 
