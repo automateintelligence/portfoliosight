@@ -1,13 +1,18 @@
+import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
+import { isLandingPicture, landingPage } from "../../worker/landing";
 import { handleAccessRequest, isOpenRoute, PRICING_PATH, pricingPage, type PricingEnv } from "../../worker/pricing";
 
-// The public pricing page in a real browser: the Worker's own page and form behind a small loopback
+// The public landing and pricing pages in a real browser: the Worker's own pages and form behind a small loopback
 // server, with a store that only remembers. The widths are set here, so it runs on the desktop project
 // alone (playwright.config.ts). It is typechecked with the Worker (worker/tsconfig.json). Pictures for the owner: PS_PRICING_SHOTS=<folder>.
 const SITE = "https://portfoliosight.ai";
 const SIZES = [[390, 844], [768, 1024], [1024, 768], [1366, 768]] as const;
+// the pictures' own width, and width / height in percent: nothing is squeezed
+const SHAPE = [2184, 151];
+const PHONE_SHAPE = [716, 50];
 const SHOTS = process.env.PS_PRICING_SHOTS;
 
 let server: http.Server;
@@ -33,6 +38,15 @@ test.beforeAll(async () => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const { pathname } = new URL(req.url!, SITE);
+    if (isLandingPicture(req.method!, pathname)) {
+      res.writeHead(200, { "content-type": "image/png" }).end(fs.readFileSync(`public${pathname}`));
+      return;
+    }
+    if (pathname === "/") {
+      const page = landingPage(new URL(req.url!, SITE).search);
+      res.writeHead(200, Object.fromEntries(page.headers)).end(await page.text());
+      return;
+    }
     if (!isOpenRoute(req.method!, pathname)) {
       res.writeHead(404).end();
       return;
@@ -64,6 +78,19 @@ async function fill(page: Page) {
 }
 
 for (const [width, height] of SIZES) {
+  test(`at ${width} px the landing page fits, shows the chart, and its buttons go to the login and the pricing page`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(`${base}/?u=tsp`);
+    expect(await page.evaluate<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth"), "nothing scrolls sideways").toBeLessThanOrEqual(0);
+    expect(await page.getByRole("img").evaluate((img) => [(img as unknown as { naturalWidth: number }).naturalWidth, Math.round((100 * img.clientWidth) / img.clientHeight)])).toEqual(width < 720 ? PHONE_SHAPE : SHAPE);
+    await expect(page.getByRole("link", { name: "Sign In" })).toHaveAttribute("href", "/login?u=tsp");
+    for (const link of await page.getByRole("link").all()) expect((await link.boundingBox())!.height, "a thumb's size").toBeGreaterThanOrEqual(43.5);
+    await shot(page, `${width}-0-landing`);
+    await page.getByRole("link", { name: "Sign Up" }).first().click();
+    await expect(page.getByRole("heading", { name: "Request access" })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe(PRICING_PATH);
+  });
+
   test(`at ${width} px the page fits, and each Request access goes to the form with its version chosen`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto(base + PRICING_PATH);

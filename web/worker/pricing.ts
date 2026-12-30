@@ -1,5 +1,5 @@
-// The public pricing page and its "Request access" form (pricing page spec): the only two addresses
-// the Worker answers without a login. The page is written here, with its own styles and no script,
+// The public pricing page and its "Request access" form (pricing page spec). With the landing page
+// (landing.ts) they are all that the Worker answers without a login. The page is written here, with its own styles and no script,
 // because the app's files stay behind the login. A form that is refused comes back filled in.
 //
 // This module must load in plain Node (unit tests): Workers types are used as ambient types only
@@ -13,7 +13,7 @@ export interface PricingEnv extends ShareEnv {
 }
 
 export const PRICING_PATH = "/pricing";
-export const REQUEST_PATH = "/api/access-requests";
+export const REQUEST_PATH = "/request-access";
 export const REQUESTS_LIST_PATH = "/admin/requests";
 const MAX_BODY_BYTES = 2048;
 /** A field no person sees; a robot fills it. */
@@ -46,8 +46,8 @@ h2{margin:0;font-size:1.25rem}
 a{color:#8fc1ff}
 .lead{margin:.5rem 0 1.5rem;color:#b9b9c2}
 .note{color:#b9b9c2;font-size:.9rem}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 1.1rem;border:0;border-radius:8px;background:#2f7bd6;color:#fff;font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
-.btn:hover{background:#3a87e4}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 1.1rem;border:0;border-radius:8px;background:#a54930;color:#fff;font:inherit;font-weight:600;white-space:nowrap;text-decoration:none;cursor:pointer}
+.btn:hover{background:#b9563b}
 :focus-visible{outline:3px solid #8fc1ff;outline-offset:2px}`;
 
 const PRICING_STYLE = `
@@ -62,7 +62,8 @@ legend{padding:0}
 fieldset{margin:1.1rem 0 0;padding:0;border:0}
 input[type=email]{display:block;width:100%;min-height:44px;margin-top:.35rem;padding:0 .75rem;border:1px solid #5a5a66;border-radius:8px;background:#141417;color:inherit;font:inherit}
 .pick{display:flex;align-items:center;gap:.6rem;min-height:44px;padding:.35rem 0;line-height:1.35;font-weight:400;cursor:pointer}
-.pick input{flex:none;width:20px;height:20px;margin:0}
+.pick input{flex:none;accent-color:#c76346;width:20px;height:20px;margin:0}
+.home{color:inherit;text-decoration:none}
 form h2{margin-bottom:1rem}
 form .btn{margin-top:1.1rem}
 .refused{margin:0 0 1rem;padding:.75rem;border:1px solid #ff9a8b;border-radius:8px;color:#ffb8ad}
@@ -128,7 +129,7 @@ function page(status: number, section: string): Response {
 <a class="btn" href="${PRICING_PATH}?version=${version}#request" aria-label="Request access: ${VERSIONS[version]}">Request access</a>
 </section>`,
   ).join("\n");
-  const body = `<h1>PortfolioSight</h1>
+  const body = `<h1><a class="home" href="/">PortfolioSight</a></h1>
 <p class="lead">See how your investments would have behaved, in good years and bad, before you choose.</p>
 <div class="plans">
 ${plans}
@@ -166,7 +167,7 @@ async function notify(env: PricingEnv, r: AccessRequest): Promise<void> {
 }
 
 /**
- * `POST /api/access-requests`, the form itself. A new, a repeated and a tester's address get the
+ * `POST /request-access`, the form itself. A new, a repeated and a tester's address get the
  * same answer, so the form tells nobody who is on the list. The answer is a redirect, so a reload
  * does not send again.
  */

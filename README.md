@@ -35,7 +35,6 @@ pytest --cov=portfoliosight --cov-report=term-missing      # live tests need PS_
 (cd web && npm ci && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e:local)
 scripts/smoke.sh                 # one production test per definition of done, desktop and phone
 scripts/smoke_preview.sh         # production: nothing is served without the gate secret
-scripts/cloudflare_public_page.py --dry-run    # opens (--apply) or closes (--close) the public pricing page
 scripts/deploy_ks001.sh <sha>    # build and start the service on KS-001; same command rolls back
 # Settings, hosts and secrets: KEY=value lines in ~/.secrets/portfoliosight.env, never committed
 ```

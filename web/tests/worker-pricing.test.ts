@@ -7,7 +7,7 @@ import { isOpenRoute } from "../worker/pricing";
 // The public pricing page, its form, the store and the owner's list (pricing page spec). Every call
 // goes through the Worker with the tester login on; the store runs against a real SQLite (sql.js).
 const SITE = "https://portfoliosight.ai";
-const POST_URL = `${SITE}/api/access-requests`;
+const POST_URL = `${SITE}/request-access`;
 const GATE = "unit-test-gate-value";
 const ADMIN = "a".repeat(16) + "unit-test-admin-secret-value-0123456789";
 const IP = "203.0.113.9";
@@ -136,15 +136,15 @@ describe("parseAccessRequest", () => {
 
 describe("the open door", () => {
   it("is two exact routes", () => {
-    expect([isOpenRoute("GET", "/pricing"), isOpenRoute("HEAD", "/pricing"), isOpenRoute("POST", "/api/access-requests")]).toEqual([true, true, true]);
-    expect([isOpenRoute("POST", "/pricing"), isOpenRoute("GET", "/api/access-requests")]).toEqual([false, false]);
+    expect([isOpenRoute("GET", "/pricing"), isOpenRoute("HEAD", "/pricing"), isOpenRoute("POST", "/request-access")]).toEqual([true, true, true]);
+    expect([isOpenRoute("POST", "/pricing"), isOpenRoute("GET", "/request-access")]).toEqual([false, false]);
   });
 
   it("nothing else answers without a login (M1)", async () => {
     const m = await setUp();
     const closed: [string, string][] = [
-      ...["/", "/pricing/", "/PRICING", "/pricing/x", "/pricing%2F", "/%70ricing", "/pricing/../api/presets", "/pricing.html", "//pricing", "/assets/x.js", "/api/presets", "/api/access-requests", "/admin/requests", "/admin/requests.csv"].map((p): [string, string] => ["GET", p]),
-      ...["/pricing", "/api/access-requests/", "/api/share", "/api/tensors", "/admin/requests/delete"].map((p): [string, string] => ["POST", p]),
+      ...["/index.html", "/pricing/", "/PRICING", "/pricing/x", "/pricing%2F", "/%70ricing", "/pricing/../api/presets", "/pricing.html", "//pricing", "/assets/x.js", "/api/presets", "/request-access", "/admin/requests", "/admin/requests.csv"].map((p): [string, string] => ["GET", p]),
+      ...["/pricing", "/request-access/", "/api/access-requests", "/api/share", "/api/tensors", "/admin/requests/delete"].map((p): [string, string] => ["POST", p]),
     ];
     for (const [method, path] of closed) {
       const res = await m.call(SITE + path, { method, headers: { origin: SITE, ...admin } });

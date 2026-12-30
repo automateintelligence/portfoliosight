@@ -4,6 +4,8 @@
 
 **Goal:** a stranger opens `portfoliosight.ai/pricing` without a login and sends a request; the owner gets an email and a list.
 
+> **Changed 2026-12-30** (spec section 8): the owner put a landing page at `/`. There is no second Cloudflare application: the login covers `/login`, `/api` and `/admin` only (`scripts/cloudflare_access.py`), the form posts to `/request-access`, and task 4 below was replaced by that. Way back: `scripts/cloudflare_access.py --apply --whole-site`.
+
 **Architecture:** the Worker renders the page and handles the form itself, before its login gate, for two exact paths. A new Durable Object keeps the requests. A second Cloudflare Access application with a bypass rule opens the same two paths at the edge. The owner's list is on a third address that stays behind the login.
 
 **Tech stack:** Cloudflare Worker (TypeScript), SQLite Durable Object, vitest with sql.js, Playwright, Python (`scripts/cloudflare_access.py`). No new dependency.

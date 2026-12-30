@@ -123,7 +123,7 @@ test("private preview: without the gate secret no path gives a page or data", as
 // ── The tester login (spec 2026-11-15, 6.3) ──────────────────────────────────
 
 test("with the gate header and no token, the login page answers", async ({ site }) => {
-  for (const where of ["/", "/api/presets"]) {
+  for (const where of ["/login", "/api", "/api/presets", "/api/tier", "/admin", "/admin/requests"]) {
     const answer = await site.get(where, { token: false });
     const what = redact(`GET ${where} with the gate header and no token`);
     expect(answer.status(), what).toBe(302);
@@ -134,15 +134,19 @@ test("with the gate header and no token, the login page answers", async ({ site 
   }
 });
 
-test("the pricing page and its form are open to everyone once the owner opened them, and nothing beside them is", async ({ site }) => {
-  // scripts/cloudflare_public_page.py opens them, and its application's id is then in the settings file.
-  const open = Boolean(process.env.PS_ACCESS_PUBLIC_APP_ID?.trim());
-  const page = await site.get("/pricing", { token: false });
-  expect(page.status(), `GET /pricing without a login, ${open ? "open" : "not opened yet"}`).toBe(open ? 200 : 302);
+test("the landing page, the pricing page and its form are open to everyone, and nothing beside them is", async ({ site }) => {
+  for (const [where, text] of [["/", "Sign In"], ["/pricing", "Request access"]]) {
+    const page = await site.get(where, { token: false });
+    expect(page.status(), `GET ${where} without a login`).toBe(200);
+    const html = await page.text();
+    expect(html).toContain(text);
+    expect(html, "not the app").not.toContain("/assets/");
+  }
+  expect((await site.get("/landing-chart.png", { token: false })).status(), "the landing page's picture").toBe(200);
   // Not the form's kind of body: the Worker itself refuses it, so it proves the door and stores nothing.
-  const form = await site.post("/api/access-requests", {}, { token: false });
-  expect(form.status(), "POST /api/access-requests with JSON and without a login").toBe(open ? 415 : 302);
-  for (const where of ["/pricing/x", "/api/access-requests/x", "/admin/requests"]) {
+  const form = await site.post("/request-access", {}, { token: false });
+  expect(form.status(), "POST /request-access with JSON and without a login").toBe(415);
+  for (const where of ["/index.html", "/favicon.svg", "/pricing/x", "/request-access", "/api/symbols", "/admin/requests"]) {
     expect((await site.get(where, { token: false })).status(), `GET ${where} without a login`).not.toBe(200);
   }
 });

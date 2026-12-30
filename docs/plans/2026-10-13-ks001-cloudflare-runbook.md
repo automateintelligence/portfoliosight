@@ -799,10 +799,8 @@ actually enforcing.
 
 For PortfolioSight that means:
 
-- Exactly one Access application, on the hostname `portfoliosight.ai`, no path, no wildcard. One
-  exception, for the public pricing page: the application `PortfolioSight public`, on exactly
-  `portfoliosight.ai/pricing` and `portfoliosight.ai/api/access-requests`, made only by
-  `scripts/cloudflare_public_page.py` (see "The public pricing page" below).
+- Exactly one Access application, on `portfoliosight.ai/login`, `/api` and `/admin`, no wildcard
+  (until 2026-12-30 on the whole hostname; see "The public pages" below).
 - Never one on `www.portfoliosight.ai` (a Worker 301 to the apex, no content), never on
   `api.portfoliosight.ai` (the tunnel hostname the Worker fetches with `x-ps-gate`; an app there
   would answer the Worker's own upstream requests with a login redirect and the page would get
@@ -813,27 +811,20 @@ For PortfolioSight that means:
 - When an address that is on the list gets no code, the first check is readback 5, not the
   policy: which app is enforcing.
 
-### The public pricing page
+### The public pages
 
-The page `/pricing` and its form are open to everyone through a second application with a bypass
-policy (docs/specs/2026-12-29-portfoliosight-pricing-page-design.md, section 4). The login keeps
-every other path. The owner's list of requests is `https://portfoliosight.ai/admin/requests`, behind
-the login. Open or close the page only on the owner's word:
+The landing page `/`, the pricing page `/pricing` and its form are open to everyone
+(docs/specs/2026-12-29-portfoliosight-pricing-page-design.md, sections 4 and 8). Cloudflare's login covers
+`/login`, `/api` and `/admin`; the Worker guards the rest. The owner's list of requests is
+`https://portfoliosight.ai/admin/requests`. To put the login in front of every page again, or to open
+the public pages again:
 
 ```
 set -a; . ~/.secrets/portfoliosight.env; set +a
-python scripts/cloudflare_public_page.py --dry-run   # says what it would create
-python scripts/cloudflare_public_page.py --apply     # opens the page and prints two ids
-python scripts/cloudflare_public_page.py --close     # closes it again; the requests stay
+python scripts/cloudflare_access.py --apply --whole-site   # everything behind the login
+python scripts/cloudflare_access.py --apply                # the public pages open
+scripts/smoke_preview.sh                                   # what is open and what is not
 ```
-
-Put the two ids in the env file as `PS_ACCESS_PUBLIC_APP_ID` and `PS_ACCESS_PUBLIC_POLICY_ID`.
-Without them `scripts/cloudflare_access.py` refuses to run, because it does not know the second
-application. Then run `scripts/smoke_preview.sh`: it checks that these two paths are open and that
-nothing beside them is. If any other path answers without a login, run `--close` at once.
-
-After `--close`, empty `PS_ACCESS_PUBLIC_APP_ID` in the env file and keep the policy's id: the live
-check then expects the two paths to be closed.
 
 ### Step 1. Readiness (owner, dashboard, no change to the site)
 
@@ -1030,8 +1021,7 @@ the addresses of `full.txt`: it shows how many there are, and its `op` is always
 Cloudflare does not return a secret's value to compare with.
 
 What the script does not do: it never touches a resource with another name, and it stops before
-any write when it finds any application other than `PortfolioSight` on `portfoliosight.ai` (the
-public pricing page's own, with the recorded id, is accepted), an
+any write when it finds any application other than `PortfolioSight` on `portfoliosight.ai`, an
 application whose destination is a wildcard, a parent, `www.`, `api.` or a path form of the
 hostname (the one-hostname rule), any policy or application carrying one of its names whose id
 is not the recorded one (so a `Testers` of SecuritySight's is never adopted, whatever its rules
@@ -1410,7 +1400,8 @@ cf() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cl
    non-public list unchanged from before step 4c (eye-check any new entry in the dashboard: an
    app on a Worker or a private network cannot govern this hostname, but a new one is a
    question), `uris:
-   ['portfoliosight.ai']` (one entry, no path, no wildcard), type `self_hosted`, session `720h`
+   ['portfoliosight.ai/admin', 'portfoliosight.ai/api', 'portfoliosight.ai/login']` (in any order, no wildcard; one entry
+   `portfoliosight.ai` until 2026-12-30), type `self_hosted`, session `720h`
    (question 3 a), the `aud` start matching the step 4c record, and the policies: `Smoke tests`
    `non_identity` (the API's name for the dashboard's Service Auth) with include keys
    `['service_token']` and `Testers` `allow` with include keys a subset of
