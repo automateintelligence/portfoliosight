@@ -48,8 +48,8 @@ should be reported as blocked, not failed, without being weakened.
 
 **Private preview (§9.6) under the WAF ordering.** The Managed Challenge rule (`ps-challenge-site`)
 runs at the edge before the Worker, and both the rule's exemption and the Worker's preview gate key
-on the same `x-ps-gate` secret. So in production a headerless, cookieless request gets Cloudflare's
-challenge (A-PS-66), never the Worker's preview page; a request that passes the WAF but lacks the
+on the same `x-ps-gate` secret. So in production a headerless request gets Cloudflare's challenge, except on the public pages
+(A-PS-66), never the Worker's preview page; a request that passes the WAF but lacks the
 preview key is **not constructible without weakening the rule** (the only way through the challenge
 without the header is a real browser's `cf_clearance` cookie, which automation cannot obtain
 reliably). The preview page is therefore asserted at the unit level (A-PS-39), the deployed
@@ -211,8 +211,8 @@ why it is load-bearing.
 - **A-PS-59 — every served symbol is current and the runbook records the licensing decision.**
   (DoD 29 as superseded by §9.6)
 - **A-PS-60 — a 23-fund build completes within the benchmark on KS-001.** (DoD 30, §4.12)
-- **A-PS-66 — a headerless, cookieless request to `/` is Managed-Challenged at the edge.** (S19,
-  DoD 2, §9.4) The only gate the spec allows, and the one that must sit in front of everything.
+- **A-PS-66 — a headerless request is Managed-Challenged at the edge, except on the public pages.** (S19,
+  DoD 2, §9.4, pricing page spec 8) The only gate the spec allows, and the one that must sit in front of everything.
 - **A-PS-67 — a headerless request to `api.portfoliosight.ai` is blocked at the edge, before the
   origin.** (S19, DoD 2, §9.4) Without it the tunnel origin is one secret away from the public.
 - **A-PS-68 — the edge rate-limits `POST /api/tensors` and leaves polling alone.** (§9.4) The
@@ -1578,22 +1578,28 @@ Phase 4 · prod
   grid size. Fail = over 30 s, a cached key, or a missing runbook line.
 - **Kind.** example.
 
-### A-PS-66 — a headerless, cookieless request to `/` is Managed-Challenged at the edge
+### A-PS-66 — a headerless request is Managed-Challenged at the edge, except on the public pages
 Phase 4 · prod (depends on the WAF rule `ps-challenge-site`, which the build creates with the widened token; report blocked, not failed, if the token's `Zone WAF Edit` is withdrawn)
-- **Claim.** A fresh request to `https://portfoliosight.ai/` with no cookies and no `x-ps-gate`
-  header receives HTTP 403 with `cf-mitigated: challenge`, and the same request with the header
-  receives neither the challenge nor the preview page.
+- **Claim.** Without the `x-ps-gate` header, a request to the API or an app file, every `POST`, the
+  request form included, and a public address with a login cookie receive HTTP 403 with
+  `cf-mitigated: challenge`. Only `GET` and `HEAD` of `/`, `/pricing` and the two landing pictures
+  without a login are open (owner, PS-UI-Q17, 2026-12-30), and they carry no app page and no data. The
+  live rule is exactly the approved one. With the header, `/` and `/api/presets` receive neither the
+  challenge nor the preview page.
 - **Setup.** A cookieless HTTP client (no Playwright context reuse); the zone's rulesets listed
   through the Cloudflare API with the token to confirm the rule exists and is enabled (this is
   the dependency check, recorded in the test output).
-- **Observation.** Headerless: status 403, header `cf-mitigated: challenge`, body is Cloudflare's
-  challenge page (contains `cf-chl` or `challenge-platform`), **no** `x-ps-source` and no
-  "private preview" text (the Worker was never reached). With header: status 200 and the page's
-  `<title>` or `chart-canvas` marker present; no `cf-mitigated` header. Same for
-  `https://portfoliosight.ai/api/presets`: headerless → 403 challenge, no JSON. **Must-not-
-  contain:** a 200 for a headerless request; a Worker-served page (preview or app) without the
-  header. Fail = any.
-- **Kind.** example (two paths × two credentials).
+- **Observation.** The rule's expression equals spec 9.4's (compared without printing it: it holds the
+  secret). Headerless on the sixteen closed requests: status 403, header `cf-mitigated: challenge`, body
+  is Cloudflare's challenge page (contains `cf-chl` or `challenge-platform`), **no** `x-ps-source` and
+  no "private preview" text (the Worker was never reached), no JSON. Headerless `GET` and `HEAD` on the
+  four public addresses: status 200, no challenge, no `x-ps-source`; the landing page with its picture,
+  the pricing page with its form, and the pictures byte for byte as in `web/public`. With header: `/`
+  gives status 200 and the page's `<title>` or `chart-canvas` marker, `/api/presets` gives the presets;
+  no `cf-mitigated` header. **Must-not-contain:** a 200 for a headerless request that is not on the
+  public list; on a public page the app, an app file, an API address or a script other than
+  Cloudflare's own. Fail = any.
+- **Kind.** example (sixteen closed and eight public requests; two paths with the header).
 
 ### A-PS-67 — a headerless request to `api.portfoliosight.ai` is blocked at the edge, before the origin
 Phase 4 · prod (depends on the WAF rule `ps-block-api-direct`; same dependency note as A-PS-66)

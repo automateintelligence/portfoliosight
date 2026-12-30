@@ -9,10 +9,35 @@
     "good_through": "2012-12-12",
     "since": "2026-12-24"
   },
+  "AAMI": {
+    "note": "price error under repair",
+    "good_through": "2017-03-14",
+    "since": "2026-12-30"
+  },
+  "AAMTF": {
+    "note": "price error under repair",
+    "good_through": "2020-09-11",
+    "since": "2026-12-30"
+  },
   "AARTY": {
     "note": "price error under repair",
     "good_through": "2022-05-18",
     "since": "2026-12-24"
+  },
+  "AAUGD": {
+    "note": "price error under repair",
+    "good_through": "2026-01-29",
+    "since": "2026-12-30"
+  },
+  "AAUGF": {
+    "note": "price error under repair",
+    "good_through": "2025-01-08",
+    "since": "2026-12-30"
+  },
+  "AAVMY": {
+    "note": "price error under repair",
+    "good_through": "2020-04-23",
+    "since": "2026-12-30"
   },
   "ACAN": {
     "note": "prices not checked yet",
@@ -34,10 +59,50 @@
     "good_through": "2026-02-26",
     "since": "2026-12-29"
   },
+  "AFG": {
+    "note": "price error under repair",
+    "good_through": "2026-10-16",
+    "since": "2026-12-30"
+  },
+  "APD": {
+    "note": "price error under repair",
+    "good_through": "1995-01-02",
+    "since": "2026-12-30"
+  },
+  "B": {
+    "note": "price error under repair",
+    "good_through": "2008-11-24",
+    "since": "2026-12-30"
+  },
+  "BABA": {
+    "note": "price error under repair",
+    "good_through": "2024-06-12",
+    "since": "2026-12-30"
+  },
+  "BBWI": {
+    "note": "price error under repair",
+    "good_through": "2021-08-02",
+    "since": "2026-12-30"
+  },
   "CHRW": {
     "note": "price error under repair",
     "good_through": "1997-10-14",
     "since": "2026-12-24"
+  },
+  "COLB": {
+    "note": "price error under repair",
+    "good_through": "2018-12-27",
+    "since": "2026-12-30"
+  },
+  "COST": {
+    "note": "price error under repair",
+    "good_through": "2026-10-23",
+    "since": "2026-12-30"
+  },
+  "COTY": {
+    "note": "price error under repair",
+    "good_through": "2013-10-08",
+    "since": "2026-12-30"
   },
   "CTVA": {
     "note": "price error under repair",
@@ -49,10 +114,25 @@
     "good_through": "2026-05-06",
     "since": "2026-11-26"
   },
+  "DD": {
+    "note": "price error under repair",
+    "good_through": "2019-04-24",
+    "since": "2026-12-30"
+  },
+  "DOV": {
+    "note": "price error under repair",
+    "good_through": "1995-01-02",
+    "since": "2026-12-30"
+  },
   "ENS": {
     "note": "price error under repair",
     "good_through": "2004-07-29",
     "since": "2026-12-24"
+  },
+  "FNF": {
+    "note": "price error under repair",
+    "good_through": "2005-10-13",
+    "since": "2026-12-30"
   },
   "HUN": {
     "note": "price error under repair",
@@ -64,19 +144,84 @@
     "good_through": "2018-12-28",
     "since": "2026-12-23"
   },
+  "IBKR": {
+    "note": "price error under repair",
+    "good_through": "2007-05-03",
+    "since": "2026-12-30"
+  },
   "IP": {
     "note": "price error under repair",
     "good_through": "1995-01-02",
     "since": "2026-12-27"
+  },
+  "JEF": {
+    "note": "price error under repair",
+    "good_through": "2023-01-13",
+    "since": "2026-12-30"
+  },
+  "KMB": {
+    "note": "price error under repair",
+    "good_through": "2008-09-02",
+    "since": "2026-12-30"
   },
   "KR": {
     "note": "price error under repair",
     "good_through": "2022-10-20",
     "since": "2026-12-23"
   },
+  "MAS": {
+    "note": "price error under repair",
+    "good_through": "1998-07-13",
+    "since": "2026-12-30"
+  },
+  "MLI": {
+    "note": "price error under repair",
+    "good_through": "2022-09-07",
+    "since": "2026-12-30"
+  },
+  "MUR": {
+    "note": "price error under repair",
+    "good_through": "2008-11-11",
+    "since": "2026-12-30"
+  },
+  "OKE": {
+    "note": "price error under repair",
+    "good_through": "2008-10-28",
+    "since": "2026-12-30"
+  },
+  "SLGN": {
+    "note": "price error under repair",
+    "good_through": "2008-11-25",
+    "since": "2026-12-30"
+  },
   "STNE": {
     "note": "price error under repair",
     "good_through": "2026-03-24",
     "since": "2026-11-26"
+  },
+  "TME": {
+    "note": "price error under repair",
+    "good_through": "2025-04-02",
+    "since": "2026-12-30"
+  },
+  "TPL": {
+    "note": "price error under repair",
+    "good_through": "2024-02-28",
+    "since": "2026-12-30"
+  },
+  "UVXY": {
+    "note": "price error under repair",
+    "good_through": "2011-10-03",
+    "since": "2026-12-30"
+  },
+  "VLO": {
+    "note": "price error under repair",
+    "good_through": "2008-11-06",
+    "since": "2026-12-30"
+  },
+  "YUM": {
+    "note": "price error under repair",
+    "good_through": "1997-09-16",
+    "since": "2026-12-30"
   }
 }

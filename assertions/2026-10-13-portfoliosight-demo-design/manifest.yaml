@@ -509,7 +509,7 @@ assertions:
     level: spec
     kind: contract
   - id: A-PS-66
-    claim: "A headerless, cookieless request to / and to /api/presets receives HTTP 403 with cf-mitigated: challenge from the enabled rule ps-challenge-site, and the same requests with the x-ps-gate header receive neither the challenge nor the preview page."
+    claim: "Without the x-ps-gate header, a request to /api/presets or an app file, every POST, the request form included, and /, /pricing and the two landing pictures with a login cookie receive HTTP 403 with cf-mitigated: challenge from the enabled rule ps-challenge-site, whose expression is exactly the approved one; only GET and HEAD of those four addresses without a login are open, with no app page and no data; with the header / and /api/presets receive neither the challenge nor the preview page."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_66_edge_challenge_site.py"
     setup: ""
     teardown: ""
