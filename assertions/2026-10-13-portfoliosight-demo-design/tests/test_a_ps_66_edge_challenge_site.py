@@ -4,10 +4,11 @@ Claim: without the `x-ps-gate` header, a request to the API or an app file, ever
 too), and a public address with a login cookie receive HTTP 403 with `cf-mitigated: challenge`. Only
 `GET` and `HEAD` of `/`, `/pricing` and the two landing pictures without a login are open (owner,
 PS-UI-Q17, 2026-12-30), and they carry no app page and no data. The live rule is exactly the approved
-one. With the header, `/` and `/api/presets` receive neither the challenge nor the preview page.
+one. With the header, and for the data also the live checks' test login, `/` and `/api/presets`
+receive neither the challenge nor the preview page.
 
-Runs from the laptop against production with the standard library only. Needs `PS_GATE_SECRET`
-and `CLOUDFLARE_API_TOKEN` in the environment; a missing variable is a failure naming it.
+Runs from the laptop against production with the standard library only. Needs `PS_GATE_SECRET`,
+`PS_ACCESS_CLIENT_ID`, `PS_ACCESS_CLIENT_SECRET` and `CLOUDFLARE_API_TOKEN` in the environment; a missing variable is a failure naming it.
 
 Dependency: the WAF custom rule `ps-challenge-site` (spec 9.4). It is looked up through the
 Cloudflare rulesets API; an authentication/permission error there fails with `BLOCKED:`.
@@ -18,7 +19,7 @@ Pinned interface (the product must provide exactly this):
   `x-ps-gate` header;
 - `GET /` with the header: 200, an HTML document that carries `chart-canvas` or a `<title>`
   containing "PortfolioSight", no `cf-mitigated` header, no "private preview" text;
-- `GET /api/presets` with the header: 200 JSON with a `presets` list.
+- `GET /api/presets` with the header and the test login: 200 JSON with a `presets` list.
 """
 
 from __future__ import annotations
@@ -41,6 +42,8 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chr
 MAX_BODY = 8 * 1024 * 1024
 SECRET_NAMES = (
     "PS_GATE_SECRET",
+    "PS_ACCESS_CLIENT_ID",
+    "PS_ACCESS_CLIENT_SECRET",
     "CLOUDFLARE_API_TOKEN",
     "PS_SHARE_TEST_RECIPIENT",
     "CLOUDFLARE_R2_SECRET_ACCESS_KEY",
@@ -68,6 +71,15 @@ def _env(name: str, blocked: bool = False) -> str:
             pytrace=False,
         )
     return value
+
+
+def _signed_in(secret: str) -> dict[str, str]:
+    """The key and the live checks' test login: since the tester login the data needs both."""
+    return {
+        "x-ps-gate": secret,
+        "CF-Access-Client-Id": _env("PS_ACCESS_CLIENT_ID"),
+        "CF-Access-Client-Secret": _env("PS_ACCESS_CLIENT_SECRET"),
+    }
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -348,7 +360,7 @@ def test_a_ps_66_with_the_header_neither_challenge_nor_preview():
     )
 
     api = _reached(
-        _http("GET", SITE + "/api/presets", {"x-ps-gate": secret, "Accept": "application/json"}),
+        _http("GET", SITE + "/api/presets", {**_signed_in(secret), "Accept": "application/json"}),
         "GET /api/presets with the header",
     )
     assert api.status == 200, f"GET /api/presets with the header: status {api.status}"

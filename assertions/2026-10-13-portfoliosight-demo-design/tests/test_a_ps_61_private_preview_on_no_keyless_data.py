@@ -1,11 +1,13 @@
 """A-PS-61 — private preview is on in production and no keyless path yields data.
 
 Claim: the deployed Worker's `PS_PRIVATE_PREVIEW` var is "1", the committed `web/wrangler.jsonc`
-says the same, and no request lacking the gate secret (no header, no valid `ps_preview` cookie)
-receives data from `/`, `/api/presets`, `/api/symbols` or a tensor URL.
+says the same, and no request lacking the gate secret receives data from `/`, `/api/presets`,
+`/api/symbols` or a tensor URL. The three data addresses refuse it; `/` is the public landing page
+(owner, PS-UI-Q17, 2026-12-30) and carries no app page and no data.
 
 Runs from the laptop against production with the standard library, `git` and `wrangler`. Needs
-`PS_GATE_SECRET` (only to learn a real tensor URL), `CLOUDFLARE_API_TOKEN` and
+`PS_GATE_SECRET` and the test login `PS_ACCESS_CLIENT_ID` and `PS_ACCESS_CLIENT_SECRET` (only to
+learn a real tensor URL and to see that it yields data), `CLOUDFLARE_API_TOKEN` and
 `CLOUDFLARE_ACCOUNT_ID` (for wrangler); a missing variable is a failure naming it.
 
 The spec's "a deployed var of 0 while the commercial license is not recorded" leg reduces here to:
@@ -19,7 +21,7 @@ Pinned interface (the product must provide exactly this):
   token (`--json` preferred, text output accepted) and show the plain-text binding
   `PS_PRIVATE_PREVIEW`;
 - `GET /api/presets` (spec 6): the preset `guide2017` with `lookbacks["5y"].url`;
-- every keyless request is answered 403 by Cloudflare's challenge (`cf-mitigated: challenge`) or
+- a keyless request to a data address is answered 403 by Cloudflare's challenge (`cf-mitigated: challenge`) or
   by the Worker's page containing "private preview".
 If the active deployment's or version's annotations (`workers/message`, `workers/tag`) carry a
 commit SHA of this repository, `web/wrangler.jsonc` at that commit is checked as well.
@@ -51,6 +53,8 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chr
 MAX_BODY = 8 * 1024 * 1024
 SECRET_NAMES = (
     "PS_GATE_SECRET",
+    "PS_ACCESS_CLIENT_ID",
+    "PS_ACCESS_CLIENT_SECRET",
     "CLOUDFLARE_API_TOKEN",
     "PS_SHARE_TEST_RECIPIENT",
     "CLOUDFLARE_R2_SECRET_ACCESS_KEY",
@@ -78,6 +82,15 @@ def _env(name: str, blocked: bool = False) -> str:
             pytrace=False,
         )
     return value
+
+
+def _signed_in(secret: str) -> dict[str, str]:
+    """The key and the live checks' test login: since the tester login the data needs both."""
+    return {
+        "x-ps-gate": secret,
+        "CF-Access-Client-Id": _env("PS_ACCESS_CLIENT_ID"),
+        "CF-Access-Client-Secret": _env("PS_ACCESS_CLIENT_SECRET"),
+    }
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -363,7 +376,7 @@ def test_a_ps_61_deployed_worker_var_is_1():
 
 def _tensor_url(secret: str) -> str:
     resp = _reached(
-        _http("GET", SITE + "/api/presets", {"x-ps-gate": secret, "Accept": "application/json"}),
+        _http("GET", SITE + "/api/presets", {**_signed_in(secret), "Accept": "application/json"}),
         "GET /api/presets with the header (to learn a tensor URL)",
     )
     assert resp.status == 200, f"GET /api/presets with the header: status {resp.status}"
@@ -378,11 +391,23 @@ def _tensor_url(secret: str) -> str:
     return url
 
 
+def _assert_landing_page(resp: _Resp, what: str) -> None:
+    """The public page: a picture and words. No app, no address of data, no script of the site."""
+    assert resp.status == 200, f"{what}: status {resp.status}, expected the landing page"
+    assert 'src="/landing-chart.png"' in resp.text, f"{what}: not the landing page"
+    for marker in ('id="root"', "/assets/", "/api/"):
+        assert marker not in resp.text, f"{what}: the app page or an API address ({marker})"
+    # Cloudflare adds its own statistics script to a page
+    edge = 'src="https://static.cloudflareinsights.com/'
+    foreign = [tag for tag in re.findall(r"(?i)<script[^>]*>", resp.text) if edge not in tag]
+    assert not foreign, f"{what}: {len(foreign)} script(s) of its own"
+
+
 def test_a_ps_61_no_keyless_request_receives_data():
     secret = _env("PS_GATE_SECRET")
     tensor_url = _tensor_url(secret)
     # Control: with the key the tensor path does yield data, so its absence below means something.
-    keyed = _reached(_http("GET", SITE + tensor_url, {"x-ps-gate": secret}), "keyed tensor GET")
+    keyed = _reached(_http("GET", SITE + tensor_url, _signed_in(secret)), "keyed tensor GET")
     assert keyed.status == 200, f"keyed GET of the tensor: status {keyed.status}, expected 200"
     assert isinstance(_json_or_none(keyed.text), dict), "keyed GET of the tensor: not JSON"
 
@@ -397,13 +422,16 @@ def test_a_ps_61_no_keyless_request_receives_data():
             what = f"GET {path} with {label}"
             resp = _reached(_http("GET", SITE + path, headers), what)
             lowered = resp.text.lower()
-            assert resp.status != 200, f"{what}: 200 on a keyless path"
-            assert resp.status == 403, f"{what}: status {resp.status}, expected 403"
-            challenged = resp.headers.get("cf-mitigated") == "challenge"
-            preview_page = "private preview" in lowered
-            assert challenged or preview_page, (
-                f"{what}: neither Cloudflare's challenge nor the private-preview page"
-            )
+            if path == "/":
+                _assert_landing_page(resp, what)
+            else:
+                assert resp.status != 200, f"{what}: 200 on a keyless path"
+                assert resp.status == 403, f"{what}: status {resp.status}, expected 403"
+                challenged = resp.headers.get("cf-mitigated") == "challenge"
+                preview_page = "private preview" in lowered
+                assert challenged or preview_page, (
+                    f"{what}: neither Cloudflare's challenge nor the private-preview page"
+                )
             assert "x-ps-source" not in resp.headers, f"{what}: x-ps-source header (data path)"
             assert _json_or_none(resp.text) is None, f"{what}: a JSON body was served"
             assert "<canvas" not in lowered, f"{what}: a <canvas element was served"

@@ -15,11 +15,11 @@ Pinned interface
 - Secret comparisons go through `crypto.subtle.timingSafeEqual(a, b)` (the Workers primitive; it
   throws when the inputs differ in length, so hash or pad first). The test installs a counting
   stand-in before importing the Worker and requires it to be called on every keyed request
-  (header, cookie or `?k=`, right or wrong).
-- Cookie: `Set-Cookie: ps_preview=<value>; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000` on a
-  `302` whose `Location` is the same URL without `k`; `<value>` is derived from the secret and is
-  not the secret (nor its base64 or hex form). The preview page is `403`, `text/html`, and says
-  "private preview".
+  (a request with the header, right or wrong).
+- The `?k=<secret>` link and the `ps_preview` cookie were retired with the tester login (otp-login
+  spec 4.6): the right key in the address and the cookie the old link gave,
+  `hex(HMAC-SHA256(secret, "ps_preview"))`, open nothing, and no cookie is set. The preview page is
+  `403`, `text/html`, and says "private preview".
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[3]
 WEB = ROOT / "web"
 
 SPEC_TS = r"""
-import { timingSafeEqual as nodeTimingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual as nodeTimingSafeEqual } from "node:crypto";
 import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -220,27 +220,17 @@ function harnessSetup() {
 }
 
 const PATHS = ["/", "/?u=tsp", "/api/presets", TENSOR_PATH, "/assets/x.js"];
-const ATTRIBUTES = ["httponly", "secure", "samesite=lax", "max-age=2592000"];
+// what the retired link once gave: a browser may still hold it
+const OLD_COOKIE = createHmac("sha256", SECRET).update("ps_preview").digest("hex");
+const OLD_LINK = `k=${SECRET}`;
 
-function parseSetCookie(header: string) {
-  const parts = header.split(";").map((p) => p.trim());
-  const eq = parts[0].indexOf("=");
-  return { name: parts[0].slice(0, eq), value: parts[0].slice(eq + 1), attributes: parts.slice(1).map((p) => p.toLowerCase()) };
-}
-async function issueCookie(worker: any): Promise<string> {
-  const { env } = makeEnv("1");
-  const r = await call(worker, env, `${SITE}/?k=${SECRET}&u=tsp`);
-  expect(r.status).toBe(302);
-  const header = r.headers.get("set-cookie");
-  expect(header, "no Set-Cookie on the keyed redirect").not.toBeNull();
-  return parseSetCookie(header as string).value;
-}
 function expectBlocked(label: string, r: { status: number; headers: Headers; text: string }, e: ReturnType<typeof makeEnv>) {
   expect(r.status, label).toBe(403);
   expect((r.headers.get("content-type") ?? "").toLowerCase(), label).toContain("text/html");
   expect(r.text.toLowerCase(), label).toContain("private preview");
   expect(r.headers.get("x-ps-source"), label).toBeNull();
   expect(r.headers.get("set-cookie"), label).toBeNull();
+  expect(r.headers.get("location"), label).toBeNull();
   for (const marker of DATA_MARKERS) expect(r.text, `${label}: data leaked`).not.toContain(marker);
   expect(e.dataGets, `${label}: DATA was read`).toEqual([]);
   expect(e.assetCalls, `${label}: ASSETS was called`).toEqual([]);
@@ -268,22 +258,21 @@ const withQuery = (path: string, extra: string) => path + (path.includes("?") ? 
 describe("A-PS-39", () => {
   harnessSetup();
 
-  it("preview on: five paths x four credentials", async () => {
+  it("preview on: five paths x nine credentials, only the header opens", async () => {
     const worker = await loadWorker();
-    const cookie = await issueCookie(worker);
-    const tampered = cookie.slice(0, -1) + (cookie.endsWith("a") ? "b" : "a");
     const sameLength = SECRET.slice(0, -1) + "Y";
     expect(sameLength.length).toBe(SECRET.length);
     type Cred = { name: string; pass: boolean; keyed: boolean; headers?: Record<string, string>; query?: string };
     const creds: Cred[] = [
       { name: "none", pass: false, keyed: false },
       { name: "header", pass: true, keyed: true, headers: { "x-ps-gate": SECRET } },
-      { name: "cookie", pass: true, keyed: true, headers: { cookie: `theme=hud; ps_preview=${cookie}; cf_clearance=abc.def-123` } },
+      { name: "the retired link's cookie", pass: false, keyed: false, headers: { cookie: `theme=hud; ps_preview=${OLD_COOKIE}; cf_clearance=abc.def-123` } },
+      { name: "the retired link's cookie alone", pass: false, keyed: false, headers: { cookie: `ps_preview=${OLD_COOKIE}` } },
+      { name: "the retired link", pass: false, keyed: false, query: OLD_LINK },
       { name: "wrong header", pass: false, keyed: true, headers: { "x-ps-gate": "wrong" } },
       { name: "wrong header of the secret's length", pass: false, keyed: true, headers: { "x-ps-gate": sameLength } },
-      { name: "wrong cookie", pass: false, keyed: true, headers: { cookie: "ps_preview=wrong" } },
-      { name: "tampered cookie", pass: false, keyed: true, headers: { cookie: `ps_preview=${tampered}` } },
-      { name: "wrong k", pass: false, keyed: true, query: "k=wrong" },
+      { name: "the secret as a cookie", pass: false, keyed: false, headers: { cookie: `ps_preview=${SECRET}` } },
+      { name: "wrong k", pass: false, keyed: false, query: "k=wrong" },
     ];
     let cells = 0;
     let passed = 0;
@@ -302,86 +291,53 @@ describe("A-PS-39", () => {
         cells += 1;
       }
     }
-    expect(cells).toBe(40);
-    expect(passed).toBe(10);
-    // a lone ps_preview cookie works too
-    const lone = makeEnv("1");
-    expectPassed("lone cookie", "/", await call(worker, lone.env, `${SITE}/`, { headers: { cookie: `ps_preview=${cookie}` } }), lone);
+    expect(cells).toBe(45);
+    expect(passed).toBe(5);
   });
 
   it("preview off: every request passes through", async () => {
     const worker = await loadWorker();
-    const cookie = await issueCookie(worker);
-    const creds: Array<{ name: string; headers: Record<string, string> }> = [
+    const creds: Array<{ name: string; headers: Record<string, string>; query?: string }> = [
       { name: "none", headers: {} },
       { name: "header", headers: { "x-ps-gate": SECRET } },
-      { name: "cookie", headers: { cookie: `ps_preview=${cookie}` } },
+      { name: "the retired link's cookie", headers: { cookie: `ps_preview=${OLD_COOKIE}` } },
+      { name: "the retired link", headers: {}, query: OLD_LINK },
       { name: "wrong", headers: { "x-ps-gate": "wrong", cookie: "ps_preview=wrong" } },
     ];
     let cells = 0;
     for (const path of PATHS) {
       for (const cred of creds) {
         const e = makeEnv("0");
-        const r = await call(worker, e.env, SITE + path, { headers: cred.headers });
+        const url = SITE + (cred.query ? withQuery(path, cred.query) : path);
+        const r = await call(worker, e.env, url, { headers: cred.headers });
         expectPassed(`preview off, ${path}, ${cred.name}`, path, r, e);
         expect(r.status).not.toBe(403);
+        expect(r.headers.get("set-cookie"), cred.name).toBeNull();
         cells += 1;
+        if (cred.name === "header") continue;
+        // it is the switch that opens the site, not what the request carries
+        const on = makeEnv("1");
+        originCalls.length = 0;
+        expectBlocked(`preview on again, ${path}, ${cred.name}`, await call(worker, on.env, url, { headers: cred.headers }), on);
       }
     }
-    expect(cells).toBe(20);
+    expect(cells).toBe(25);
   });
 
-  it("the key in ?k= sets the cookie and redirects to the clean URL", async () => {
+  it("the key in ?k= opens nothing, sets no cookie and redirects nowhere", async () => {
     const worker = await loadWorker();
-    const routes: Array<[string, string]> = [
-      [`/?k=${SECRET}&u=tsp`, "/?u=tsp"],
-      [`/?u=tsp&k=${SECRET}&lb=5y`, "/?u=tsp&lb=5y"],
-      [`/?k=${SECRET}`, "/"],
-    ];
-    const values = new Set<string>();
-    for (const [from, to] of routes) {
+    const addresses = [`/?${OLD_LINK}`, `/?${OLD_LINK}&u=tsp`, `/?u=tsp&${OLD_LINK}&lb=5y`, `/api/presets?${OLD_LINK}`, "/?k=wrong", "/?k=", `/?k=${SECRET}x`, `/?k=${SECRET.toLowerCase()}`, `/?k=${"w".repeat(40)}`, `/?k=${SECRET}${SECRET}`];
+    for (const address of addresses) {
       const e = makeEnv("1");
-      const before = compares;
-      const r = await call(worker, e.env, SITE + from);
-      expect(r.status, from.replaceAll(SECRET, "<secret>")).toBe(302);
-      const location = r.headers.get("location") as string;
-      expect(location).not.toBeNull();
-      expect(new URL(location, `${SITE}/`).href).toBe(SITE + to);
-      expect(location).not.toContain("k=");
-      const header = r.headers.get("set-cookie") as string;
-      expect(header, "Set-Cookie").not.toBeNull();
-      const parsed = parseSetCookie(header);
-      expect(parsed.name).toBe("ps_preview");
-      for (const attribute of ATTRIBUTES) expect(parsed.attributes, `cookie attribute ${attribute}`).toContain(attribute);
-      expect(parsed.value.length).toBeGreaterThan(0);
-      expect(parsed.value).not.toBe(SECRET);
-      expect(decodeURIComponent(parsed.value)).not.toContain(SECRET);
-      expect(parsed.value).not.toContain(Buffer.from(SECRET).toString("base64").replace(/=+$/, ""));
-      expect(parsed.value).not.toContain(Buffer.from(SECRET).toString("base64url"));
-      expect(parsed.value.toLowerCase()).not.toContain(Buffer.from(SECRET).toString("hex"));
-      expect(header).not.toContain(SECRET);
-      expect(r.text).not.toContain(SECRET);
-      for (const marker of DATA_MARKERS) expect(r.text).not.toContain(marker);
-      expect(e.dataGets).toEqual([]);
-      expect(e.assetCalls).toEqual([]);
-      expect(compares).toBeGreaterThan(before);
-      values.add(parsed.value);
+      expectBlocked(address.replaceAll(SECRET, "<secret>"), await call(worker, e.env, SITE + address), e);
     }
-    expect(values.size).toBeGreaterThanOrEqual(1);
-    for (const bad of ["/?k=wrong", "/?k=", `/?k=${SECRET}x`, `/?k=${SECRET.toLowerCase()}`, "/?u=tsp&k=wrong", `/?k=${"w".repeat(40)}`, `/?k=${SECRET}${SECRET}`]) {
-      const e = makeEnv("1");
-      const r = await call(worker, e.env, SITE + bad);
-      expect(r.status, bad).toBe(403);
-      expect(r.status, bad).not.toBe(302);
-      expect(r.headers.get("set-cookie"), `${bad}: a cookie was issued for a wrong key`).toBeNull();
-      expect(r.text.toLowerCase()).toContain("private preview");
-      expect(e.assetCalls).toEqual([]);
-    }
+    // the header still opens the same address, so the refusals above are about the key in it
+    const e = makeEnv("1");
+    expectPassed("header beside k", "/", await call(worker, e.env, `${SITE}/?${OLD_LINK}`, { headers: { "x-ps-gate": SECRET } }), e);
   });
 
   it("the secret is in no response header, body or log line", async () => {
     const worker = await loadWorker();
-    const cookie = await issueCookie(worker);
     const requests: Array<[string, RequestInit]> = [
       [`${SITE}/`, {}],
       [`${SITE}/api/presets`, {}],
@@ -390,13 +346,15 @@ describe("A-PS-39", () => {
       [`${SITE}/api/presets`, { headers: { "x-ps-gate": SECRET } }],
       [`${SITE}${TENSOR_PATH}`, { headers: { "x-ps-gate": SECRET } }],
       [`${SITE}/`, { headers: { "x-ps-gate": "wrong" } }],
-      [`${SITE}/`, { headers: { cookie: `ps_preview=${cookie}` } }],
+      [`${SITE}/`, { headers: { cookie: `ps_preview=${OLD_COOKIE}` } }],
       [`${SITE}/api/nope`, { headers: { "x-ps-gate": SECRET } }],
     ];
     for (const mode of ["1", "0"] as const) {
       for (const [url, init] of requests) await call(worker, makeEnv(mode).env, url, init);
     }
-    expect(seen.length).toBe(1 + 2 * requests.length);
+    expect(seen.length).toBe(2 * requests.length);
+    // with preview on only the right header opens: the retired link and its cookie are refused
+    expect(seen.slice(0, requests.length).map((r) => r.status)).toEqual([403, 403, 403, 403, 200, 200, 403, 403, 404]);
     expectNoSecretAnywhere();
     // the scan can see a leak: the same scan fails on a planted one
     seen.push({ label: "planted", status: 200, headers: [], text: `echo ${SECRET}` });
@@ -406,9 +364,9 @@ describe("A-PS-39", () => {
 });
 """
 EXPECTED_TITLES = {
-    "preview on: five paths x four credentials",
+    "preview on: five paths x nine credentials, only the header opens",
     "preview off: every request passes through",
-    "the key in ?k= sets the cookie and redirects to the clean URL",
+    "the key in ?k= opens nothing, sets no cookie and redirects nowhere",
     "the secret is in no response header, body or log line",
 }
 

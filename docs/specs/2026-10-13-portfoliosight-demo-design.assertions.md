@@ -167,8 +167,8 @@ why it is load-bearing.
 - **A-PS-38 — share validators, the fixed template and the caps.** (S18, F15, §9.3) The one outbound
   channel; a link in any of the four themes is sent, any other theme refused.
 - **A-PS-39 — the private-preview gate.** (M3 as reworded, §9.6) No key → 403 page without data;
-  header passes; `?k=` sets the cookie and redirects; wrong key refused; preview off passes
-  through; the secret is never echoed.
+  header passes; the retired `?k=` link and its cookie open nothing; wrong key refused; preview off
+  passes through; the secret is never echoed.
 - **A-PS-40 — the Worker's routing surface is exactly §9.3.** (M4, M10, §9.3) Host check, R2 reads,
   origin forwarding with the gate header (tensor miss, `POST /api/tensors`, `POST /api/range`,
   `GET /api/health`), share, assets, nothing else.
@@ -283,10 +283,8 @@ why it is load-bearing.
   on", but no field or header carries the preview state to the browser. A-PS-38 asserts the dialog
   behaviour against a client-side flag and leaves the transport to the build; the plan should name
   it (a response header on `/api/*` or a field in `/api/health` are the obvious choices).
-- **The `ps_preview` cookie value.** §9.6 says the key is "never logged or echoed". A-PS-39 reads
-  that as: the raw secret must not appear in any response header or body, so the cookie value must
-  be derived (for example an HMAC of the secret), not the secret itself. If the owner intended the
-  cookie to carry the secret, loosen A-PS-39's must-not-contain for the `Set-Cookie` header only.
+- **The `ps_preview` cookie value.** Settled: the link and its cookie were retired with the tester
+  login (2026-12-27). A-PS-39 demands that they open nothing.
 - **DoD 12's four tickers.** `VOO, BND, VNQ, SGOV` are only buildable once served. A-PS-62 picks
   four served symbols from `/api/symbols` (preferring those four) so the check tracks the real
   catalog rather than a constant.
@@ -1107,28 +1105,26 @@ Phase 3 · unit (vitest over `web/worker/share.ts`)
 
 ### A-PS-39 — the private-preview gate
 Phase 3 · unit (vitest over `web/worker/index.ts` with mocked bindings)
-- **Claim.** With `PS_PRIVATE_PREVIEW = "1"`: a request with neither the `x-ps-gate` header nor a
-  valid `ps_preview` cookie receives `403` and the static preview page for every path, including
-  `/api/*`, with no data; the header equal to the secret passes through; `GET /?k=<secret>`
-  responds `302` to the same URL without `k`, setting `ps_preview` with `HttpOnly; Secure;
-  SameSite=Lax; Max-Age=2592000`; a wrong `k` or wrong header gets `403` with no cookie; a valid
-  cookie passes; the comparison uses a constant-time primitive; the secret appears in no response
-  header, body or log line. With `PS_PRIVATE_PREVIEW = "0"` every request passes through.
+- **Claim.** With `PS_PRIVATE_PREVIEW = "1"`: a request without the right `x-ps-gate` header receives
+  `403` and the static preview page for every path, including `/api/*`, with no data, no cookie and no
+  redirect. That holds for the retired link `/?k=<secret>` and for the `ps_preview` cookie it once gave
+  (retired with the tester login, otp-login spec 4.6). The header equal to the secret passes through;
+  the comparison uses a constant-time primitive; the secret appears in no response header, body or log
+  line. With `PS_PRIVATE_PREVIEW = "0"` every request passes through.
 - **Setup.** Mocked `env` (`PS_GATE_SECRET = "ZZ-SENTINEL-ZZ"`, `DATA` with `meta/current.json`
   and a presets body, `ASSETS` returning a marker page, `API_ORIGIN` fetch mocked); the Worker's
   timing-safe compare wrapped by a counter; console captured.
-- **Observation.** Preview on: `/`, `/?u=tsp`, `/api/presets`, `/api/tensors/…`, `/assets/x.js`
-  without key → 403, body contains "private preview", `content-type: text/html`, **no**
-  `x-ps-source` header, no presets JSON, `ASSETS`/`DATA`/origin fetch not called;
-  `/?k=ZZ-SENTINEL-ZZ&u=tsp` → 302, `Location` is `/?u=tsp`, `Set-Cookie` has the four
-  attributes and a name `ps_preview`; the cookie's value is **not** the secret and the response
-  contains no `ZZ-SENTINEL-ZZ` anywhere; `/?k=wrong` → 403, no `Set-Cookie`; a request with the
-  issued cookie → the marker page; with the header → the marker page and `/api/presets` returns
-  the presets JSON with `x-ps-source: r2`; the compare counter > 0 on every keyed request. Preview
-  off: `/` without anything → the marker page; `/api/presets` → the JSON. Captured console output
-  never contains the secret. **Must-not-contain:** data on any keyless path while preview is on;
-  the secret in any header, body or log; a cookie issued for a wrong key. Fail = any.
-- **Kind.** property (five paths × four credentials × two modes).
+- **Observation.** Preview on: `/`, `/?u=tsp`, `/api/presets`, `/api/tensors/…`, `/assets/x.js` with
+  no credential, a wrong header, the right key as `?k=`, a wrong `k`, the cookie the old link gave
+  (`hex(HMAC-SHA256(secret, "ps_preview"))`) or the secret as that cookie → 403, body contains "private
+  preview", `content-type: text/html`, **no** `x-ps-source`, `Set-Cookie` or `Location` header, no
+  presets JSON, `ASSETS`/`DATA`/origin fetch not called; with the header → the marker page, and
+  `/api/presets` returns the presets JSON with `x-ps-source: r2`; the compare counter > 0 on every
+  request with the header. Preview off: `/` without anything → the marker page; `/api/presets` → the
+  JSON; the same requests with preview on again → 403. Captured console output never contains the
+  secret. **Must-not-contain:** data on any path without the header while preview is on; the secret in
+  any header, body or log; any `ps_preview` cookie. Fail = any.
+- **Kind.** property (five paths × nine credentials; five paths × five credentials with preview off).
 
 ### A-PS-40 — the Worker's routing surface is exactly §9.3
 Phase 3 · unit (vitest with mocked bindings; requests carry the gate header)
@@ -1584,8 +1580,8 @@ Phase 4 · prod (depends on the WAF rule `ps-challenge-site`, which the build cr
   request form included, and a public address with a login cookie receive HTTP 403 with
   `cf-mitigated: challenge`. Only `GET` and `HEAD` of `/`, `/pricing` and the two landing pictures
   without a login are open (owner, PS-UI-Q17, 2026-12-30), and they carry no app page and no data. The
-  live rule is exactly the approved one. With the header, `/` and `/api/presets` receive neither the
-  challenge nor the preview page.
+  live rule is exactly the approved one. With the header, and for the data also the live checks' test
+  login, `/` and `/api/presets` receive neither the challenge nor the preview page.
 - **Setup.** A cookieless HTTP client (no Playwright context reuse); the zone's rulesets listed
   through the Cloudflare API with the token to confirm the rule exists and is enabled (this is
   the dependency check, recorded in the test output).
@@ -1636,18 +1632,20 @@ Phase 4 · prod (depends on the rate-limiting rule `ps-tensor-post`; same depend
 Phase 5 · prod + static
 - **Claim.** The deployed Worker's `PS_PRIVATE_PREVIEW` var is `"1"`, the committed
   `web/wrangler.jsonc` at the deployed SHA says the same, and no request lacking the gate secret
-  (without the header, without a `ps_preview` cookie) receives data from `/`, `/api/presets`,
-  `/api/symbols` or a tensor URL.
+  receives data from `/`, `/api/presets`, `/api/symbols` or a tensor URL. The three data addresses
+  refuse it; `/` is the public landing page (owner, PS-UI-Q17, 2026-12-30), without the app or data.
 - **Setup.** `wrangler versions view <active version id>` (from `wrangler deployments list`) run
   from `web/` with the account token; the repo at the SHA the Worker reports (or the deploy
   log's SHA); a cookieless client. Note from §0: with the WAF rule in front, a headerless
   request gets the challenge, so the preview page itself is observed at the unit level
   (A-PS-39) and by the owner in H-PS-01; this assertion checks the var and the absence of data.
 - **Observation.** The versions output lists `PS_PRIVATE_PREVIEW` with value `1`;
-  `wrangler.jsonc` `vars.PS_PRIVATE_PREVIEW == "1"`; each of the four keyless requests returns
-  403 with either `cf-mitigated: challenge` or a body containing "private preview", and in every
-  case **no** `x-ps-source` header, no JSON body, no `<canvas` or `chart-canvas` marker.
-  **Must-not-contain:** a 200 or any data on a keyless path; a deployed var of `0` while the
+  `wrangler.jsonc` `vars.PS_PRIVATE_PREVIEW == "1"`; each keyless request to one of the three data
+  addresses returns 403 with either `cf-mitigated: challenge` or a body containing "private preview";
+  `/` returns the landing page with its picture, no app file, no API address and no script but
+  Cloudflare's own; in every case **no** `x-ps-source` header, no JSON body, no `<canvas` or
+  `chart-canvas` marker. The control with the key and the live checks' test login receives the data.
+  **Must-not-contain:** a 200 on a keyless data address or any data on a keyless path; a deployed var of `0` while the
   commercial license is not recorded in the runbook. Fail = any.
 - **Kind.** property (four paths; config and live legs).
 

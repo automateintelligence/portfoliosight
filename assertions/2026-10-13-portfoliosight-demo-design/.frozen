@@ -217,9 +217,9 @@
       }
     },
     "A-PS-39": {
-      "entry": "be4a6f64b0afeaadf8a26ef644dc300535ae2f954bd4162b4b46252a190cfa9c",
+      "entry": "1a3f0eb961dc2e8e289b7ab84c3195d4be7afd5ecb20eac3eaafc750aae1d578",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_39_private_preview_gate.py": "58959fa5aa2195cff8ae14cee6a2ea30414d04d41d442fe2fb66519cfd2b4156"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_39_private_preview_gate.py": "3bed4b5c1dce5338ba66370e76506c358513255061da2bba9fe308e9af0efd74"
       }
     },
     "A-PS-40": {
@@ -349,9 +349,9 @@
       }
     },
     "A-PS-61": {
-      "entry": "51528934bec1c6dd5c7dde629dde5bec023eb50e44d67fe222412b0249291d3a",
+      "entry": "88334551f54801a678c3fd031a52509619b43f0e0a8eb3fb9071f2f25bee8fdc",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_61_private_preview_on_no_keyless_data.py": "c2316bdef68bfa226aa84d23e0de8d942c90f2ef7777d9600b3f6142a4feebb6"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_61_private_preview_on_no_keyless_data.py": "9a7a1f5e6093f4f281d28ea930c2d447775e7deb2a59083c62ea1bbeded38f78"
       }
     },
     "A-PS-62": {
@@ -379,9 +379,9 @@
       }
     },
     "A-PS-66": {
-      "entry": "f3bd07d1cae33f6a0dba045a6a470186784a11ebcca11a9f4a5a6414d8e810ce",
+      "entry": "3b314ce18793d155c2ebb63bea447259adc8154246f682d26ff4b8bdce2c41ee",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_66_edge_challenge_site.py": "f4adee956a387b939628fba3a86e1af19507c80d355a79c72cd444a3d0bc14f6"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_66_edge_challenge_site.py": "9b3655c817fd44354fdc4d3ada69ee0230a6c37d8cda2aecc06d8348d6ae8ec6"
       }
     },
     "A-PS-67": {
@@ -398,7 +398,7 @@
     }
   },
   "sources": {
-    "docs/specs/2026-10-13-portfoliosight-demo-design.assertions.md": "33bbd63ac6e7afdeb3e3903ba07c55c8506ecf5111af399c0e20f82b01af92d9"
+    "docs/specs/2026-10-13-portfoliosight-demo-design.assertions.md": "c3b7c181963728b355030b17f6c2525b438717b05ad8ec4cf034ba24797a4753"
   },
   "sources_via": "gate",
   "version": 1

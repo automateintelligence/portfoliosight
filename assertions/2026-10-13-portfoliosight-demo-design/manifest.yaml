@@ -293,7 +293,7 @@ assertions:
     level: spec
     kind: property
   - id: A-PS-39
-    claim: "With PS_PRIVATE_PREVIEW = 1 a request without the x-ps-gate header or a valid ps_preview cookie gets 403 and the static preview page on every path with no data, the header or cookie passes, GET /?k=<secret> redirects to the clean URL and sets the ps_preview cookie, a wrong key gets 403 and no cookie, the comparison is constant-time and the secret appears in no response header, body or log line; with PS_PRIVATE_PREVIEW = 0 every request passes through."
+    claim: "With PS_PRIVATE_PREVIEW = 1 a request without the right x-ps-gate header gets 403 and the static preview page on every path with no data, no cookie and no redirect, also with the retired link /?k=<secret> or the ps_preview cookie it once gave; the header passes, the comparison is constant-time and the secret appears in no response header, body or log line; with PS_PRIVATE_PREVIEW = 0 every request passes through."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_39_private_preview_gate.py"
     setup: ""
     teardown: ""
@@ -469,7 +469,7 @@ assertions:
     level: spec
     kind: example
   - id: A-PS-61
-    claim: "The deployed Worker's PS_PRIVATE_PREVIEW var is 1, the committed web/wrangler.jsonc says the same, and no request lacking the gate secret receives data from /, /api/presets, /api/symbols or a tensor URL."
+    claim: "The deployed Worker's PS_PRIVATE_PREVIEW var is 1, the committed web/wrangler.jsonc says the same, and no request lacking the gate secret receives data from /, /api/presets, /api/symbols or a tensor URL: the three data addresses refuse it, and / is the public landing page without the app or data."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_61_private_preview_on_no_keyless_data.py"
     setup: ""
     teardown: ""
@@ -509,7 +509,7 @@ assertions:
     level: spec
     kind: contract
   - id: A-PS-66
-    claim: "Without the x-ps-gate header, a request to /api/presets or an app file, every POST, the request form included, and /, /pricing and the two landing pictures with a login cookie receive HTTP 403 with cf-mitigated: challenge from the enabled rule ps-challenge-site, whose expression is exactly the approved one; only GET and HEAD of those four addresses without a login are open, with no app page and no data; with the header / and /api/presets receive neither the challenge nor the preview page."
+    claim: "Without the x-ps-gate header, a request to /api/presets or an app file, every POST, the request form included, and /, /pricing and the two landing pictures with a login cookie receive HTTP 403 with cf-mitigated: challenge from the enabled rule ps-challenge-site, whose expression is exactly the approved one; only GET and HEAD of those four addresses without a login are open, with no app page and no data; with the header, and for the data also the test login, / and /api/presets receive neither the challenge nor the preview page."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_66_edge_challenge_site.py"
     setup: ""
     teardown: ""
