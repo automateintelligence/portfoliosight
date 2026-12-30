@@ -183,7 +183,8 @@ docs, read 2026-12-05; corrected here on 2026-12-09, the earlier wording said "o
 and sends the browser back to the login page. Harmless for testers, who sign in again with a
 code. The Worker never sees that path. The link is shown only when the page knows the login is
 on (4.8). Since 2026-12-29 (owner) the same "Sign out" is also a button at the end of the top bar;
-below 1024 px it is at the end of the section buttons and stays in view when they scroll.
+below 1024 px it is at the end of the section buttons and stays in view when they scroll. While it
+shows, the look switch is one button at every width, to leave it room.
 
 ### 4.5 The Worker verifies every request (fail closed)
 

@@ -223,8 +223,9 @@ Owner's direction, 2026-12-29: a visitor uses the chart and sees the Stress test
   one, the starting mix. The figures follow the sliders.
 - **Missing history is never hidden.** A figure for only part of a mix is marked "part of the mix", and
   the full sentence of today is one click away. A mix that mostly did not exist still shows no number.
-- **Legend.** It is a row above the plot, under the axis title, so nothing on the chart is behind it. A
-  fund's ticker never covers the name of a line (owner, 2026-12-29).
+- **Legend.** It stays in the chart's top left corner. The risk axis starts further left when a line, a
+  dot or a ticker would be behind it, only as far as needed; it has no tick below 0%. A fund's ticker
+  never covers the name of a line (owner, 2026-12-29).
 - **Room.** The row of buttons under the chart goes away, and the chart gives up the rest of the height,
   never below its smallest size of today (330 px). "Historical math, not investment advice" stays on the
   first screen. On a laptop with a low screen the strip can still need a short scroll; screenshots at

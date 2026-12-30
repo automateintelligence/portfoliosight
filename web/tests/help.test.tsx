@@ -219,17 +219,16 @@ it("Pricing is in the top bar and in Help, and both open the pricing page", () =
   expect(link.closest("details")!.querySelector("summary")!.textContent).toBe("Free and planned versions");
 });
 
-it("Stress tests starts open, closes and opens at its title, and its button in the top bar opens it", async () => {
-  seen();
-  render(<App />);
-  const strip = await screen.findByTestId("section-stress", undefined, { timeout: 5000 });
-  const toggle = screen.getByTestId("toggle-stress");
-  const cards = () => strip.querySelector<HTMLElement>(".crises")!;
-  expect([strip.getAttribute("aria-expanded"), toggle.getAttribute("aria-expanded"), cards().hidden]).toEqual(["true", "true", false]);
-  fireEvent.click(toggle);
-  expect([strip.getAttribute("aria-expanded"), toggle.getAttribute("aria-expanded"), cards().hidden]).toEqual(["false", "false", true]);
-  fireEvent.click(screen.getByTestId("chip-stress"));
-  expect([strip.getAttribute("aria-expanded"), cards().hidden]).toEqual(["true", false]);
+it("the title of Stress tests closes and opens the strip", () => {
+  const onToggle = vi.fn();
+  const show = (open: boolean) => <Stress tensor={tensor} wSel={only(old)} wNow={null} details={false} phone={false} open={open} onToggle={onToggle} shown={0} />;
+  const view = render(show(true));
+  const state = () => [screen.getByTestId("section-stress").getAttribute("aria-expanded"), screen.getByTestId("toggle-stress").getAttribute("aria-expanded"), document.querySelector<HTMLElement>(".crises")!.hidden];
+  expect(state()).toEqual(["true", "true", false]);
+  fireEvent.click(screen.getByTestId("toggle-stress"));
+  expect(onToggle).toHaveBeenCalledTimes(1);
+  view.rerender(show(false));
+  expect(state()).toEqual(["false", "false", true]);
 });
 
 it("a figure for part of a mix is marked, with the sentence one click away; a mix that mostly did not exist has no number", () => {

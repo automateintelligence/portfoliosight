@@ -153,6 +153,9 @@ test("while the login is on, Sign out is in view at the top at every width, in e
         const before = await box(page, "theme-switch");
         expect(b.x, `${where}: after the look switch`).toBeGreaterThanOrEqual(before.x + before.width - 0.5);
       }
+      // nothing in the bar is squeezed to make room for it
+      const squeezed = await page.locator(".hdr").evaluate((el) => [...el.querySelectorAll<HTMLElement>("button, a, .preset-name")].filter((b) => b.offsetWidth > 0 && (b.scrollWidth > b.clientWidth + 1 || (b.classList.contains("btn-icon") && b.offsetWidth < 36))).map((b) => b.dataset.testid ?? b.className));
+      expect(squeezed, `${where}: squeezed`).toEqual([]);
       await noSideScroll(page, where);
     }
   }
@@ -281,6 +284,23 @@ test("nothing on the chart is behind the legend or on a line's name, with Detail
   }
 });
 
+test("Stress tests starts open, closes at its title, and its button in the top bar opens it again", async ({ page }) => {
+  await returning(page);
+  for (const [width, height] of [[390, 844], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    await ready(page);
+    const strip = page.getByTestId("section-stress");
+    await expect(page.getByTestId("stress-gfc2008")).toBeVisible();
+    const open = (await strip.boundingBox())!.height;
+    await page.getByTestId("toggle-stress").click();
+    await expect(strip).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("stress-gfc2008")).toBeHidden();
+    expect((await strip.boundingBox())!.height, "closed, it gives its room back").toBeLessThan(open - 20);
+    await page.getByTestId("chip-stress").click();
+    await expect(page.getByTestId("stress-gfc2008")).toBeVisible();
+  }
+});
+
 test("Show me how takes the welcome away, and step 1 fits in the side panel without scrolling", async ({ page }) => {
   for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
     await page.setViewportSize({ width, height });
@@ -288,6 +308,7 @@ test("Show me how takes the welcome away, and step 1 fits in the side panel with
     await page.getByText("Show me how").click();
     await expect(page.getByTestId("welcome")).toHaveCount(0);
     await settled(page);
+    expect((await box(page, "chart")).y, "the whole chart is in view, under the top bar").toBeGreaterThanOrEqual(60);
     const body = page.locator(".help-body");
     expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight), `${width} x ${height}: step 1 fits`).toBeLessThanOrEqual(0);
     const size = (q: string) => page.locator(q).first().evaluate((el) => getComputedStyle(el).fontSize);

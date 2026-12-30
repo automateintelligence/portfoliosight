@@ -1422,9 +1422,8 @@ test("a click or tap on the selected point pins its card; it follows both slider
         expect(covered, `${what}: the card leaves the point clear`).toBe(false);
       }
     }
-    // on a phone the card may sit on the legend, which then hides; on a wide chart the legend is above the plot
-    if (phone && now.corner === "top-left") await expect(page.getByTestId("chart-legend")).toBeHidden();
-    if (!phone) await expect(page.getByTestId("chart-legend")).toBeVisible();
+    // the legend is covered while the card sits on it
+    if (now.corner === "top-left") await expect(page.getByTestId("chart-legend")).toBeHidden();
   };
   const first = await where();
   await expect(pinned, "the default view leaves the point clear").toHaveAttribute("data-clear", "true");
