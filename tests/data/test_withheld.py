@@ -118,7 +118,7 @@ def test_the_checked_in_file_is_valid_for_the_symbols_the_lake_sync_covers():
     }
     # A wrong adjusted price that moves a number the site shows: held from the last session before
     # the first wrong one (before the first row when the whole history is wrong).
-    before_first_fault = {"IP": "1995-01-02"}
+    before_first_fault = {"IP": "1995-01-02", "HON": "2026-03-20", "SPGI": "2026-03-20"}
     for symbol, day in (before_first_row | before_first_fault).items():
         assert got[symbol].reason() == f"price error under repair; no data since {day}", symbol
     # No error known, but nobody has cleared the prices: held from the day before the first row.
