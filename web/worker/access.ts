@@ -4,8 +4,8 @@
 // or overridden, or if a request reaches the Worker without Cloudflare's decision.
 //
 // Fail closed: any doubt is a refusal, and a refusal never throws to the caller. The claims are
-// used for the pass decision only: nothing from the token is logged, stored or forwarded
-// (spec 4.10). After SecuritySight's `frontend/functions/api/[[path]].js`.
+// used for the pass decision and, the address only, for the access level (admin.ts, access levels
+// spec 4): nothing from the token is logged, stored or forwarded (spec 4.10). After SecuritySight's `frontend/functions/api/[[path]].js`.
 //
 // This module must load in plain Node (unit tests): nothing is imported from `cloudflare:*`.
 
@@ -16,7 +16,8 @@ export interface AccessEnv {
   PS_ACCESS_AUD?: string;
 }
 
-export type AccessVerdict = { ok: true; subject: "email" | "common_name" } | { ok: false; reason: "missing" | "invalid" | "certs" };
+/** `email` is the verified token's address in lower case, or `null` for a service token. */
+export type AccessVerdict = { ok: true; subject: "email" | "common_name"; email: string | null } | { ok: false; reason: "missing" | "invalid" | "certs" };
 
 export interface AccessDeps {
   fetchCerts: (url: string, init: RequestInit) => Promise<Response>;
@@ -70,7 +71,10 @@ function configuredIssuer(env: AccessEnv): string | null {
   }
 }
 
-const nonEmpty = (value: unknown): boolean => typeof value === "string" && value.length > 0;
+const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+
+/** `value` with A to Z in lower case. Nothing else changes: a letter outside ASCII must not become a listed one. */
+export const lowerAscii = (value: string): string => value.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 
 /** The claims checks of spec 4.5, cheap and before any network; the subject, or `null` to refuse. */
 function checkClaims(claims: Record<string, unknown>, issuer: string, audience: string, nowS: number): "email" | "common_name" | null {
@@ -163,7 +167,7 @@ export async function verifyAccess(request: Request, env: AccessEnv, deps: Acces
     const answeredAt = deps.nowMs();
     if (answeredAt - found.readAt >= CERTS_TTL_MS) return refuse("certs");
     if (checkClaims(claims, issuer, audience, Math.floor(answeredAt / 1000)) === null) return refuse("invalid");
-    return { ok: true, subject };
+    return { ok: true, subject, email: subject === "email" && nonEmpty(claims.email) ? lowerAscii(claims.email) : null };
   } catch {
     return refuse("invalid");
   }

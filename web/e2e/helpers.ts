@@ -150,6 +150,10 @@ export async function gateContext(context: BrowserContext, baseURL: string): Pro
   const origin = new URL(baseURL).origin;
   const credentials = DRY_RUN ? {} : authHeaders(process.env);
   const foreign = new Set<string>();
+  // The checks run as a returning visitor: the welcome of a first visit would push the first screen down.
+  await context.addInitScript((site) => {
+    if (location.origin === site) localStorage.setItem("ps.intro", "done");
+  }, origin);
   context.on("request", (request) => {
     const url = new URL(request.url());
     if ((url.protocol === "http:" || url.protocol === "https:") && url.origin !== origin) foreign.add(url.origin);

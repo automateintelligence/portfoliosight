@@ -1,4 +1,4 @@
-import { Download, Eraser, Percent, Plus, Upload, X } from "lucide-react";
+import { Download, Eraser, ListX, Percent, Plus, Upload, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SymbolEntry } from "../api/http";
 import type { Tensor } from "../api/tensor";
@@ -29,6 +29,8 @@ type Props = {
   upload: UploadReport | null;
   /** A slider or the chart's point is being dragged, or a key is held on one: the order of the rows holds still. */
   interacting?: boolean;
+  /** Rises each time a ready-made portfolio is chosen: the list being edited gives way to it. */
+  picked?: number;
   onUnit: (unit: Unit) => void;
   onAmount: (id: string, amount: number | null) => void;
   /** A fund list to use, with the unit its amounts are in when that is not the page's own. */
@@ -83,19 +85,24 @@ function AmountInput({ id, value, unit, onCommit }: { id: string; value: number 
 const sameIds = (a: Row[], b: Row[]) => a.length === b.length && [...a.map((r) => r.id)].sort().join(",") === [...b.map((r) => r.id)].sort().join(",");
 
 /** Funds & amounts: the menu, the ways to enter it, and the two mixes side by side (spec 3.3). */
-export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAside, menuError, busy, menuMax, selected, upload, interacting = false, onUnit, onAmount, onUseMenu, onNeedSymbols, onUpload, onDismissUpload, onRequestTickers }: Props) {
+export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAside, menuError, busy, menuMax, selected, upload, interacting = false, picked = 0, onUnit, onAmount, onUseMenu, onNeedSymbols, onUpload, onDismissUpload, onRequestTickers }: Props) {
   // Adding or removing funds edits a draft; amounts of the menu in use apply as they are typed.
   const [draft, setDraft] = useState<Row[] | null>(null);
   // A file's list comes with the unit of its amounts. The page's menu keeps its own unit until the
   // list is used, so the amounts of the menu on screen are never read in another unit meanwhile.
   const [draftUnit, setDraftUnit] = useState<Unit | null>(null);
+  // "Start with an empty list": the draft is a portfolio of its own. Its amounts and unit reach the
+  // page only with Recalculate, also for funds that are on the chart now.
+  const [fresh, setFresh] = useState(false);
+  const dropDraft = () => {
+    setDraft(null);
+    setDraftUnit(null);
+    setFresh(false);
+  };
   const [query, setQuery] = useState("");
   const [addError, setAddError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    setDraft(null);
-    setDraftUnit(null);
-  }, [rows.map((r) => r.id).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(dropDraft, [rows.map((r) => r.id).join(","), picked]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => onNeedSymbols(), [onNeedSymbols]);
   const unit = draft !== null && draftUnit !== null ? draftUnit : pageUnit;
   const changeUnit = (next: Unit) => {
@@ -106,7 +113,7 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
   };
   // Amounts of funds already plotted normally apply to the page as they are typed; while the draft's
   // unit is not the page's they stay in the draft, or the plotted menu would read them in the wrong unit.
-  const unitPending = unit !== pageUnit;
+  const pending = fresh || unit !== pageUnit;
 
   const list = draft ?? rows;
   const excluded = useMemo(() => new Map((tensor?.universe.excluded ?? []).map((e) => [e.id, e.reason])), [tensor]);
@@ -130,7 +137,7 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
   // The fund list on screen differs from the one plotted: only then is there anything to recalculate.
   const changed = draft !== null;
   const edit = (next: Row[]) => {
-    const same = sameIds(next, rows);
+    const same = !fresh && sameIds(next, rows);
     setDraft(same ? null : next);
     if (same) setDraftUnit(null);
   };
@@ -180,7 +187,7 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
   const setAmount = (id: string, amount: number | null) => {
     if (draft) setDraft(draft.map((r) => (r.id === id ? { ...r, amount } : r)));
     // Amounts of funds already plotted apply as they are typed, with or without a changed list.
-    if (!unitPending && rows.some((r) => r.id === id)) onAmount(id, amount);
+    if (!pending && rows.some((r) => r.id === id)) onAmount(id, amount);
   };
   const remove = (id: string) => edit(list.filter((r) => r.id !== id));
   const add = (sym: { id: string; name?: string | null }) => {
@@ -188,7 +195,7 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
     if (list.some((r) => r.id === sym.id)) return setAddError(`${sym.id} is already in the portfolio.`);
     if (list.length >= menuMax) return setAddError(menuFull(menuMax));
     setAddError("");
-    const plotted = rows.find((r) => r.id === sym.id);
+    const plotted = fresh ? undefined : rows.find((r) => r.id === sym.id);
     edit([...list, { id: sym.id, name: sym.name ?? sym.id, amount: plotted?.amount ?? null, ...(plotted?.price === undefined ? {} : { price: plotted.price }) }]);
   };
   const q = query.trim().toLowerCase();
@@ -235,12 +242,12 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
     const fileRows = plan.rows.map((r) => (plan.prices[r.id] === undefined ? r : { ...r, price: plan.prices[r.id] }));
     if (sameIds(fileRows, rows)) {
       // the funds on screen already: nothing to recalculate, so the amounts and their unit apply now
-      setDraft(null);
-      setDraftUnit(null);
+      dropDraft();
       onUseMenu(fileRows, plan.unit ?? undefined);
     } else {
       setDraft(fileRows);
       setDraftUnit(plan.unit);
+      setFresh(false);
     }
     onUpload({ error: null, skipped: plan.skipped, notes: plan.notes, pending: plan.pending, menu: plan.rows.map((r) => r.id) });
     if (plan.skipped.length > 0) onRequestTickers(plan.skipped, "csv");
@@ -262,7 +269,7 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
   const setAll = (next: (number | null)[]) => {
     if (draft) setDraft(draft.map((r, i) => ({ ...r, amount: next[i] })));
     list.forEach((r, i) => {
-      if (!unitPending && next[i] !== r.amount && rows.some((p) => p.id === r.id)) onAmount(r.id, next[i]);
+      if (!pending && next[i] !== r.amount && rows.some((p) => p.id === r.id)) onAmount(r.id, next[i]);
     });
   };
   // Each button goes away (Scale) or turns off (Clear all) once used, so keyboard focus moves on to
@@ -272,6 +279,20 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
     setAll(list.map(() => null));
     // after the emptied fields have rendered: a focused field keeps the text it had
     requestAnimationFrame(() => rowsRef.current?.querySelector<HTMLInputElement>("input.amt")?.focus());
+  };
+  const addRef = useRef<HTMLInputElement>(null);
+  const startEmpty = () => {
+    setQuery("");
+    setAddError("");
+    setDraft([]);
+    setDraftUnit(unit);
+    setFresh(true);
+    addRef.current?.focus();
+  };
+  const recalculate = () => {
+    onUseMenu(list, draftUnit ?? undefined);
+    // the same funds as on the chart: the amounts are applied at once and there is no new list to wait for
+    if (sameIds(list, rows)) dropDraft();
   };
   const scaleAll = () => {
     clearRef.current?.focus();
@@ -325,6 +346,10 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
           <Eraser size={14} aria-hidden="true" />
           <span>{plain.fundsClear}</span>
         </button>
+        <button type="button" className="btn btn-quiet" data-testid="funds-empty" title={plain.fundsEmptyHint} aria-label={`${plain.fundsEmpty}: ${plain.fundsEmptyHint.toLowerCase()}`} disabled={list.length === 0} onClick={startEmpty}>
+          <ListX size={14} aria-hidden="true" />
+          <span>{plain.fundsEmpty}</span>
+        </button>
       </div>
       <p className="hint" data-testid="funds-hint">
         {plain.fundsAsYouType}
@@ -335,7 +360,7 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
       {changed && (
         <div className="recalc" role="status">
           <span>{plain.fundsChanged}</span>
-          <button type="button" className="btn btn-primary" data-testid="use-menu" disabled={pctBlocked || countBlocked || busy} onClick={() => onUseMenu(list, draftUnit ?? undefined)}>
+          <button type="button" className="btn btn-primary" data-testid="use-menu" disabled={pctBlocked || countBlocked || busy} onClick={recalculate}>
             {plain.fundsRecalculate}
           </button>
         </div>
@@ -409,6 +434,7 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
         </label>
         <input
           id="fund-add"
+          ref={addRef}
           className="field"
           data-testid="fund-add"
           placeholder="Add a fund: ticker or name"

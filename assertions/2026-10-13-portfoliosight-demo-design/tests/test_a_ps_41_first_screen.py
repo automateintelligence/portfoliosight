@@ -400,8 +400,9 @@ const FIRST_SCREEN_IDS = [
   "chart-canvas", "risk-slider", "div-slider", "range-low", "range-typical", "range-high", "div-word",
   "chip-funds", "chip-trades", "chip-stress", "chip-settings",
 ];
-const SECTIONS = ["funds", "trades", "stress", "settings"];
-const HIDDEN_SELECTOR = "table, [data-testid^=fund-row-], [data-testid^=stress-]";
+// Stress tests is always open, under the result strip (owner direction 2026-12-29).
+const COLLAPSED = ["funds", "trades", "settings"];
+const HIDDEN_SELECTOR = "table, [data-testid^=fund-row-]";
 
 // Elements matching `selector` that are painted inside the viewport (rect clipped by every
 // ancestor that clips overflow, then by the viewport; CSS-hidden elements do not count).
@@ -433,6 +434,8 @@ async function paintedInViewport(page: Page, selector: string): Promise<string[]
 for (const theme of THEMES) {
   test(`first screen, collapsed sections and markers: ${theme}`, async ({ page }) => {
     const mock = buildMock(readFixture());
+    // A returning visitor: a first visit starts with the welcome above the chart (intro spec 9, owner 2026-12-29).
+    await page.addInitScript(() => window.localStorage.setItem("ps.intro", "done"));
     await installMock(page, mock);
     await openApp(page, mock, `t=${theme}`);
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
@@ -459,11 +462,12 @@ for (const theme of THEMES) {
       expect(item.top >= 0 && item.bottom <= 900 && item.left >= 0 && item.right <= first.w, `${item.id} is not inside the first viewport: top ${item.top}, bottom ${item.bottom}, left ${item.left}, right ${item.right}`).toBe(true);
     }
 
-    // Leg 2: no table, fund row or stress card is painted in the first viewport.
-    expect(await paintedInViewport(page, HIDDEN_SELECTOR), "tables, fund rows and stress cards must not be visible on the first screen").toEqual([]);
+    // Leg 2: no table or fund row is painted in the first viewport.
+    expect(await paintedInViewport(page, HIDDEN_SELECTOR), "tables and fund rows must not be visible on the first screen").toEqual([]);
 
-    // Leg 3: all four sections are collapsed on load.
-    for (const id of SECTIONS) {
+    // Leg 3: Stress tests is open and the other three sections are collapsed on load.
+    await expect(page.getByTestId("section-stress"), "section-stress must be open on load").toHaveAttribute("aria-expanded", "true");
+    for (const id of COLLAPSED) {
       await expect(page.getByTestId(`section-${id}`), `section-${id} must be collapsed on load`).toHaveAttribute("aria-expanded", "false");
     }
 
@@ -521,7 +525,7 @@ for (const theme of THEMES) {
     // Control for leg 2: the selector finds real, visible content once the sections are open.
     await expect(page.locator('[data-testid^="stress-"]').first()).toBeVisible();
     await expect(page.locator('[data-testid^="fund-row-"]').first()).toBeVisible();
-    expect(await page.locator('[data-testid^="stress-"]').count(), "three stress cards after expanding").toBeGreaterThanOrEqual(3);
+    expect(await page.locator('[data-testid^="stress-"]').count(), "three stress cards").toBeGreaterThanOrEqual(3);
   });
 }
 """

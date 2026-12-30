@@ -6,6 +6,11 @@ import path from "node:path";
 const OUT = path.resolve(process.cwd(), "..", "docs", "reviews");
 const THEMES = ["ks-dark", "light", "hud", "grid"] as const;
 
+// A returning visitor's first screen: no welcome above the chart.
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript(() => localStorage.setItem("ps.intro", "done"));
+});
+
 const ready = async (page: Page, query: string) => {
   await page.goto(`/?${query}`);
   await expect(page.getByTestId("chart-canvas")).toBeVisible();

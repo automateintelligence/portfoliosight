@@ -88,6 +88,8 @@ describe("the page and the login", () => {
     expect(await fetchTier()).toEqual({ tier: "public", menuMax: 30, login: "access" });
     answer = () => json(200, { tier: "admin", menu_max: 100 });
     expect(await fetchTier()).toEqual({ tier: "admin", menuMax: 100, login: "off" });
+    answer = () => json(200, { tier: "full", menu_max: 100, login: "access" });
+    expect(await fetchTier()).toEqual({ tier: "full", menuMax: 100, login: "access" });
     answer = () => json(500, {});
     expect(await fetchTier()).toEqual({ tier: "public", menuMax: 30, login: "off" });
   });

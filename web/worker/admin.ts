@@ -1,6 +1,10 @@
-// Access tiers (engines spec 6.2): 30 funds a menu for the public, 100 for an admin. Until
-// accounts exist, admin is a browser that knows `PS_ADMIN_SECRET` (its own value, never the
-// preview gate's).
+// Access tiers (engines spec 6.2): 30 funds a menu for the public, 100 for an admin and for the
+// full level. Until accounts exist, admin is a browser that knows `PS_ADMIN_SECRET` (its own
+// value, never the preview gate's).
+//
+// Full (access levels spec 4) is a person whose verified login address is in the Worker secret
+// `PS_FULL_EMAILS`, which scripts/cloudflare_access.py writes. It raises the menu limit and
+// nothing else: the list of requested tickers stays the admin's.
 //
 // Opening any page as `?admin=<secret>` sets the `ps_admin` cookie (HttpOnly, Secure,
 // SameSite=Strict, 180 days) and redirects to the same URL without the parameter; `?admin=off`
@@ -9,19 +13,23 @@
 // holds hex(HMAC-SHA256(key = secret, message = "ps_admin")), never the secret; rotating the
 // secret voids every cookie.
 //
-// The Worker forwards `x-ps-tier: admin` to the API only when this cookie verifies, and never
-// passes on a visitor's own `x-ps-tier` (forward() builds the upstream headers from nothing).
+// The Worker forwards `x-ps-tier: admin` to the API only when this cookie verifies or the level is
+// full (in the API that header sets the menu limit only), and never passes on a visitor's own
+// `x-ps-tier` (forward() builds the upstream headers from nothing).
 
+import { lowerAscii } from "./access";
 import { cookieProof, cookieValues, secretEquals, withoutParam } from "./preview";
 
 export interface AdminEnv {
   PS_ADMIN_SECRET?: string;
   PS_GATE_SECRET?: string;
+  /** The addresses of the full level, comma-separated; a single comma when there are none. */
+  PS_FULL_EMAILS?: string;
   PS_MENU_MAX_PUBLIC?: string;
   PS_MENU_MAX_ADMIN?: string;
 }
 
-export type Tier = "public" | "admin";
+export type Tier = "public" | "full" | "admin";
 
 export const ADMIN_COOKIE = "ps_admin";
 export const ADMIN_PARAM = "admin";
@@ -32,6 +40,8 @@ export const DEFAULT_MENU_MAX_ADMIN = 100;
 const ADMIN_MAX_AGE_S = 180 * 24 * 60 * 60;
 // a 32-byte secret is 64 hex characters; anything much shorter is a misconfiguration
 const MIN_ADMIN_SECRET_LENGTH = 32;
+// one whole address, the rule of scripts/cloudflare_access.py (LISTED_RE), in lower case
+const LISTED_ADDRESS = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 const COOKIE_ATTRIBUTES = "HttpOnly; Secure; SameSite=Strict; Path=/";
 
 /** The admin secret, or `null` (admin off) when it is unset, too short or the gate secret's value. */
@@ -54,8 +64,23 @@ export async function isAdmin(request: Request, env: AdminEnv): Promise<boolean>
   return false;
 }
 
-export async function tierOf(request: Request, env: AdminEnv): Promise<Tier> {
-  return (await isAdmin(request, env)) ? "admin" : "public";
+/**
+ * True when `email` equals an entry of `PS_FULL_EMAILS`. Fail closed: when the secret is missing
+ * or empty, or any entry of it is not one whole address, nobody is full.
+ */
+function isFull(env: AdminEnv, email: string | null): boolean {
+  if (email === null) return false;
+  const listed = lowerAscii(env.PS_FULL_EMAILS ?? "").split(",");
+  return listed.every((entry) => LISTED_ADDRESS.test(entry)) && listed.includes(email);
+}
+
+/**
+ * The request's tier. `email` is the address of the verified login token (verifyAccess), or
+ * `null` when there is none: the login is off, or a service token. Never a header's value.
+ */
+export async function tierOf(request: Request, env: AdminEnv, email: string | null): Promise<Tier> {
+  if (await isAdmin(request, env)) return "admin";
+  return isFull(env, email) ? "full" : "public";
 }
 
 function limitFrom(value: string | undefined, fallback: number): number {
@@ -93,8 +118,8 @@ export async function adminLink(request: Request, env: AdminEnv): Promise<Respon
  * `login: "access"` while the tester login is on (otp-login spec 4.8) so the page shows "Sign
  * out". While it is off the body is what it was before the login existed. Never an address.
  */
-export async function serveTier(request: Request, env: AdminEnv, loginOn: boolean): Promise<Response> {
-  const tier = await tierOf(request, env);
+export async function serveTier(request: Request, env: AdminEnv, loginOn: boolean, email: string | null): Promise<Response> {
+  const tier = await tierOf(request, env, email);
   const body = loginOn ? { tier, menu_max: menuMax(env, tier), login: "access" } : { tier, menu_max: menuMax(env, tier) };
   return new Response(JSON.stringify(body), {
     status: 200,

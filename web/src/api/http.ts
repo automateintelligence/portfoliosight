@@ -55,9 +55,9 @@ export type SymbolEntry = z.infer<typeof symbolsSchema>["symbols"][number];
 export type Health = z.infer<typeof healthSchema>;
 
 // `login` is absent while the tester login is off (otp-login spec 4.8)
-const tierSchema = z.object({ tier: z.enum(["public", "admin"]), menu_max: z.number().int().min(2), login: z.enum(["off", "access"]).default("off") }).passthrough();
+const tierSchema = z.object({ tier: z.enum(["public", "full", "admin"]), menu_max: z.number().int().min(2), login: z.enum(["off", "access"]).default("off") }).passthrough();
 
-export type Tier = { tier: "public" | "admin"; menuMax: number; login: "off" | "access" };
+export type Tier = { tier: "public" | "full" | "admin"; menuMax: number; login: "off" | "access" };
 /** The public limit (engines spec 6.2), used until `/api/tier` answers and whenever it cannot. */
 export const PUBLIC_TIER: Tier = { tier: "public", menuMax: 30, login: "off" };
 
@@ -110,7 +110,7 @@ export async function fetchSymbols(): Promise<SymbolEntry[]> {
 
 /**
  * `GET /api/tier`: this browser's access tier and menu limit, decided by the Worker from the
- * admin cookie. Anything but a clear answer is the public tier; only a challenge throws.
+ * admin cookie and the verified login address. Anything but a clear answer is the public tier; only a challenge throws.
  */
 export async function fetchTier(): Promise<Tier> {
   try {

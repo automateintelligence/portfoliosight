@@ -121,3 +121,6 @@ def test_the_checked_in_file_is_valid_for_the_symbols_the_lake_sync_covers():
     before_first_fault = {"IP": "1995-01-02"}
     for symbol, day in (before_first_row | before_first_fault).items():
         assert got[symbol].reason() == f"price error under repair; no data since {day}", symbol
+    # No error known, but nobody has cleared the prices: held from the day before the first row.
+    for symbol in ("ACAN", "ACDSF", "ACONW", "ACSAF"):
+        assert got[symbol].reason() == "prices not checked yet; no data since 2026-02-26", symbol

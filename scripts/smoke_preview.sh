@@ -5,9 +5,10 @@
 # Settings and secrets are read from $PS_ENV_FILE, else ~/.secrets/portfoliosight.env:
 # PS_BASE_URL, PS_GATE_SECRET, CLOUDFLARE_API_BASE, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN;
 # and, while web/wrangler.jsonc has PS_LOGIN "access", the Access service token PS_ACCESS_CLIENT_ID
-# and PS_ACCESS_CLIENT_SECRET, which the login cases send beside the gate header, and the lists the
-# Access application is compared with (PS_ACCESS_DOMAINS, PS_ACCESS_EMAILS, and during a token
-# rotation PS_ACCESS_CLIENT_ID_NEXT).
+# and PS_ACCESS_CLIENT_SECRET, which the login cases send beside the gate header, and what the
+# Access application is compared with (PS_ACCESS_DOMAINS, and during a token rotation
+# PS_ACCESS_CLIENT_ID_NEXT). The addresses it is compared with are in testers.txt and full.txt, in
+# $PS_ACCESS_LISTS_DIR, else ~/.secrets/portfoliosight-access; the test prints counts only.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -41,6 +42,7 @@ for name in "${names[@]}"; do
   fi
 done
 
+export PS_ACCESS_LISTS_DIR="${PS_ACCESS_LISTS_DIR:-${HOME}/.secrets/portfoliosight-access}"
 export PS_SMOKE=1
 unset PS_SMOKE_DRY_RUN
 cd "${root}/web"

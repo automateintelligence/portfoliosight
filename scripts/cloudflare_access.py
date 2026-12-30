@@ -1,11 +1,17 @@
-"""Create or update PortfolioSight's Access application and its two policies (spec 4.12).
+"""Apply who may log in to PortfolioSight, and at which level (login spec 4.12, access levels spec).
 
     python scripts/cloudflare_access.py [--dry-run | --apply] [--api-base URL]
 
 One Access application, ``PortfolioSight``, on the hostname ``portfoliosight.ai`` only, and the two
 reusable policies it uses: ``Smoke tests`` (Service Auth, the smoke service token) and ``Testers``
-(Allow, the tester domains and addresses). Without ``--apply`` nothing is written: the plan is
-printed, one JSON line per resource. Running it again changes nothing.
+(Allow, the tester domains and the addresses of both level files). Then one Worker secret,
+``PS_FULL_EMAILS``: the addresses that get the full level. Without ``--apply`` nothing is written:
+the plan is printed, one JSON line per resource. Running it again changes nothing in Access;
+Cloudflare does not return a secret's value, so the secret is written on every ``--apply``.
+
+The addresses are in two files, one address a line (blank lines and lines that start with ``#`` are
+ignored): ``testers.txt`` and ``full.txt``, in ``~/.secrets/portfoliosight-access`` unless
+``PS_ACCESS_LISTS_DIR`` names another folder. Both must exist; an address may be in one only.
 
 Ownership is by recorded id, never by name. ``PS_ACCESS_APP_ID``, ``PS_ACCESS_SMOKE_POLICY_ID`` and
 ``PS_ACCESS_TESTERS_POLICY_ID`` hold the ids of what this script created (empty before the first
@@ -14,9 +20,10 @@ exists yet. Every refusal happens before the first write, names what it found an
 nothing. No domain, address, Client ID or secret is printed.
 
 Settings (environment): ``CLOUDFLARE_API_BASE`` (or ``--api-base``), ``CLOUDFLARE_API_TOKEN``,
-``CLOUDFLARE_ACCOUNT_ID``, ``PS_ACCESS_DOMAINS`` and ``PS_ACCESS_EMAILS`` (comma-separated; one
-may be empty, not both), ``PS_ACCESS_CLIENT_ID``, and optionally the three id lines above and
-``PS_ACCESS_CLIENT_ID_NEXT`` (during a service-token rotation only).
+``CLOUDFLARE_ACCOUNT_ID``, ``PS_ACCESS_DOMAINS`` (comma-separated; may be empty when a file lists
+an address), ``PS_ACCESS_CLIENT_ID``, and optionally ``PS_ACCESS_LISTS_DIR``, the three id lines
+above and ``PS_ACCESS_CLIENT_ID_NEXT`` (during a service-token rotation only).
+``PS_ACCESS_EMAILS``, the setting before the files, is refused while it is set.
 """
 
 from __future__ import annotations
@@ -25,6 +32,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -63,6 +71,15 @@ ADDRESS_RE = re.compile(r"[^\s@\"'<>,;()\[\]{}]+@[^\s@\"'<>,;()\[\]{}]+")
 DOMAIN_RE = re.compile(r"(?<![\w@-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?![\w-])", re.I)
 ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 ACCOUNT_RE = re.compile(r"^[0-9a-f]{32}$", re.I)
+TESTERS_FILE = "testers.txt"
+FULL_FILE = "full.txt"
+FULL_SECRET = "PS_FULL_EMAILS"
+# One whole address, ASCII only. An allow-list: a comma would split an entry of the secret, and a
+# letter outside ASCII may turn into a listed one in lower case. web/worker/admin.ts has the
+# same rule.
+LISTED_RE = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+WEB = Path(__file__).resolve().parents[1] / "web"
+WRANGLER_TIMEOUT_S = 180
 # In a dry run the ids of policies that --apply would create are not known yet.
 PENDING_ID = "(new)"
 
@@ -91,21 +108,45 @@ def _split(raw: str) -> list[str]:
     return entries
 
 
-def parse_lists(domains: str, emails: str) -> tuple[list[str], list[str]]:
-    """The tester domains and addresses; a refusal names the entry's position, never its value."""
-    domain_list, address_list = _split(domains), _split(emails)
-    for position, domain in enumerate(domain_list, 1):
+def parse_domains(raw: str) -> list[str]:
+    """The tester domains; a refusal names the entry's position, never its value."""
+    domains = _split(raw)
+    for position, domain in enumerate(domains, 1):
         if "@" in domain or any(char.isspace() for char in domain):
             raise ValueError(f"PS_ACCESS_DOMAINS entry {position} contains '@' or whitespace")
-    for position, address in enumerate(address_list, 1):
-        local, at, host = address.partition("@")
-        if not (at and local and host) or "@" in host or any(c.isspace() for c in address):
+    return domains
+
+
+def read_addresses(path: Path) -> dict[str, int]:
+    """The addresses of one level file, in lower case, each with the number of its first line.
+
+    A refusal names the file and the line number, never the content.
+    """
+    try:
+        raw = path.read_bytes()
+    except OSError as error:
+        raise ValueError(f"{path} cannot be read ({type(error).__name__})") from None
+    found: dict[str, int] = {}
+    for number, line in enumerate(raw.split(b"\n"), 1):
+        entry = line.decode("utf-8", "replace").strip()
+        if not entry or entry.startswith("#"):
+            continue
+        if not LISTED_RE.fullmatch(entry):
+            raise ValueError(f"{path.name} line {number} is not one email address")
+        found.setdefault(entry.lower(), number)
+    return found
+
+
+def read_levels(folder: Path) -> tuple[list[str], list[str]]:
+    """The addresses of the tester level and of the full level; one in both files is refused."""
+    testers, full = read_addresses(folder / TESTERS_FILE), read_addresses(folder / FULL_FILE)
+    for address, number in full.items():
+        if address in testers:
             raise ValueError(
-                f"PS_ACCESS_EMAILS entry {position} is not one local part, one '@' and one domain"
+                f"{TESTERS_FILE} line {testers[address]} and {FULL_FILE} line {number} are the "
+                "same address; it may be in one file only"
             )
-    if not domain_list and not address_list:
-        raise ValueError("PS_ACCESS_DOMAINS and PS_ACCESS_EMAILS are both empty")
-    return domain_list, address_list
+    return list(testers), list(full)
 
 
 def build_testers_policy(domains: Sequence[str], addresses: Sequence[str]) -> dict[str, Any]:
@@ -427,7 +468,8 @@ def refuse_shared_policy(
 class Config:
     account_id: str
     domains: list[str]
-    addresses: list[str]
+    testers: list[str]
+    full: list[str]
     client_ids: list[str]
     recorded: dict[str, str]  # resource name -> recorded id (only those that are set)
 
@@ -448,9 +490,18 @@ def read_config() -> Config:
     account_id = api.setting("CLOUDFLARE_ACCOUNT_ID").strip()
     if not ACCOUNT_RE.fullmatch(account_id):
         raise ValueError("CLOUDFLARE_ACCOUNT_ID is not a 32-character account id")
-    domains, addresses = parse_lists(
-        _listed_setting("PS_ACCESS_DOMAINS"), _listed_setting("PS_ACCESS_EMAILS")
+    if "PS_ACCESS_EMAILS" in os.environ:
+        raise ValueError(
+            f"PS_ACCESS_EMAILS is still set; the addresses are in {TESTERS_FILE} and {FULL_FILE}, "
+            "so remove its line and start a new shell"
+        )
+    domains = parse_domains(_listed_setting("PS_ACCESS_DOMAINS"))
+    folder = _optional("PS_ACCESS_LISTS_DIR")
+    testers, full = read_levels(
+        Path(folder) if folder else Path.home() / ".secrets" / "portfoliosight-access"
     )
+    if not (domains or testers or full):
+        raise ValueError(f"PS_ACCESS_DOMAINS, {TESTERS_FILE} and {FULL_FILE} are all empty")
     client_ids = [api.setting("PS_ACCESS_CLIENT_ID").strip()]
     if _optional("PS_ACCESS_CLIENT_ID_NEXT"):
         client_ids.append(_optional("PS_ACCESS_CLIENT_ID_NEXT"))
@@ -461,7 +512,7 @@ def read_config() -> Config:
             raise ValueError(f"{setting} is not an id (a UUID)")
         if value:
             recorded[name] = value.lower()  # the API answers lower-case ids
-    return Config(account_id, domains, addresses, client_ids, recorded)
+    return Config(account_id, domains, testers, full, client_ids, recorded)
 
 
 def _read_list(client: api.Client, base: str, key: str) -> list[dict[str, Any]]:
@@ -566,6 +617,40 @@ def _execute(
     return resource_id
 
 
+class SecretError(RuntimeError):
+    """The Worker secret was not written, after the Access resources were."""
+
+
+def write_full_secret(addresses: Sequence[str], api_base: str) -> None:
+    """Set the Worker secret of the full level, with the value on wrangler's stdin only.
+
+    ``api_base`` is the API the Access resources were written to. wrangler reads it from its own
+    setting and would use the real account without it.
+
+    An empty list is written as a single comma, which names nobody. What wrangler prints is
+    dropped, because it could repeat the value; its exit code is reported.
+    """
+    try:
+        code = subprocess.run(
+            ["npx", "wrangler", "secret", "put", FULL_SECRET],
+            input=",".join(addresses) or ",",
+            text=True,
+            capture_output=True,
+            cwd=WEB,
+            env={**os.environ, "CLOUDFLARE_API_BASE_URL": api_base},
+            timeout=WRANGLER_TIMEOUT_S,
+            check=False,
+        ).returncode
+        reason = f"wrangler ended with code {code}" if code else ""
+    except (OSError, subprocess.TimeoutExpired) as error:
+        reason = f"wrangler did not run to its end ({type(error).__name__})"
+    if reason:
+        raise SecretError(
+            f"the login list was applied and the full list was not: {reason}; {FULL_SECRET} may "
+            "still hold the earlier list; running this again is safe"
+        )
+
+
 def run(client: api.Client, config: Config, apply: bool) -> None:
     base = f"/accounts/{config.account_id}/access"
     providers = _read_list(client, base, "identity_providers")
@@ -585,7 +670,7 @@ def run(client: api.Client, config: Config, apply: bool) -> None:
 
     desired = [
         build_smoke_policy(token_ids),
-        build_testers_policy(config.domains, config.addresses),
+        build_testers_policy(config.domains, [*config.testers, *config.full]),
     ]
     existing = [resource for name in (SMOKE_NAME, TESTERS_NAME) if (resource := current[name])]
     ids: dict[str, str | None] = {}
@@ -597,6 +682,16 @@ def run(client: api.Client, config: Config, apply: bool) -> None:
     existing_app = [recorded_app] if recorded_app is not None else []
     (app_step,) = plan(existing_app, [app_body], config.recorded)
     _execute(client, base, app_step, apply, current[APP_NAME])
+    if apply:
+        write_full_secret(config.full, client.base)
+    line = {
+        "resource": "worker secret",
+        "op": "write",
+        "applied": apply,
+        "name": FULL_SECRET,
+        "addresses": len(config.full),
+    }
+    print(_scrub(client, json.dumps(line)), flush=True)
 
 
 class _Parser(argparse.ArgumentParser):
@@ -612,14 +707,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = _Parser(description=(__doc__ or "").splitlines()[0])
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="print the plan only (the default)")
-    mode.add_argument("--apply", action="store_true", help="write the policies and the app")
+    mode.add_argument(
+        "--apply", action="store_true", help="write the policies, the app and the secret"
+    )
     parser.add_argument("--api-base", help="Cloudflare API base URL (else CLOUDFLARE_API_BASE)")
     args = parser.parse_args(argv)
 
     try:
         config = read_config()
         client = api.client_from_settings(
-            args.api_base, secrets=(*config.domains, *config.addresses, *config.client_ids)
+            args.api_base,
+            secrets=(*config.domains, *config.testers, *config.full, *config.client_ids),
         )
     except (api.SettingsError, ValueError) as error:
         print(f"{error}; nothing done", file=sys.stderr)
@@ -627,7 +725,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         run(client, config, args.apply)
-    except (api.CloudflareError, ValueError) as error:
+    except (api.CloudflareError, SecretError, ValueError) as error:
         print(_scrub(client, str(error)), file=sys.stderr)
         return api.EXIT_API
     except Exception as error:  # noqa: BLE001 - nothing of an unforeseen error may reach the output
