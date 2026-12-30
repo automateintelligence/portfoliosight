@@ -10,8 +10,7 @@ Extends `docs/specs/2026-10-13-portfoliosight-demo-design.md` ("demo spec") 3.1 
 
 PortfolioSight is a free website for anyone who has an IRA or 401(k) or any other investment account and does not know which investments to choose. Many people freeze at that choice and choose nothing. The intro must get a new person past that point without adding to a page that already shows a lot.
 
-An **allocation** is how a person's money is split between investments, such as stocks, bonds and real
-estate. The text never gives an example split: a visitor could take it as the right one. The intro is for anyone who is choosing one: for a new account, or to change an old one.
+An **allocation** is how a person's money is split between investments, such as stocks and bonds. The text never gives an example split: a visitor could take it as the right one. The intro is for anyone who is choosing one: for a new account, or to change an old one.
 
 - **Novice** (the test reader is 78 and finds a bank's website hard): can enter or upload a
   portfolio, reads Good and Bad and the Stress tests, and finds a mix with a loss she could live with.
@@ -63,7 +62,7 @@ Stress tests strip and outlines it for a moment. **{n}** is the visitor's own li
 > choose nothing.
 >
 > PortfolioSight is a free website that helps you explore your **allocation**: how your money is
-> split between investments, such as stocks, bonds and real estate. See what a mix might gain in a
+> split between investments, such as stocks and bonds. See what a mix might gain in a
 > good year, what it might lose in a bad one, and how other mixes of the same investments compare.
 >
 > Historical math, not investment advice.
