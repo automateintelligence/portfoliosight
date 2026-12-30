@@ -447,11 +447,11 @@ describe("PS_LOGIN access: the gate", () => {
 
   it("without a login the home page is the landing page, and keeps a shared view for after the login", async () => {
     const worker = await loadWorker();
-    for (const [headers, method] of [[{}, "GET"], [{ "Cf-Access-Jwt-Assertion": token(person({ exp: NOW - 1 })) }, "GET"], [{ cookie: "CF_Authorization=x.y.z" }, "GET"], [{}, "HEAD"]] as [Record<string, string>, string][]) {
+    for (const [headers, method] of [[{}, "GET"], [{ "Cf-Access-Jwt-Assertion": token(person({ exp: NOW - 1 })) }, "GET"], [{ cookie: "ps_login=x.y.z" }, "GET"], [{}, "HEAD"]] as [Record<string, string>, string][]) {
       const e = loginEnv();
       const html = await expectLanding(await get(worker, e.env, `${SITE}/?u=tsp&x="><b>`, headers, method));
       expect(html).toContain('href="/login?u=tsp&amp;x=%22%3E%3Cb%3E"');
-      expect(html.match(/href="\/pricing">Sign Up/g)).toHaveLength(2);
+      expect(html.match(/href="\/pricing">Sign Up/g)).toHaveLength(1);
       expect([e.assetCalls, e.dataGets]).toEqual([[], []]);
     }
     const e = loginEnv();
@@ -462,7 +462,7 @@ describe("PS_LOGIN access: the gate", () => {
 
   it("the login's cookie opens the app's pages and files, and never the API or the owner's list", async () => {
     const worker = await loadWorker();
-    const cookie = { cookie: `a=b; CF_Authorization=${token(person())}; c=d` };
+    const cookie = { cookie: `a=b; ps_login=${token(person())}; c=d` };
     for (const path of ["/", "/?u=tsp", "/assets/app.js"]) expect(await (await get(worker, loginEnv().env, SITE + path, cookie)).text(), path).toContain("SITE-PAGE");
     for (const path of ["/api/presets", "/api/tier", "/admin/requests", "/admin/requests.csv"]) {
       const e = loginEnv();
@@ -470,7 +470,7 @@ describe("PS_LOGIN access: the gate", () => {
       expect([e.assetCalls, e.dataGets], path).toEqual([[], []]);
     }
     for (const claims of [person({ exp: NOW - 1 }), person({ aud: "other" }), person({ iss: "https://other.cloudflareaccess.com" })]) {
-      await expectLoginPage(await get(worker, loginEnv().env, `${SITE}/assets/app.js`, { cookie: `CF_Authorization=${token(claims)}` }), 401);
+      await expectLoginPage(await get(worker, loginEnv().env, `${SITE}/assets/app.js`, { cookie: `ps_login=${token(claims)}` }), 401);
     }
   });
 
@@ -478,12 +478,12 @@ describe("PS_LOGIN access: the gate", () => {
     const worker = await loadWorker();
     const res = await get(worker, loginEnv().env, `${SITE}/login?u=tsp`, assertion());
     expect([res.status, res.headers.get("location")]).toEqual([302, "/?u=tsp"]);
-    // the cookie it leaves opens the app; one that Cloudflare set already is left alone
+    // the cookie it leaves opens the app, and signing out takes it away
     const cookie = res.headers.get("set-cookie")!;
-    expect(cookie).toMatch(/^CF_Authorization=[\w.-]+; Path=\/; Secure; HttpOnly; SameSite=Lax$/);
+    expect(cookie).toMatch(/^ps_login=[\w.-]+; Max-Age=2592000; Path=\/; Secure; HttpOnly; SameSite=Lax$/);
     expect(await (await get(worker, loginEnv().env, `${SITE}/`, { cookie: cookie.split(";")[0] })).text()).toContain("SITE-PAGE");
-    const has = assertion();
-    expect((await get(worker, loginEnv().env, `${SITE}/login`, { ...has, cookie: `CF_Authorization=${has["Cf-Access-Jwt-Assertion"]}` })).headers.get("set-cookie")).toBeNull();
+    const out = await get(worker, loginEnv().env, `${SITE}/logout`, { cookie });
+    expect([out.status, out.headers.get("location"), out.headers.get("set-cookie")]).toEqual([302, "/cdn-cgi/access/logout", "ps_login=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax"]);
     expect((await get(worker, loginEnv().env, `${SITE}/login?//evil.example`, assertion())).headers.get("location")).toBe("/?//evil.example");
     await expectLoginPage(await get(worker, loginEnv().env, `${SITE}/login`), 401);
   });

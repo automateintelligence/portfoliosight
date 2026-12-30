@@ -25,8 +25,12 @@ export interface AccessDeps {
 }
 
 export const ACCESS_HEADER = "Cf-Access-Jwt-Assertion";
-/** The same assertion as the browser holds it, for addresses that Cloudflare's login does not stand in front of. */
-const ACCESS_COOKIE = /(?:^|;\s*)CF_Authorization=([^;]+)/;
+/**
+ * The site's own cookie with the same assertion, for addresses that Cloudflare's login does not stand in
+ * front of. Not Cloudflare's `CF_Authorization`: Cloudflare keeps that one from the Worker.
+ */
+export const LOGIN_COOKIE = "ps_login";
+const LOGIN_COOKIE_VALUE = /(?:^|;\s*)ps_login=([^;]+)/;
 export const CERTS_PATH = "/cdn-cgi/access/certs";
 export const CERTS_TTL_MS = 5 * 60_000;
 
@@ -140,12 +144,9 @@ async function signatureVerifies(key: JsonWebKey, signingInput: string, signatur
   }
 }
 
-/** The browser's copy of the assertion, or `null`. */
-export const accessCookie = (request: Request): string | null => ACCESS_COOKIE.exec(request.headers.get("cookie") ?? "")?.[1] ?? null;
-
 /**
- * Spec 4.5: whether the request carries a valid Access assertion for this app. `cookie`: the browser's
- * copy of it counts too, with the same checks. Never throws.
+ * Spec 4.5: whether the request carries a valid Access assertion for this app. `cookie`: the site's
+ * own cookie counts too, with the same checks. Never throws.
  */
 export async function verifyAccess(request: Request, env: AccessEnv, deps: AccessDeps, cookie = false): Promise<AccessVerdict> {
   try {
@@ -153,7 +154,7 @@ export async function verifyAccess(request: Request, env: AccessEnv, deps: Acces
     const audience = env.PS_ACCESS_AUD;
     if (issuer === null || !audience) return refuse("certs");
 
-    const assertion = request.headers.get(ACCESS_HEADER) ?? (cookie ? accessCookie(request) : null);
+    const assertion = request.headers.get(ACCESS_HEADER) ?? (cookie ? LOGIN_COOKIE_VALUE.exec(request.headers.get("cookie") ?? "")?.[1] : null);
     if (!assertion) return refuse("missing");
     const parts = assertion.split(".");
     if (parts.length !== 3) return refuse("invalid");

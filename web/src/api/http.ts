@@ -59,8 +59,8 @@ const tierSchema = z.object({ tier: z.enum(["public", "full", "admin"]), menu_ma
 
 export type Tier = { tier: "public" | "full" | "admin"; menuMax: number; login: "off" | "access" };
 /** The public limit (engines spec 6.2), used until `/api/tier` answers and whenever it cannot. */
-/** Cloudflare's own logout address: it ends the tester login's session (otp-login spec 4.4). */
-export const LOGOUT_PATH = "/cdn-cgi/access/logout";
+/** The Worker clears the site's login cookie there and sends on to Cloudflare's logout (otp-login spec 4.4). */
+export const LOGOUT_PATH = "/logout";
 
 export const PUBLIC_TIER: Tier = { tier: "public", menuMax: 30, login: "off" };
 

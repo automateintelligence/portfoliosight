@@ -86,7 +86,7 @@ for (const [width, height] of SIZES) {
     await expect(page.getByRole("link", { name: "Sign In" })).toHaveAttribute("href", "/login?u=tsp");
     for (const link of await page.getByRole("link").all()) expect((await link.boundingBox())!.height, "a thumb's size").toBeGreaterThanOrEqual(43.5);
     await shot(page, `${width}-0-landing`);
-    await page.getByRole("link", { name: "Sign Up" }).first().click();
+    await page.getByRole("link", { name: "Sign Up" }).click();
     await expect(page.getByRole("heading", { name: "Request access" })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe(PRICING_PATH);
   });

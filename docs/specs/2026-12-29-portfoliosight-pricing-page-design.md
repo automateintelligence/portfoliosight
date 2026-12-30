@@ -115,10 +115,13 @@ the app upon login with OTP."
 - **Sign In** goes to `/login`. Cloudflare asks for the email and the code there, and the Worker then
   sends the person to the app, with the view of a shared link kept.
 - **Sign Up** goes to `/pricing`.
-- **The picture** is drawn from the test fixture, which has made-up prices, and the page says so. The
-  Stress tests are left out of it: made-up results for real crises would mislead.
-- **The login's cookie:** Cloudflare passes its assertion only at the addresses it guards, so for pages and files
-  the Worker reads the same signed assertion from the browser's `CF_Authorization` cookie, with every
-  check of the login spec 4.5. When Cloudflare set none (it sets none for the test account), `/login`
-  puts the assertion it verified into that cookie; Cloudflare's logout clears it. The API and the owner's list never accept the cookie alone.
+- **The picture** is a fixed screenshot of the app with its first example portfolio and real prices, without
+  the Stress tests. The page calls no API.
+- The owner, 2026-12-30, after the first look: the logo beside the name, "PortfolioSight is free to use",
+  no caption under the picture, and one Sign Up button.
+- **The login's cookie:** Cloudflare passes its signed assertion only at the addresses it guards, and keeps
+  its own cookie from the Worker. So `/login` puts the assertion it verified into the site's cookie
+  `ps_login` (HttpOnly, Secure), and the Worker reads it there for pages and files, with every check of
+  the login spec 4.5. The API and the owner's list never accept the cookie alone.
+- **Sign out** goes to `/logout`: the Worker clears that cookie and sends on to Cloudflare's logout.
 - **M4** Without a login no file or data of the app is served, only what this section names.
