@@ -570,10 +570,11 @@ replace the whole file.
 
 1. Check, read only: `scripts/ks001_secrets.sh --check-host`. It says that the file would be accepted, or the
    number of the refused line. Refused: stop. A person looks at that line on the server.
-2. Copy the file beside itself (mode 600), under a name with today's date:
+2. Copy the file beside itself (mode 600), under a name with the date and time. The command stops when that name
+   exists already, so it never overwrites an older copy. Write the name down:
 
    ```
-   ssh "$PS_KS001_SSH_HOST" 'cd ~/.secrets && umask 077 && cp portfoliosight.env portfoliosight.env.before-2026-MM-DD'
+   ssh "$PS_KS001_SSH_HOST" 'cd ~/.secrets && umask 077 && set -C && cat portfoliosight.env > portfoliosight.env.before-YYYYMMDD-HHMM'
    ```
 3. The owner's yes, then `scripts/ks001_secrets.sh`.
 4. Recreate the API container so that it reads the new file (command in step 6 above), and check `/api/health`.
@@ -581,7 +582,7 @@ replace the whole file.
 Way back: put the copy in place, then recreate the container again.
 
 ```
-ssh "$PS_KS001_SSH_HOST" 'cd ~/.secrets && umask 077 && cp portfoliosight.env.before-2026-MM-DD .back && mv .back portfoliosight.env'
+ssh "$PS_KS001_SSH_HOST" 'cd ~/.secrets && umask 077 && set -C && cat portfoliosight.env.before-YYYYMMDD-HHMM > .portfoliosight.env.back && mv .portfoliosight.env.back portfoliosight.env'
 ```
 
 When the new file works, delete the copy: it holds secrets.
