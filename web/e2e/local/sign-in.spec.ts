@@ -23,6 +23,8 @@ let visitor = 0;
 const realFetch = globalThis.fetch;
 
 test.beforeAll(async () => {
+  // the mock keeps what an earlier file switched off
+  await realFetch(`${MOCK}/__mock/reset`, { method: "POST" });
   const db = new (await initSqlJs()).Database();
   const exec = (query: string, ...bindings: SqlValue[]) => {
     const statement = db.prepare(query);
@@ -141,7 +143,8 @@ for (const [width, height] of [[390, 844], [1366, 768]]) {
     await expect(page.getByTestId("point-selected")).toBeAttached({ timeout: 30_000 });
     await page.goto(`${base}/logout`);
     await expect(page.getByRole("link", { name: "Sign In" })).toBeVisible();
-    expect(await page.context().cookies()).toEqual([]);
+    // what stays opens nothing: it only marks a browser that signed in before
+    expect((await page.context().cookies()).map(({ name, path }) => [name, path])).toEqual([["ps_known", "/signin"]]);
   });
 }
 

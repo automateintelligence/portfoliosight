@@ -54,7 +54,9 @@ const PRICING_STYLE = `
 .plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
 .plan{display:flex;flex-direction:column;padding:1.25rem;border:1px solid #34343c;border-radius:12px;background:#1c1c21}
 .state{margin:.25rem 0 0;color:#b9b9c2;font-size:.9rem}
+.also{margin:.9rem 0 0}
 .plan ul{flex:1;margin:.9rem 0 1.1rem;padding-left:1.1rem}
+.plan .also+ul{margin-top:.2rem}
 .plan li{margin-top:.35rem}
 form,.done{max-width:36rem;margin-top:2rem;padding:1.25rem;border:1px solid #34343c;border-radius:12px;background:#1c1c21}
 label,legend{font-weight:600}
@@ -87,10 +89,10 @@ ${body}
 </html>
 `;
 
-const PLANS: { version: keyof typeof VERSIONS; state: string; points: string[] }[] = [
+const PLANS: { version: keyof typeof VERSIONS; state: string; also?: string; points: string[] }[] = [
   { version: "free", state: "In testing now", points: ["Up to 30 tickers", "Three crises", "The moves from your mix to another mix"] },
   { version: "y20", state: "Planned, not built", points: ["Up to 100 tickers", "Compare your original portfolio with the mix you chose", "A quarterly email"] },
-  { version: "y100", state: "Planned, not built", points: ["How long your balance could last in retirement, using your own retirement planning assumptions"] },
+  { version: "y100", state: "Planned, not built", also: "Everything with the $20 plan, plus:", points: ["How long your balance could last in retirement, using your own retirement planning assumptions"] },
 ];
 
 type Filled = { email: string; version: string; situation: string; source: string };
@@ -123,10 +125,10 @@ const THANKS = `<section class="done" id="request" role="status">
 
 function page(status: number, section: string): Response {
   const plans = PLANS.map(
-    ({ version, state, points }) => `<section class="plan">
+    ({ version, state, also, points }) => `<section class="plan">
 <h2>${VERSIONS[version]}</h2>
 <p class="state">${state}</p>
-<ul>${points.map((point) => `<li>${point}</li>`).join("")}</ul>
+${also === undefined ? "" : `<p class="also">${also}</p>\n`}<ul>${points.map((point) => `<li>${point}</li>`).join("")}</ul>
 <a class="btn" href="${PRICING_PATH}?version=${version}#request" aria-label="Request access: ${VERSIONS[version]}">Request access</a>
 </section>`,
   ).join("\n");
@@ -151,7 +153,10 @@ export function pricingPage(request: Request, free = false): Response {
 const LIMITED = "You have sent 3 requests today, or we have reached today's limit. This one was not saved. Please try again tomorrow.";
 const FAILED = "Your request was not saved. Please try again later.";
 
-/** Tells the owner of a new request, without the person's address: that is in the list only. */
+/**
+ * Tells the owner of a new request. An answer to it goes to the person: the support desk's own confirmation,
+ * which greets the address it answers, and the owner's Reply.
+ */
 async function notify(env: PricingEnv, r: AccessRequest): Promise<void> {
   const list = `${SITE_ORIGIN}${REQUESTS_LIST_PATH}`;
   const lines = [`Version: ${VERSIONS[r.version]}`, `Situation: ${SITUATIONS[r.situation]}`, `Heard from: ${SOURCES[r.source]}`];
@@ -160,8 +165,7 @@ async function notify(env: PricingEnv, r: AccessRequest): Promise<void> {
     {
       to: env.SHARE_REPLY_TO ?? "",
       subject: `PortfolioSight access request: ${VERSIONS[r.version]}`,
-      // an automatic message: a support desk must not answer it
-      headers: { "Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "All" },
+      replyTo: r.email,
       text: `${lines.join("\n")}\n\nThe list: ${list}\n`,
       html: `${lines.map((line) => `<p>${escapeHtml(line)}</p>`).join("")}<p><a href="${list}">The list</a></p>`,
     },

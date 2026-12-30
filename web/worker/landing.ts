@@ -6,6 +6,7 @@
 // This module must load in plain Node (unit tests).
 
 import { ACCESS_HEADER, LOGIN_COOKIE } from "./access";
+import { ADMIN_COOKIE } from "./admin";
 import { clearCookies, FREE_COOKIE, SESSION_COOKIE } from "./freeLogin";
 import { cookieValues } from "./preview";
 import { htmlPage, PAGE_HEADERS, PAGE_STYLE, PRICING_PATH } from "./pricing";
@@ -77,10 +78,13 @@ export function signedIn(request: Request, search: string): Response {
   return new Response(null, { status: 302, headers });
 }
 
-/** Sign out: the site's cookies go, and Cloudflare ends its session. Who only has a login with a mailed code goes to the landing page. */
+/**
+ * Sign out: the site's cookies go, and Cloudflare ends its session. Who only has a login with a mailed code goes to the landing page;
+ * the owner's browser may have opened the admin pages at Cloudflare without `/login`, so it goes there too.
+ */
 export function signedOut(request: Request): Response {
   const free = hasFreeLogin(request);
-  const headers = new Headers({ location: free && !hasCookie(request, LOGIN_COOKIE) ? "/" : "/cdn-cgi/access/logout", "cache-control": "no-store" });
+  const headers = new Headers({ location: free && !hasCookie(request, LOGIN_COOKIE) && !hasCookie(request, ADMIN_COOKIE) ? "/" : "/cdn-cgi/access/logout", "cache-control": "no-store" });
   headers.append("set-cookie", `${LOGIN_COOKIE}=; Max-Age=0; ${COOKIE}`);
   if (free) clearCookies(headers);
   return new Response(null, { status: 302, headers });

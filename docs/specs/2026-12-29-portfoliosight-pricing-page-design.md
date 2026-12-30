@@ -33,6 +33,8 @@ See how your investments would have behaved, in good years and bad, before you c
 Prices are planned and may change. Historical math, not investment advice.
 ```
 
+The $100 card starts with "Everything with the $20 plan, plus:" (owner, 2026-12-30).
+
 **Request access** opens the form on the same page, with that version already chosen:
 
 1. Your email
@@ -77,7 +79,8 @@ bar, and a "See pricing" button in Help under "Free and planned versions".
   It has its own address because Cloudflare opens a path for every method: a list at the form's own
   address would be outside the login. Friends and strangers are told apart by the source.
 - **An email to the owner for each new request:** version, situation, source and a link to the list.
-  Not the person's address. A repeated request sends none. If the email fails, the request is still saved.
+  An answer to it goes to the person, so the support desk's confirmation greets them (owner, 2026-12-30);
+  the text does not name them. A repeated request sends none. If the email fails, the request is still saved.
 - **Giving access stays by hand:** the owner adds the address to the login list. The login allows 50 people.
 
 ## 5. Limits of this design

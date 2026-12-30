@@ -403,6 +403,9 @@ describe("the session", () => {
     expect(logins(b.jar)).toEqual([]);
     b.jar.set("ps_session", session);
     expect(await app(await b.go("/"))).toBe(false);
+    b.jar.set("ps_admin", "x");
+    expect((await b.go("/logout")).headers.get("location"), "the owner's browser").toBe("/cdn-cgi/access/logout");
+    b.jar.clear();
 
     await b.signIn(TESTER);
     later(30 * DAY);
