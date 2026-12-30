@@ -20,7 +20,8 @@ sessions; the app calls `/free/api` when the free cookie is there. Cloudflare's 
 ## Review focus
 
 - Forty tries at the same moment: exactly five are compared.
-- A second tab asks for a new code: the first code stops working, and the page says how to go on.
+- Another browser asks for the same address or tries wrong codes: the person's own code still works.
+- A browser with both logins, or with an old admin cookie: one login counts, never the admin level.
 - An address in other letters (`Ann@Example.com`) is the same person.
 - The browser check's clearance ends while the app is open: the page reloads and goes on.
 - The owner deletes a request while that person is in the app: the next call is refused and the page leads to Sign In.
@@ -33,10 +34,10 @@ sessions; the app calls `/free/api` when the free cookie is there. Cloudflare's 
 **Interfaces, produces:**
 - `askCode(ns, {email, ip}) -> {result: "sent", code, ticket} | {result: "paused" | "limited" | "failed"}`
 - `tryCode(ns, {ticket, code}) -> {result: "in", session, email} | {result: "wrong" | "over" | "failed"}`
-- `sessionEmail(ns, session) -> string | null`, `endSession(ns, session)`
+- `sessionEmail(ns, session) -> string | null`, `endSession(ns, session)`, `forget(ns, email)` (sessions and open codes)
 
 - [ ] Tests first: each limit of the spec at its last allowed and first refused value; forty tries at once; one use;
-  the new code cancels the old; ticket of another browser; 15 minutes; 30 days; stored rows hold no clear value;
+  another browser's request and wrong tries leave a person's code alone; both daily shares; ticket of another browser; 15 minutes; 30 days; stored rows hold no clear value;
   rows older than their use are removed.
 - [ ] Implement, pass, commit.
 
@@ -47,6 +48,7 @@ sessions; the app calls `/free/api` when the free cookie is there. Cloudflare's 
 `testers.txt`, beside `PS_FULL_EMAILS`); tests beside each.
 
 **Produces:** `mayEnter(env, email) -> boolean`: a request row, the tester list or the full list. Fail closed.
+The owner's Delete removes every row of that address and calls `forget`. The script refuses a domain rule.
 
 - [ ] Tests first, implement, pass, commit.
 
@@ -55,18 +57,23 @@ sessions; the app calls `/free/api` when the free cookie is there. Cloudflare's 
 **Files:** create `web/worker/signIn.ts`; modify `web/worker/pricing.ts` (after a new or repeated request: code
 page), `web/worker/landing.ts` (Sign In goes to `/signin`), `web/worker/index.ts` (allow list, `/signout`).
 
-- [ ] Tests first: S1, F1, F2, M2 (same body and status for a listed and an unknown address), M4, wrong Origin
+- [ ] Tests first: S1, F1, F2, M2 (same body, status and cookies for a listed and an unknown address, also at a limit and when the mail fails), M4, wrong Origin
   refused, the view of a shared link kept through the sign-in.
 - [ ] Implement, pass, commit.
 
 ### Task 4: the app and its API with a free session
 
+**Interfaces:** `Access = {mode: "cloudflare" | "free", email, tier}` is made once at the entry and passed to every
+handler in place of the cookies.
+
 **Files:** modify `web/worker/index.ts` (`/free/api/*` to the same `handleApi`, level from the lists, never admin),
 `web/worker/tickerRequests.ts` (no list there), `web/src/api/http.ts` (address base), `web/src/App.tsx` and
 `web/src/sections/Settings.tsx` (Sign out address), `scripts/cloudflare_rules.py` (the public home page
-only without `ps_session` too).
+only without `ps_session` too; the tensor limit covers `/free/api/tensors`).
 
-- [ ] Tests first: M1 with every known address and spelling, M3, M5, recall after a deleted request, full level.
+- [ ] Tests first: M1 with every known address and spelling, M3, M5, recall after a deleted request with a warm browser cache, a new request after it,
+  full level, a real admin cookie beside a free session (`?admin=`, list, CSV, delete), mixed cookies, tensor addresses
+  returned by the API and polled.
 - [ ] Implement, pass, commit.
 
 ### Task 5: proof and going live
@@ -74,7 +81,7 @@ only without `ps_session` too).
 - [ ] Browser tests of the whole way at 390 and 1366 px, with a caught mail.
 - [ ] Unit, lint, typecheck, locked checks 38 to 41 and 48, one Codex review of the login code.
 - [ ] Deploy with the switch `PS_FREE_LOGIN` off: nothing changes. Call all addresses.
-- [ ] Switch on. Call all addresses again without a login and with a free session of a new test address.
+- [ ] Check the tensor limit on the live site. Switch on. Call all addresses again without a login and with a free session of a new test address.
 - [ ] The owner signs in on the new page and on his phone.
 
 Way back: `PS_FREE_LOGIN` off and deploy; the landing page's Sign In leads to Cloudflare again.

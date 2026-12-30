@@ -33,7 +33,11 @@ The mail: subject "123456 is your PortfolioSight code", the code, "valid for 15 
 | Everyone, today's testers too | The new Sign In page |
 | The owner's pages: `/admin/requests` and the admin link | Cloudflare's login, as today, at `/login` |
 
-Testers keep their level: an address on the full list gets 100 tickers. Their present sessions stay valid.
+Testers keep their level: an address on the full list gets 100 tickers. Both address files are read; the
+domain list of Cloudflare's rule is empty today, and the script refuses to go on if it is not.
+
+One browser has one login. The new sign-in ends an old one of Cloudflare in the site's cookies, and `/login`
+ends a free session. **Sign out** ends both.
 
 ## 4. Approaches
 
@@ -48,17 +52,24 @@ Testers keep their level: an address on the full list gets 100 tickers. Their pr
 - **Store:** a new Durable Object `FREE_LOGIN`, one instance. Check and write run without a pause between
   them, so many tries at the same moment cannot pass a limit. (KnowledgeSight had to add such a store because
   its key-value store counts late.)
-- **Code:** 6 random digits, valid 15 minutes, works once. A new code cancels the old one.
-- **Ticket:** a second random secret in an HttpOnly cookie. The code works only in the browser that asked, so
-  a code read by someone else opens nothing.
+- **Code:** 6 random digits, valid 15 minutes, works once. It belongs to the browser that asked: another
+  browser that asks for the same address cancels nothing.
+- **Ticket:** a second random secret in an HttpOnly cookie. The code works only together with it, so a code
+  read by someone else opens nothing.
 - **Session:** a random 256-bit value in the HttpOnly, Secure cookie `ps_session`, 30 days. The store keeps
   only hashes of the ticket, code and session, with the address the session belongs to.
-- **Recall:** every request asks the store. Access ends at once when the person signs out, or when the owner
-  deletes their request and they are on no list.
+- **Recall:** every request asks the store. The owner's Delete button removes all requests of that person and
+  ends their sessions and open codes, so a later request with that address needs a new code. Answers to a
+  free session are `private, no-store`. What was already downloaded cannot be called back.
+- **Level:** the entry decides once what the request may do (free or full, never admin) and passes it to each
+  handler. No handler looks at the admin cookie of a free session.
+- **Same answer for everyone:** an unknown address gets the same page, cookies and status. The mail is sent
+  after the answer, so its time and its failure show nothing.
 - **App and API:** `/api` stays behind Cloudflare. The free version calls the same handlers at
   `/free/api`, where the Worker accepts only `ps_session`. The owner's list of ticker requests is not there,
   and the admin cookie counts for nothing there. The page learns its address base from a second, readable
-  cookie that holds no secret.
+  cookie that holds no secret; the Worker alone decides what is allowed. Every API address, also those the
+  API returns, goes through one function in the page. The limit on tensor requests at Cloudflare covers both.
 - **Allow list of new open addresses:** `GET`/`POST /signin`, `POST /signin/code`, `GET /signout`,
   `/free/api/*` with a session. Everything else as today.
 - **The browser check of Cloudflare** stays in front of all of these.
@@ -68,11 +79,14 @@ Limits:
 | What | Limit |
 |---|---|
 | Wrong tries for one code | 5, then a new code is needed |
-| Wrong tries for one address in 24 hours | 20 |
-| Codes for one address | 1 a minute, 5 an hour |
-| Codes asked by one visitor | 10 a day |
-| Codes sent in total | 300 a day |
+| Codes asked by one visitor | 1 a minute, 5 an hour for one address, 10 a day in total |
+| Codes for one address, all visitors | 10 an hour |
+| Codes to addresses that never signed in | 200 a day in total |
+| Codes to addresses that signed in before | 200 a day in total, their own share, so strangers cannot use it up |
 | Requests by form | 3 a day from one visitor, 200 a day in total, as today |
+
+There is no lock on an address: with one, a stranger could keep a person out. The price: who attacks one
+address without pause has at most about 1 chance in 800 a day to guess a code, and wins the free app only.
 
 No log line names an address, a code, a ticket or a session.
 
@@ -89,9 +103,10 @@ tickers others asked for, or anyone's portfolio, and cannot reach SecuritySight.
 - **F1** The mail service or the store fails: the page says so, and nobody gets in.
 - **F2** A sixth try with the right code is refused.
 - **M1** Without a session no app file, API answer or data is served. A test calls every address.
-- **M2** The sign-in page answers the same, in text and status, for a listed and an unknown address.
+- **M2** The sign-in answers the same for a listed and an unknown address: text, status, cookies, and no wait for the mail.
 - **M3** A free session never opens `/api`, `/admin/requests` or the admin level.
 - **M4** A code works once, in the browser that asked, for its own address only.
+- **M6** No stranger can stop a person from signing in with a code they already have.
 - **M5** A free session of one new address sees no request, ticker request or portfolio of another.
 
 ## 8. Not in this work
