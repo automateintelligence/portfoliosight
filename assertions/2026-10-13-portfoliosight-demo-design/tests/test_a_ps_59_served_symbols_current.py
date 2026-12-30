@@ -6,7 +6,7 @@ Claim: every symbol in `/api/symbols` has manifest `status: ok` with `adjusted_t
 records the spec §9.6 personal-use decision with a date.
 
 Runs from the laptop against production and R2, inside the project virtualenv (needs `boto3` and
-`exchange_calendars`). Environment: `PS_GATE_SECRET`, `CLOUDFLARE_ACCOUNT_ID`,
+`exchange_calendars`). Environment: `PS_GATE_SECRET`, the test login (`signed_in.py`), `CLOUDFLARE_ACCOUNT_ID`,
 `CLOUDFLARE_R2_ACCESS_KEY_ID`, `CLOUDFLARE_R2_SECRET_ACCESS_KEY` (never printed). The manifest is
 read with the test's own boto3 client; `D_G` is the date part of `/api/presets`'s generation.
 
@@ -41,6 +41,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+import signed_in
 
 pytest_plugins = ("no_secret_printed",)  # prints no secret
 
@@ -80,6 +81,8 @@ def _need(module: str):
 BUCKET = "portfoliosight-data"
 SECRET_NAMES = (
     "PS_GATE_SECRET",
+    "PS_ACCESS_CLIENT_ID",
+    "PS_ACCESS_CLIENT_SECRET",
     "CLOUDFLARE_ACCOUNT_ID",
     "CLOUDFLARE_API_TOKEN",
     "CLOUDFLARE_R2_ACCESS_KEY_ID",
@@ -187,7 +190,7 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 def _get_json(path: str):
     """GET a page-origin API path with the gate header; no connection = clean failure."""
     url = SITE + path
-    send = {"User-Agent": UA, "Accept": "application/json", "x-ps-gate": _env("PS_GATE_SECRET")}
+    send = {"User-Agent": UA, "Accept": "application/json", **signed_in.headers()}
     request = urllib.request.Request(url, method="GET", headers=send)
     try:
         with _OPENER.open(request, timeout=30.0) as raw:

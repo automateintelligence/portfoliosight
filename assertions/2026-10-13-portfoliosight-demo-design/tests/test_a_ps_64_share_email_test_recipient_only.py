@@ -3,11 +3,12 @@
 
 Claim: with `PS_SHARE_TEST_RECIPIENT` set, opening `share-open`, entering that address only, and
 clicking `share-send` makes `POST /api/share` return 202 and `share-status` read "Sent"; a
-malformed address returns 400 without sending; a `url` on another host returns 400; while preview
-is on the dialog shows the preview notice.
+malformed address returns 400 without sending; a `url` on another host returns 400; the dialog shows
+the login notice while the site runs the tester login (`login` of `/api/tier`, #231), else the
+preview notice, and never the notice of the other mode.
 
-Playwright (desktop project) against https://portfoliosight.ai with the `x-ps-gate` header set
-inside the embedded spec from `PS_GATE_SECRET`.
+Playwright (desktop project) against https://portfoliosight.ai signed in by the embedded
+spec with the key and the test login (`signed_in.py`).
 
 In this gate an absent `PS_SHARE_TEST_RECIPIENT` is a FAILURE (`BLOCKED: ... is not set`), not
 the skip the assertion text grants the product's own smoke test: a skip would read green without
@@ -23,14 +24,14 @@ against the global cap of 50 a day and the sender domain's reputation, so after 
 send leg passed (202 and "Sent") the pytest side writes an empty marker file
 `${XDG_STATE_HOME:-~/.local/state}/portfoliosight/gate-share-sent-YYYY-MM-DD` (UTC date; outside
 the repository). While today's marker exists the send leg still opens the dialog, checks the
-preview notice and fills the recipient, but does not click Send and requires that no share request
+notice and fills the recipient, but does not click Send and requires that no share request
 was issued; the two refusal legs run every time. The marker is local state that this test cannot
 authenticate: a hand-made marker would let the send leg pass without a send that day.
 
 Pinned interface (the product must provide exactly this), beyond the spec 10 test ids:
 - `share-open` opens an element with ARIA role `dialog` (a native <dialog> qualifies) holding
   `share-email` (an input, or a wrapper of one), `share-send` and `share-status`;
-- while preview is on (A-PS-61) the dialog text matches /private preview/i;
+- the dialog holds the sentence of `NOTICES` for the site's login mode, and not the other one;
 - `POST /api/share` body `{"to", "url"}`; 202 on success; refusals are 400 with the code
   (`invalid_recipient` / `invalid_url`) at `error.code` (spec 6 envelope), or as a bare `error`
   or `code` string.
@@ -50,6 +51,7 @@ import time
 from pathlib import Path
 
 import pytest
+import signed_in
 
 pytest_plugins = ("no_secret_printed",)  # prints no secret
 
@@ -57,7 +59,13 @@ ROOT = Path(__file__).resolve().parents[3]
 WEB = ROOT / "web"
 SITE = "https://portfoliosight.ai"
 PROJECTS = ("desktop",)
-SECRET_NAMES = ("PS_GATE_SECRET", "PS_SHARE_TEST_RECIPIENT", "CLOUDFLARE_API_TOKEN")
+SECRET_NAMES = (
+    "PS_GATE_SECRET",
+    "PS_ACCESS_CLIENT_ID",
+    "PS_ACCESS_CLIENT_SECRET",
+    "PS_SHARE_TEST_RECIPIENT",
+    "CLOUDFLARE_API_TOKEN",
+)
 
 CONFIG_TS = r"""
 import { defineConfig, devices } from "@playwright/test";
@@ -86,13 +94,19 @@ export default defineConfig({
 SPEC_TS = r"""
 import { expect, test, type Page } from "@playwright/test";
 
-test.use({ extraHTTPHeaders: { "x-ps-gate": process.env.PS_GATE_SECRET ?? "" } });
+//SIGN_IN
 test.describe.configure({ mode: "serial" });
 
 // Never interpolate RECIPIENT into a message, a title or an expect() argument that gets printed.
 const RECIPIENT = process.env.PS_SHARE_TEST_RECIPIENT ?? "";
 const ORIGIN = "https://portfoliosight.ai";
 const ADDRESS = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+
+// What the dialog says about the link, by the site's login mode (`login` of /api/tier).
+const NOTICES: Record<string, string> = {
+  access: "PortfolioSight is in private testing: the link opens for invited testers after they sign in.",
+  off: "PortfolioSight is in private preview: the link opens for invited testers only until the site is public.",
+};
 
 type Share = { to: unknown; url: unknown; raw: string; status: number | null };
 
@@ -126,8 +140,12 @@ function errorCode(body: any): unknown {
 }
 
 async function refused(page: Page, data: { to: string; url: string }, code: string): Promise<void> {
-  const response = await page.request.post("/api/share", { headers: { Origin: ORIGIN }, data });
-  const status = response.status();
+  const response = await askSite("/api/share", {
+    method: "POST",
+    headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  const status = response.status;
   // Must-not-contain: a 202 for an invalid case.
   expect(status === 202, `a 202 for the ${code} case`).toBe(false);
   expect(status, `status for the ${code} case`).toBe(400);
@@ -154,7 +172,15 @@ test("the dialog sends to the test recipient only and reads Sent", async ({ page
   await page.getByTestId("share-open").first().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText(/private preview/i);
+  // The site itself says which login it runs; the sentence of the other mode is a failure.
+  const tier = await askSite("/api/tier");
+  expect(tier.status, "GET /api/tier with the login").toBe(200);
+  const mode = String((await tier.json()).login);
+  expect(Object.keys(NOTICES), "the login mode of the site").toContain(mode);
+  for (const [name, notice] of Object.entries(NOTICES)) {
+    if (name === mode) await expect(dialog).toContainText(notice);
+    else await expect(dialog).not.toContainText(notice);
+  }
 
   const field = dialog.getByTestId("share-email");
   const tag = await field.evaluate((el) => el.tagName);
@@ -187,7 +213,7 @@ test("the dialog sends to the test recipient only and reads Sent", async ({ page
   expect(sharedUrl.origin).toBe(ORIGIN);
   expect(sharedUrl.host).not.toBe("example.com");
 });
-"""
+""".replace("//SIGN_IN", signed_in.BROWSER_TS)
 EXPECTED_TITLES = {
     "a malformed address is refused with 400 invalid_recipient",
     "a url on another host is refused with 400 invalid_url",

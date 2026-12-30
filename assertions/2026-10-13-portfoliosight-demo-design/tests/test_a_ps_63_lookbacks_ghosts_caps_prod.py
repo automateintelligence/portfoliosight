@@ -10,8 +10,8 @@ catalog fund that is not served (which is listed too), toggling `ghost-1y` incre
 both, and editing `cap-max-VTI` to 10 triggers a rebuild whose tensor has every
 `frontier.w[j][VTI] <= 0.10 + 1e-6`.
 
-Playwright (desktop project) against https://portfoliosight.ai with the `x-ps-gate` header set
-inside the embedded spec from `PS_GATE_SECRET`. A missing variable is a failure naming it.
+Playwright (desktop project) against https://portfoliosight.ai signed in by the embedded
+spec with the key and the test login (`signed_in.py`). A missing variable is a failure naming it.
 
 The 10y window bounds are exact XNYS sessions, computed on the pytest side with
 `exchange_calendars` (hence the project-virtualenv re-run) from the `asof` of `/api/presets`:
@@ -67,6 +67,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+import signed_in
 
 pytest_plugins = ("no_secret_printed",)  # prints no secret
 
@@ -110,6 +111,8 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chr
 MAX_BODY = 8 * 1024 * 1024
 SECRET_NAMES = (
     "PS_GATE_SECRET",
+    "PS_ACCESS_CLIENT_ID",
+    "PS_ACCESS_CLIENT_SECRET",
     "CLOUDFLARE_API_TOKEN",
     "PS_SHARE_TEST_RECIPIENT",
     "CLOUDFLARE_R2_SECRET_ACCESS_KEY",
@@ -227,7 +230,7 @@ SPEC_TS = r"""
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 
-test.use({ extraHTTPHeaders: { "x-ps-gate": process.env.PS_GATE_SECRET ?? "" } });
+//SIGN_IN
 
 type Fund = { id: string; min?: number | null; max?: number | null };
 
@@ -347,8 +350,8 @@ async function loadDefault(page: Page): Promise<void> {
 }
 
 async function apiJson(page: Page, path: string): Promise<any> {
-  const response = await page.request.get(path);
-  expect(response.status(), `GET ${path} with the gate header`).toBe(200);
+  const response = await askSite(path);
+  expect(response.status, `GET ${path} with the login`).toBe(200);
   return response.json();
 }
 
@@ -556,7 +559,7 @@ test("cap-max-VTI = 10 rebuilds and no VTI weight exceeds the cap", async ({ pag
   await page.waitForTimeout(1_500);
   expect(posts().length, "POSTs for one cap edit").toBe(1);
 });
-"""
+""".replace("//SIGN_IN", signed_in.BROWSER_TS)
 EXPECTED_TITLES = {
     "10y lookback redraws the frontier and lists the computed exclusions",
     "ghost-1y toggles the ghost count and the canvas, and back",
@@ -790,7 +793,7 @@ else:
         secret = _env("PS_GATE_SECRET")
         resp = _reached(
             _http(
-                "GET", SITE + "/api/presets", {"x-ps-gate": secret, "Accept": "application/json"}
+                "GET", SITE + "/api/presets", {**signed_in.headers(), "Accept": "application/json"}
             ),
             "GET /api/presets with the header",
         )

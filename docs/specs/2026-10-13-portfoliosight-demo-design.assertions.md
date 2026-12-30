@@ -1448,12 +1448,16 @@ Phase 3 · ui
 
 ### Phase 4 — production deployment
 
+**Signed in** (since 2026-12-30, PS-UI-Q22 and Marshal's calls after it): A-PS-54, 56, 57, 59, 60, 62, 63 and 64
+send the key and the live checks' test login (`tests/signed_in.py`) to the site's own origin and to no
+other; a browser also holds the cookie that `/login` gives, and comes as a returning visitor.
+
 ### A-PS-54 — the page loads with the header on both viewports
 Phase 4 · prod
-- **Claim.** With `x-ps-gate: $PS_GATE_SECRET`, `GET https://portfoliosight.ai/` returns 200 and
+- **Claim.** With the key and the live checks' test login, `GET https://portfoliosight.ai/` returns 200 and
   `chart-canvas` is visible within 5 s on `chromium-desktop` (1366×900) and `chromium-phone`
   ("iPhone 13"), and the page's `/api/presets` response carries `x-ps-source: r2`.
-- **Setup.** Playwright with `extraHTTPHeaders: {"x-ps-gate": …}`; a fresh context per project;
+- **Setup.** Playwright, signed in as below; a fresh context per project, with no cookie but the login's;
   the network log recorded.
 - **Observation.** Navigation response status 200; `chart-canvas` visible ≤ 5 s; the logged
   `/api/presets` response has status 200 and `x-ps-source: r2`; the canvas is non-blank (≥ 3
@@ -1511,7 +1515,7 @@ Phase 4 · prod (run at or after 08:00 PT)
   `/api/health.nightly` shows that run finished with zero errors, the generation holds the 18
   preset tensors, the KS-001 cache volume is ≤ 300 MB, the timer is enabled, and the page's
   details line "prices through {asof}" shows the same date.
-- **Setup.** Header-bearing client; `exchange_calendars` locally; ssh to `$PS_KS001_SSH_HOST`; Playwright
+- **Setup.** Signed-in client; `exchange_calendars` locally; ssh to `$PS_KS001_SSH_HOST`; Playwright
   with details toggled on.
 - **Observation.** `health.asof == D_G(today)`; `health.asof_trading_days_behind == 0`;
   `health.nightly.finished` is today's date in PT, `errors` is empty or 0, and its `D_G` equals
@@ -1547,7 +1551,7 @@ Phase 4 · prod + static
   records the §9.6 personal-use decision with a date in place of the superseded owner checkbox.
   (Changed 2026-12-09 from 3 trading days: owner decision PS-Div-Q2, single price source spec
   7.1; `docs/reviews/2026-12-09_gate-change_a-ps-59-ten-sessions.md`.)
-- **Setup.** Header-bearing client; `meta/manifest.json` read from R2 with the laptop keys; `D_G`
+- **Setup.** Signed-in client; `meta/manifest.json` read from R2 with the laptop keys; `D_G`
   from `/api/presets`'s generation; the XNYS calendar.
 - **Observation.** For a random sample of 20 symbols (and all 16 TSP ids) the manifest entry
   is `ok` with both dates within 10 trading days of `D_G`; the set of `/api/symbols` ids equals
@@ -1615,16 +1619,19 @@ Phase 4 · prod (depends on the WAF rule `ps-block-api-direct`; same dependency 
 Phase 4 · prod (depends on the rate-limiting rule `ps-tensor-post`; same dependency note as A-PS-66)
 - **Claim.** 25 `POST /api/tensors` within 10 s from one IP (with the header and the live checks' test
   login) produce at least one 429 that lacks `x-ps-source` (edge, not application), and 25 `GET /api/tensors/{G}/{hash}/5y`
-  within 10 s produce no edge 429.
+  within 10 s produce no edge 429. Of 25 `POST /api/tensors` in the same moment, which the edge does not
+  count that fast, the application accepts at least one and at most its limit of 5.
 - **Setup.** A client with the header and the test login; a valid preset key for the GETs; the POST body is the
   default preset's (so no job is created and the application's own 5-per-minute limiter also
   fires, which is distinguished by `x-ps-source: origin`).
 - **Observation.** Among the 25 POST responses: ≥ 1 with status 429 and **no** `x-ps-source`
   header; among the 25 GET responses: zero responses that are 429 without `x-ps-source` (200s
   and application 429s are allowed). The rule confirmed present via the rulesets API.
-  **Must-not-contain:** 25 POSTs all reaching the origin (every response carrying
-  `x-ps-source`). Fail = either leg.
-- **Kind.** example (two bursts).
+  Both bursts are spread over about 5 s. Then, after
+  61 s, 25 POSTs at once: 1 to 5 with status 200 or 202, all others 429.
+  **Must-not-contain:** 25 spread POSTs all reaching the origin (every response carrying
+  `x-ps-source`). Fail = any leg.
+- **Kind.** example (three bursts).
 
 ### Phase 5 — smoke tests and docs
 
@@ -1658,7 +1665,7 @@ Phase 5 · prod
   `/api/symbols`) and `use-menu` shows `building-notice` (unless the key is cached) and the chart
   updates within 120 s with `universe.funds` equal to the four; an unknown ticker shows an inline
   error naming it; a 31st fund is refused with a message.
-- **Setup.** Header-bearing Playwright; `/api/health.queue.depth == 0`; the catalog from
+- **Setup.** Signed-in Playwright; `/api/health.queue.depth == 0`; the catalog from
   `/api/symbols`.
 - **Observation.** After the TSP click: exactly one tensor GET whose `universe.funds` ids are
   `TSP-G, TSP-F, TSP-C, TSP-S, TSP-I`, `cap-max-*` fields read 60, `point-current` absent,
@@ -1707,14 +1714,15 @@ Phase 5 · prod
 Phase 5 · prod
 - **Claim.** With `PS_SHARE_TEST_RECIPIENT` set, opening `share-open`, entering that address only,
   and clicking `share-send` makes `POST /api/share` return 202 and `share-status` read "Sent";
-  a malformed address returns 400 without sending; a `url` on another host returns 400; while
-  preview is on the dialog shows the preview notice.
-- **Setup.** Header-bearing Playwright; the env var present (the test **skips with a named
+  a malformed address returns 400 without sending; a `url` on another host returns 400; the
+  dialog shows the notice of the site's login mode (`login` of `/api/tier`): the login notice with the
+  tester login (#231), else the preview notice, and never the other one.
+- **Setup.** Signed-in Playwright; the env var present (the test **skips with a named
   reason** only if it is absent, and that skip is the one sanctioned by A-PS-65); a direct HTTP
   client for the two invalid cases with `Origin: https://portfoliosight.ai`.
 - **Observation.** Dialog flow: the request body's `to` equals the env value exactly, response
-  202, `share-status` text "Sent"; the dialog contains the preview notice (A-PS-38's text) while
-  A-PS-61 holds. Direct: `{"to":"not-an-address","url":<current>}` → 400 `invalid_recipient`;
+  202, `share-status` text "Sent"; the dialog contains the exact notice of the site's login mode
+  and not the other mode's. Direct: `{"to":"not-an-address","url":<current>}` → 400 `invalid_recipient`;
   `{"to":<env>,"url":"https://example.com/"}` → 400 `invalid_url`. **Must-not-contain:** any
   recipient other than the env value in any request the test issues; a 202 for either invalid
   case. Fail = any.

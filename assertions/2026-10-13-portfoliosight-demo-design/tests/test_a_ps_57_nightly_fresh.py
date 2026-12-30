@@ -8,7 +8,7 @@ details line "prices through {asof}" shows the same date.
 
 Runs from the laptop against production at or after 08:00 America/Los_Angeles (earlier runs fail
 with `BLOCKED:`), inside the project virtualenv (needs `exchange_calendars`; `D_G` is computed here,
-never through product code). Environment: `PS_GATE_SECRET` (never printed); optional
+never through product code). Environment: `PS_GATE_SECRET` and the test login (`signed_in.py`; never printed); optional
 `PS_KS001_SSH_HOST` (default `KS-001-jeff`).
 
 Pinned interface (the product must provide exactly this):
@@ -46,6 +46,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+import signed_in
 
 pytest_plugins = ("no_secret_printed",)  # prints no secret
 
@@ -129,7 +130,7 @@ def _env(name: str) -> str:
 
 def _http(method: str, url: str, *, timeout: float = 30.0) -> _Resp:
     """One request with the gate header, redirects not followed; no connection = clean failure."""
-    send = {"User-Agent": UA, "Accept": "application/json", "x-ps-gate": _env("PS_GATE_SECRET")}
+    send = {"User-Agent": UA, "Accept": "application/json", **signed_in.headers()}
     request = urllib.request.Request(url, method=method, headers=send)
     try:
         with _OPENER.open(request, timeout=timeout) as raw:
@@ -249,15 +250,15 @@ export default defineConfig({
 SPEC_TS = r"""
 import { expect, test } from "@playwright/test";
 
-test.use({ extraHTTPHeaders: { "x-ps-gate": process.env.PS_GATE_SECRET! } });
+//SIGN_IN
 
 test("details line shows prices through the generation date", async ({ page }) => {
   const expected = process.env.PS_GATE_EXPECT_ASOF!;
   expect(expected, "PS_GATE_EXPECT_ASOF").toMatch(/^\d{4}-\d{2}-\d{2}$/);
   expect(process.env.PS_GATE_SECRET, "PS_GATE_SECRET must be set").toBeTruthy();
 
-  const health = await page.request.get("/api/health");
-  expect(health.status(), "/api/health status").toBe(200);
+  const health = await askSite("/api/health");
+  expect(health.status, "/api/health status").toBe(200);
   const asof: string = (await health.json()).asof;
   expect(asof, "the API's asof is not the test's D_G").toBe(expected);
 
@@ -279,7 +280,7 @@ test("details line shows prices through the generation date", async ({ page }) =
   }
   expect(text).toContain(`prices through ${expected}`);
 });
-"""
+""".replace("//SIGN_IN", signed_in.BROWSER_TS)
 EXPECTED_TITLES = {"details line shows prices through the generation date"}
 
 

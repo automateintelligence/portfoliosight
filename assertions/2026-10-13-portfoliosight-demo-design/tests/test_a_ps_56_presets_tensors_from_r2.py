@@ -15,7 +15,7 @@ reason, which this test used to read from the default tensor, is read from the t
 that holds FIENX. That key is the same on every run, so it costs one real build per generation.
 
 Runs from the laptop against production, inside the project virtualenv (needs `jsonschema`).
-Environment: `PS_GATE_SECRET` (never printed).
+Environment: `PS_GATE_SECRET` and the test login (`signed_in.py`; never printed).
 
 Pinned interface (the product must provide exactly this):
 - `GET https://portfoliosight.ai/api/presets` -> 200, `x-ps-source: r2`, body `{"generation": G,
@@ -60,6 +60,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+import signed_in
 
 pytest_plugins = ("no_secret_printed",)  # prints no secret
 
@@ -145,7 +146,7 @@ def _env(name: str) -> str:
 
 def _http(method: str, url: str, *, payload=None, timeout: float = 30.0) -> _Resp:
     """One request with the gate header, redirects not followed; no connection = clean failure."""
-    send = {"User-Agent": UA, "Accept": "application/json", "x-ps-gate": _env("PS_GATE_SECRET")}
+    send = {"User-Agent": UA, "Accept": "application/json", **signed_in.headers()}
     data = None
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")

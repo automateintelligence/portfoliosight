@@ -8,8 +8,8 @@ show max 60% per fund, with no `point-current` and no `section-trades`; typing "
 with `universe.funds` equal to the four; an unknown ticker shows an inline error naming it; a
 31st fund is refused with a message.
 
-Playwright (desktop project) against https://portfoliosight.ai with the `x-ps-gate` header set
-inside the embedded spec from `PS_GATE_SECRET`. A missing variable is a failure naming it.
+Playwright (desktop project) against https://portfoliosight.ai signed in by the embedded
+spec with the key and the test login (`signed_in.py`). A missing variable is a failure naming it.
 
 Pinned interface (the product must provide exactly this), beyond the spec 10 test ids:
 - `preset-menu` is a native <select> (or wraps one), or a control that, once clicked, shows the
@@ -43,6 +43,7 @@ import time
 from pathlib import Path
 
 import pytest
+import signed_in
 
 pytest_plugins = ("no_secret_printed",)  # prints no secret
 
@@ -50,7 +51,13 @@ ROOT = Path(__file__).resolve().parents[3]
 WEB = ROOT / "web"
 SITE = "https://portfoliosight.ai"
 PROJECTS = ("desktop",)
-SECRET_NAMES = ("PS_GATE_SECRET", "CLOUDFLARE_API_TOKEN", "PS_SHARE_TEST_RECIPIENT")
+SECRET_NAMES = (
+    "PS_GATE_SECRET",
+    "PS_ACCESS_CLIENT_ID",
+    "PS_ACCESS_CLIENT_SECRET",
+    "CLOUDFLARE_API_TOKEN",
+    "PS_SHARE_TEST_RECIPIENT",
+)
 
 CONFIG_TS = r"""
 import { defineConfig, devices } from "@playwright/test";
@@ -80,7 +87,7 @@ SPEC_TS = r"""
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 
-test.use({ extraHTTPHeaders: { "x-ps-gate": process.env.PS_GATE_SECRET ?? "" } });
+//SIGN_IN
 
 type Fund = { id: string; min?: number | null; max?: number | null };
 
@@ -200,8 +207,8 @@ async function loadDefault(page: Page): Promise<void> {
 }
 
 async function apiJson(page: Page, path: string): Promise<any> {
-  const response = await page.request.get(path);
-  expect(response.status(), `GET ${path} with the gate header`).toBe(200);
+  const response = await askSite(path);
+  expect(response.status, `GET ${path} with the login`).toBe(200);
   return response.json();
 }
 // Choose an entry of the preset menu: a native <select>, or a button that opens a list.
@@ -234,10 +241,6 @@ async function choosePreset(page: Page, label: RegExp): Promise<void> {
   await choice.click();
 }
 
-function idPattern(id: string): RegExp {
-  return new RegExp("(^|[^A-Z0-9-])" + id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^A-Z0-9-])");
-}
-
 // How many offered options (ARIA options or native <option>s) carry this fund id.
 async function offered(page: Page, id: string): Promise<number> {
   return page.evaluate((want) => {
@@ -256,7 +259,8 @@ async function offered(page: Page, id: string): Promise<number> {
 async function typeFund(page: Page, id: string): Promise<void> {
   const input = await inputOf(page.getByTestId("fund-add"));
   await input.fill(id);
-  const option = page.locator('[role="option"]').filter({ hasText: idPattern(id) }).first();
+  // by the ticker alone: "AAAC Columbia AAA CLO ETF" also names AAA
+  const option = page.locator('[role="option"]').filter({ has: page.getByText(id, { exact: true }) }).first();
   try {
     await option.click({ timeout: 2_500 });
   } catch {
@@ -448,7 +452,7 @@ test("a 31st fund is refused with a message and no POST", async ({ page }) => {
   expect(rows).not.toBeGreaterThan(31);
   expect(tensorPosts(api).length, "POST /api/tensors for a 31-fund portfolio").toBe(0);
 });
-"""
+""".replace("//SIGN_IN", signed_in.BROWSER_TS)
 EXPECTED_TITLES = {
     "TSP preset loads in one click",
     "custom menu of four served symbols builds end to end",

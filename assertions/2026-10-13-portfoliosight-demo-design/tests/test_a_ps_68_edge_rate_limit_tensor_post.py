@@ -228,14 +228,22 @@ def _require_rule(name: str, phase: str, action: str) -> dict:
 
 BURST = 25
 WINDOW_S = 10.0
+SPREAD_S = 5.0  # the edge counts requests only after a moment: 25 in the same moment all pass it
+APP_LIMIT = 5  # POSTs a minute from one address that the application accepts (spec 6)
 TENSOR_PATH = re.compile(r"^/api/tensors/\d{4}-\d{2}-\d{2}-[0-9.]+/[0-9a-f]{16}/5y$")
 
 
-def _burst(method: str, url: str, headers: dict[str, str], body: bytes | None):
-    """Send BURST requests at once; return the responses and the wall time of the whole burst."""
+def _burst(method: str, url: str, headers: dict[str, str], body: bytes | None, spread: float):
+    """BURST requests, started evenly over `spread` seconds (0: all at once); the responses and
+    the wall time of the whole burst."""
     started = time.monotonic()
+
+    def send(number: int) -> _Resp:
+        time.sleep(max(0.0, started + number * spread / BURST - time.monotonic()))
+        return _http(method, url, headers, body, 8.0)
+
     with ThreadPoolExecutor(max_workers=BURST) as pool:
-        futures = [pool.submit(_http, method, url, headers, body, 8.0) for _ in range(BURST)]
+        futures = [pool.submit(send, number) for number in range(BURST)]
         responses = [future.result() for future in futures]
     return responses, time.monotonic() - started
 
@@ -312,13 +320,13 @@ def test_a_ps_68_two_bursts_post_is_limited_at_the_edge_and_polling_is_not():
     write_headers = {**read_headers, "Content-Type": "application/json"}
 
     # Polling burst first, so the edge's 10 s block on the POST path cannot touch it.
-    gets, get_seconds = _burst("GET", SITE + tensor_url, read_headers, None)
+    gets, get_seconds = _burst("GET", SITE + tensor_url, read_headers, None, SPREAD_S)
     get_counts = _classify(gets)
     print(
         f"GET burst: {get_counts} in {get_seconds:.1f} s; statuses {sorted(r.status for r in gets)}"
     )
 
-    posts, post_seconds = _burst("POST", SITE + "/api/tensors", write_headers, post_body)
+    posts, post_seconds = _burst("POST", SITE + "/api/tensors", write_headers, post_body, SPREAD_S)
     post_counts = _classify(posts)
     print(
         f"POST burst: {post_counts} in {post_seconds:.1f} s; "
@@ -353,3 +361,21 @@ def test_a_ps_68_two_bursts_post_is_limited_at_the_edge_and_polling_is_not():
     finally:
         if post_counts["via_worker"] > 0:
             time.sleep(61)
+
+
+def test_a_ps_68_posts_in_the_same_moment_are_held_by_the_application():
+    """The edge does not count this fast; behind it the application's own limit must hold."""
+    read_headers = _signed_in()
+    _, post_body = _default_preset(read_headers)
+    write_headers = {**read_headers, "Content-Type": "application/json"}
+    posts, seconds = _burst("POST", SITE + "/api/tensors", write_headers, post_body, 0.0)
+    statuses = sorted(resp.status for resp in posts)
+    print(f"POST burst at once: statuses {statuses} in {seconds:.1f} s")
+    try:
+        assert len(posts) == BURST and seconds <= WINDOW_S, f"the burst took {seconds:.1f} s: void"
+        accepted = sum(status in (200, 202) for status in statuses)
+        assert accepted >= 1, f"no POST was accepted, so the limit was not tried: {statuses}"
+        assert accepted <= APP_LIMIT, f"{accepted} POSTs were accepted, the limit is {APP_LIMIT}"
+        assert not set(statuses) - {200, 202, 429}, f"other answers than 429: {statuses}"
+    finally:
+        time.sleep(61)

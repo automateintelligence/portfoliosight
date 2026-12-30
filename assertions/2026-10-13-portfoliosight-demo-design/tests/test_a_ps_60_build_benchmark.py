@@ -5,7 +5,7 @@ funds with one cap override so the key is new) reaches `ready` within 30 s, with
 or the spec §4.12 fallback grid 32 x 24, and the runbook records the measured time.
 
 Runs from the laptop against production (standard library only, no virtualenv needed).
-Environment: `PS_GATE_SECRET` (never printed).
+Environment: `PS_GATE_SECRET` and the test login (`signed_in.py`; never printed).
 
 Fresh key on every run (the gate runs many times per generation): the first fund's override is
 `max = 0.24 - k * 1e-6` with `k` the current second of the UTC day, so it lies in (0.1536, 0.24]
@@ -38,6 +38,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+import signed_in
 
 pytest_plugins = ("no_secret_printed",)  # prints no secret
 
@@ -104,7 +105,7 @@ def _env(name: str) -> str:
 
 def _http(method: str, url: str, *, payload=None, timeout: float = 20.0) -> _Resp:
     """One request with the gate header, redirects not followed; no connection = clean failure."""
-    send = {"User-Agent": UA, "Accept": "application/json", "x-ps-gate": _env("PS_GATE_SECRET")}
+    send = {"User-Agent": UA, "Accept": "application/json", **signed_in.headers()}
     data = None
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
