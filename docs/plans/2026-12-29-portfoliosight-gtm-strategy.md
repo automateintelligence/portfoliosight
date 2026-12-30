@@ -9,7 +9,7 @@ Date: 2026-12-29. Status: draft for Jeff. Internal. This document sends, posts a
 
 ## 1. The strategy
 
-1. **Who:** anyone who is deciding on an allocation, for a new account or to change an old one. An allocation is how money is split between investments, such as 60% in stocks and 40% in bonds.
+1. **Who:** anyone who is deciding on an allocation, for a new account or to change an old one. An allocation is how money is split between investments, such as stocks, bonds and real estate.
 2. **Problem:** they cannot see what each choice has meant in good years and bad years, so they freeze and choose nothing.
 3. **Offer:** a free page that takes their own list of funds and shows, from real price history, how mixes of those funds behaved at each level of risk. It is education, not advice.
 4. **How they find us:** today only by Jeff's personal invitation. After launch: plain long pages that answer allocation questions, short posts that point to those pages, and one community that Jeff answers by hand. A quarterly email then keeps the name in front of subscribers.
@@ -34,6 +34,7 @@ Decided by Jeff, 2026-12-29: we do not single out 401(k) investors. The audience
 ## 3. The message
 
 - **One line:** "See how your investments would have behaved, in good years and bad, before you choose."
+- **The feeling behind it** (Jeff's words in the intro): "Find a risk level that lets you sleep peacefully at night."
 - **The problem in the customer's words** (a draft; replace it with real answers to question 2): "I had a list of funds. I did not know which to pick, so I picked nothing."
 
 **Proof we can honestly show:**
@@ -45,6 +46,7 @@ Decided by Jeff, 2026-12-29: we do not single out 401(k) investors. The audience
 **What we never say:**
 
 - "You should", "we recommend", "the best funds for you" (spec:675, spec:692).
+- An example split, such as a fixed share of stocks and bonds. A reader could take it as the right one.
 - Any promise of a return or of a smaller loss, or that more diversification protects.
 - Anything about the reader's age or goals on the page.
 - That the trades list is a recommendation (the footer denies it, `web/src/copy.ts:144`).
@@ -58,7 +60,7 @@ Decided by Jeff, 2026-12-29.
 |---|---|---|---|
 | Free | $0 | Up to 30 funds, the whole page of today, with Trades | Live for testers (`web/wrangler.jsonc:37`) |
 | Planned | $20 a year | Up to 100 funds. A page that compares the balance of the original portfolio with the mix the person chose. A quarterly email with that comparison and something to learn | The 100-fund limit works by login email (PR #266). The page, the email and payment are not built |
-| Planned | $100 a year | How the balance lasts through retirement, from the person's own assumptions | Not on the website; in Excel and partly in Python |
+| Planned | $100 a year | How the balance lasts through retirement, from the person's own retirement planning assumptions | Not on the website; in Excel and partly in Python |
 
 - The prices are planned, not final.
 - **The $20 version never sends trades.** The first idea, an email with what to buy and sell, is dropped. The aim is a version that needs no adviser registration. Trades stays a page that the person opens.
