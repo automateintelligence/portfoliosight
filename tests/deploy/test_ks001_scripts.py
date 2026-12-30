@@ -35,6 +35,11 @@ VALUES = {
     "CLOUDFLARE_API_TOKEN": "api-token-value-9",
 }
 REMOTE_COMMAND = (
+    'if grep -qvE "^(export )?(CLOUDFLARE_ACCOUNT_ID|CLOUDFLARE_R2_ACCESS_KEY_ID|'
+    'CLOUDFLARE_R2_SECRET_ACCESS_KEY|PS_GATE_SECRET)=|^[[:space:]]*(#|$)" '
+    "~/.secrets/portfoliosight.env 2>/dev/null; then cat > /dev/null; "
+    'echo "the settings file on the host holds other settings, which this script would delete '
+    '(issue #279); nothing copied" >&2; exit 4; fi; '
     "umask 077 && mkdir -p ~/.secrets && cat > ~/.secrets/portfoliosight.env "
     "&& chmod 600 ~/.secrets/portfoliosight.env"
 )
@@ -112,6 +117,32 @@ def test_secrets_sends_only_the_four_host_keys_as_plain_lines(tmp_path):
         assert key in done.stdout
     assert _no_value(done.stdout + done.stderr)
     assert not (box.log / "openssl.args").exists()
+
+
+@pytest.mark.parametrize(
+    ("held", "copied"),
+    [
+        (None, True),
+        ("# old\n\nexport CLOUDFLARE_ACCOUNT_ID=a\nPS_GATE_SECRET=b\n", True),
+        ("PS_GATE_SECRET=b\nPS_ADMIN_SECRET=c\n", False),
+        ("export TIINGO_API_KEY=c\n", False),
+    ],
+)
+def test_secrets_never_deletes_other_settings_of_the_host(tmp_path, held, copied):
+    box = SecretsBox(tmp_path)
+    host = tmp_path / "host"
+    (host / ".secrets").mkdir(parents=True)
+    there = host / ".secrets" / "portfoliosight.env"
+    if held is not None:
+        there.write_text(held)
+    # the fake ssh runs the remote command in the host's own home folder
+    _write_exe(box.bin / "ssh", f'#!/bin/sh\nHOME="{host}" exec sh -c "$2"\n')
+    done = box.run()
+    assert (done.returncode == 0) is copied, done.stderr
+    sent = "".join(f"{key}={VALUES[key]}\n" for key in HOST_KEYS)
+    assert there.read_text() == (sent if copied else held)
+    assert ("holds other settings" in done.stderr) is not copied
+    assert _no_value(done.stdout + done.stderr)
 
 
 def test_secrets_host_argument_and_environment_override_the_file(tmp_path):

@@ -13,6 +13,9 @@
 # ssh's stdin, into ~/.secrets/portfoliosight.env with mode 600. The mail keys and the share
 # test recipient must be present on the laptop but are never copied. Only key names are printed.
 #
+# It replaces the host's whole file, so it refuses when that file holds any other setting (issue
+# #279: change single lines instead).
+#
 # The host is --host, else PS_KS001_SSH_HOST from the environment, else from the env file.
 set -euo pipefail
 
@@ -100,6 +103,6 @@ fi
 # shellcheck disable=SC2016  # ~ is meant to expand on the host
 for key in "${HOST_KEYS[@]}"; do
   printf '%s=%s\n' "${key}" "$(read_setting "${key}")"
-done | ssh "${host}" 'umask 077 && mkdir -p ~/.secrets && cat > ~/.secrets/portfoliosight.env && chmod 600 ~/.secrets/portfoliosight.env'
+done | ssh "${host}" 'if grep -qvE "^(export )?(CLOUDFLARE_ACCOUNT_ID|CLOUDFLARE_R2_ACCESS_KEY_ID|CLOUDFLARE_R2_SECRET_ACCESS_KEY|PS_GATE_SECRET)=|^[[:space:]]*(#|$)" ~/.secrets/portfoliosight.env 2>/dev/null; then cat > /dev/null; echo "the settings file on the host holds other settings, which this script would delete (issue #279); nothing copied" >&2; exit 4; fi; umask 077 && mkdir -p ~/.secrets && cat > ~/.secrets/portfoliosight.env && chmod 600 ~/.secrets/portfoliosight.env'
 
 echo "copied to the host: ${HOST_KEYS[*]}"
