@@ -157,15 +157,16 @@ describe("store: transitions", () => {
     const above = await boot("?u=guide2017&r=99&d=0.5");
     expect(above.getState().s).toBe(DOMAIN.s_max);
     expect(above.getState().t).toBe(0);
-    // inside the domain both are kept, also across a lookback switch (clamped on every tensor load)
+    // inside the domain both are kept; a lookback switch keeps the risk and returns to the best-return mix
     const inside = await boot("?u=guide2017&r=20&d=0.5");
+    expect(inside.getState().t).toBe(0.5);
     inside.dispatch({ type: "setLookback", lookback: "1y" });
     await flush();
     await advance(500);
     expect(inside.getState().lookback).toBe("1y");
     expect(inside.getState().tensor!.lookback.id).toBe("1y");
     expect(inside.getState().s).toBe(20);
-    expect(inside.getState().t).toBe(0.5);
+    expect(inside.getState().t).toBe(0);
   });
 
   it("a link without d, or with the old d=auto, opens on the best-return mix; an explicit d is kept (owner direction 2026-11-11)", async () => {
@@ -175,10 +176,16 @@ describe("store: transitions", () => {
     expect((await boot("?u=guide2017&r=30.5&d=0.25")).getState().t).toBe(0.25);
   });
 
-  it("the risk slider leaves the diversification position alone, and the slider itself returns it to 0", async () => {
+  it("a new limit returns to the best-return mix (owner direction 2026-12-30)", async () => {
+    const store = await boot("?u=guide2017&r=20&d=0.4");
+    store.dispatch({ type: "setCaps", caps: [{ id: store.getState().rows[0].id, min: null, max: 30 }] });
+    expect(store.getState().t).toBe(0);
+  });
+
+  it("every move of the risk returns to the best-return mix; only the diversification slider leaves it (owner direction 2026-12-30)", async () => {
     const store = await boot("?u=guide2017&r=20&d=0.4");
     store.dispatch({ type: "riskSlider", s: 25 });
-    expect(store.getState().t).toBe(0.4);
+    expect(store.getState()).toMatchObject({ s: 25, t: 0 });
     store.dispatch({ type: "divSlider", t: 0.7 });
     expect(store.getState().t).toBe(0.7);
     store.dispatch({ type: "divSlider", t: 0 });

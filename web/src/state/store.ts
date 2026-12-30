@@ -71,7 +71,7 @@ export type State = {
   lookback: LookbackId;
   ghosts: LookbackId[];
   s: number;
-  /** The diversification position: 0 is the best-return mix, where the page opens. */
+  /** The diversification position: 0 is the best-return mix, where the page opens; only its own slider (or a link) leaves it. */
   t: number;
   theme: ThemeId;
   details: boolean;
@@ -725,8 +725,8 @@ export function createStore(init: { search: string }): Store {
       case "riskSlider": {
         if (!Number.isFinite(action.s)) return;
         haveR = true;
-        // The diversification position is its own setting: moving the risk leaves it where it is.
-        set({ s: action.s });
+        // Every move of the risk lands on the frontier, the best-return mix (owner direction 2026-12-30).
+        set({ s: action.s, t: 0 });
         return;
       }
       case "divSlider":
@@ -738,7 +738,7 @@ export function createStore(init: { search: string }): Store {
         if (action.lookback === state.lookback && state.build.status !== "idle") return;
         const previous = state.tensorLookback;
         failures = 0;
-        set({ lookback: action.lookback });
+        set({ lookback: action.lookback, t: 0 });
         void load(action.lookback, { previous });
         return;
       }
@@ -855,7 +855,7 @@ export function createStore(init: { search: string }): Store {
         const own = activePreset();
         const custom = own !== null && action.caps.length === 0 && capsOfPreset(own).length > 0;
         // Caps change the tensor but not the menu: keep the view while the new one loads.
-        set({ caps: action.caps, ...(custom ? { preset: null } : {}), ghostTensors: {}, unavailable: {}, menuError: null });
+        set({ caps: action.caps, t: 0, ...(custom ? { preset: null } : {}), ghostTensors: {}, unavailable: {}, menuError: null });
         // A cap policy is always sent, the all-default one included, so the server is the judge.
         void load(state.lookback, { previous: state.tensorLookback, fresh: true });
         for (const g of state.ghosts) void loadGhost(g);
