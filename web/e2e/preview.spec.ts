@@ -134,6 +134,19 @@ test("with the gate header and no token, the login page answers", async ({ site 
   }
 });
 
+test("the pricing page and its form are open to everyone once the owner opened them, and nothing beside them is", async ({ site }) => {
+  // scripts/cloudflare_public_page.py opens them, and its application's id is then in the settings file.
+  const open = Boolean(process.env.PS_ACCESS_PUBLIC_APP_ID?.trim());
+  const page = await site.get("/pricing", { token: false });
+  expect(page.status(), `GET /pricing without a login, ${open ? "open" : "not opened yet"}`).toBe(open ? 200 : 302);
+  // Not the form's kind of body: the Worker itself refuses it, so it proves the door and stores nothing.
+  const form = await site.post("/api/access-requests", {}, { token: false });
+  expect(form.status(), "POST /api/access-requests with JSON and without a login").toBe(open ? 415 : 302);
+  for (const where of ["/pricing/x", "/api/access-requests/x", "/admin/requests"]) {
+    expect((await site.get(where, { token: false })).status(), `GET ${where} without a login`).not.toBe(200);
+  }
+});
+
 test("with the header and the token, the site answers", async ({ site }) => {
   env("PS_ACCESS_CLIENT_ID");
   env("PS_ACCESS_CLIENT_SECRET");

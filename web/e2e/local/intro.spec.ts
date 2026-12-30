@@ -114,7 +114,7 @@ test("S3 a returning visitor sees Help and no welcome, and the top bar in the ow
       await expect(page.getByTestId("welcome")).toHaveCount(0);
       await expect(page.getByTestId("help-panel")).toHaveCount(0);
       const first = width >= 1024 ? ["chip-funds", "chip-stress", "chip-trades", "chip-settings"] : [];
-      const ids = [...first, "help-open", "preset-menu", "share-open", "theme-switch"];
+      const ids = [...first, "help-open", ...(width >= 1024 ? ["pricing-link"] : []), "preset-menu", "share-open", "theme-switch"];
       const word = (await page.locator(".wordmark").boundingBox())!;
       let right = word.x + word.width;
       for (const id of ids) {

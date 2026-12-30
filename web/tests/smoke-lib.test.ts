@@ -435,6 +435,24 @@ describe("accessAppProblems: the Access application against the desired state of
     expect(problems.join("\n")).toContain(keyword);
   });
 
+  it("accepts one application for exactly the pricing page and its form, open to everyone, and nothing near it", () => {
+    const paths = [`${APEX}/pricing`, `${APEX}/api/access-requests`];
+    const open = (uris = paths, extra: Record<string, unknown> = {}) => ({
+      name: "PortfolioSight public",
+      type: "self_hosted",
+      domain: uris[0],
+      self_hosted_domains: uris,
+      destinations: uris.map((uri) => ({ type: "public", uri })),
+      policies: [{ name: "PortfolioSight public pages", decision: "bypass", include: [{ everyone: {} }], require: [], exclude: [] }],
+      ...extra,
+    });
+    expect(accessAppProblems(listing([ours(), open()]), want)).toEqual([]);
+    for (const wrong of [open([...paths, `${APEX}/x`]), open([paths[0]]), open([paths[0], `${APEX}/api`]), open(paths, { policies: [] })]) {
+      expect(accessAppProblems(listing([ours(), wrong]), want).join("\n")).toContain("beyond its exact hostname");
+    }
+    expect(accessAppProblems(listing([ours(), open(), open()]), want).join("\n"), "one, not two").toContain("beyond its exact hostname");
+  });
+
   it("fails on a count of tester rules that is not the env file's", () => {
     expect(accessAppProblems(listing([ours()]), { ...want, domains: 2 }).join("\n")).toContain("email_domain");
     expect(accessAppProblems(listing([ours()]), { ...want, emails: 1 }).join("\n")).toContain("email");

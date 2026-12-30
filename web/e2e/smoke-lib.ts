@@ -523,6 +523,22 @@ function ourAppProblems(app: Record<string, unknown>, want: AccessExpectation): 
 }
 
 /**
+ * The public pricing page's application (scripts/cloudflare_public_page.py): exactly its two paths and
+ * one policy that lets everyone through.
+ */
+function isPublicPage(app: Record<string, unknown>, apex: string): boolean {
+  const uris = accessAppUris(app).sort();
+  const policies = Array.isArray(app.policies) ? app.policies : [];
+  return (
+    uris.length === 2 &&
+    uris[0] === `${apex}/api/access-requests` &&
+    uris[1] === `${apex}/pricing` &&
+    policies.length === 1 &&
+    policyProblems(1, policies[0], "PortfolioSight public pages", "bypass", { everyone: 1 }).length === 0
+  );
+}
+
+/**
  * The differences between the account's applications (the answer of `GET /accounts/<id>/access/apps?per_page=1000`)
  * and the desired state of spec 4.12, as sentences that carry counts and fixed words only: never an
  * address, a domain, a name or an id of the account. Empty when the account matches.
@@ -532,7 +548,8 @@ function ourAppProblems(app: Record<string, unknown>, want: AccessExpectation): 
  * non_identity, only service_token rules, one per Client ID) and `Testers` (decision allow, only
  * email_domain and email rules, as many of each as the environment and the level files list), require and exclude
  * empty; and no other application protects the apex with a path, or www, or api, or any pattern
- * that matches one of those three hosts (the one-hostname rule of scripts/cloudflare_access.py).
+ * that matches one of those three hosts (the one-hostname rule of scripts/cloudflare_access.py),
+ * except one application for the public pricing page and its form (`isPublicPage`).
  * The listing is trusted only when it is one page.
  */
 export function accessAppProblems(listing: unknown, want: AccessExpectation): string[] {
@@ -546,7 +563,9 @@ export function accessAppProblems(listing: unknown, want: AccessExpectation): st
   const family = [apex, `www.${apex}`, `api.${apex}`];
   const onApex: Record<string, unknown>[] = [];
   let covering = 0;
+  let publicPages = 0;
   for (const app of listing.result as Record<string, unknown>[]) {
+    if (isPublicPage(app, apex) && (publicPages += 1) === 1) continue;
     for (const uri of accessAppUris(app)) {
       const { host, path } = splitUri(uri);
       if (host === apex && path === "") onApex.push(app);

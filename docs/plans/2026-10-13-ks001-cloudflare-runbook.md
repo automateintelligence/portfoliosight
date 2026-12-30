@@ -799,7 +799,10 @@ actually enforcing.
 
 For PortfolioSight that means:
 
-- Exactly one Access application, on the hostname `portfoliosight.ai`, no path, no wildcard.
+- Exactly one Access application, on the hostname `portfoliosight.ai`, no path, no wildcard. One
+  exception, for the public pricing page: the application `PortfolioSight public`, on exactly
+  `portfoliosight.ai/pricing` and `portfoliosight.ai/api/access-requests`, made only by
+  `scripts/cloudflare_public_page.py` (see "The public pricing page" below).
 - Never one on `www.portfoliosight.ai` (a Worker 301 to the apex, no content), never on
   `api.portfoliosight.ai` (the tunnel hostname the Worker fetches with `x-ps-gate`; an app there
   would answer the Worker's own upstream requests with a login redirect and the page would get
@@ -809,6 +812,25 @@ For PortfolioSight that means:
   `contabo-backend` tunnel (step 5 above) for the same reason.
 - When an address that is on the list gets no code, the first check is readback 5, not the
   policy: which app is enforcing.
+
+### The public pricing page
+
+The page `/pricing` and its form are open to everyone through a second application with a bypass
+policy (docs/specs/2026-12-29-portfoliosight-pricing-page-design.md, section 4). The login keeps
+every other path. The owner's list of requests is `https://portfoliosight.ai/admin/requests`, behind
+the login. Open or close the page only on the owner's word:
+
+```
+set -a; . ~/.secrets/portfoliosight.env; set +a
+python scripts/cloudflare_public_page.py --dry-run   # says what it would create
+python scripts/cloudflare_public_page.py --apply     # opens the page and prints two ids
+python scripts/cloudflare_public_page.py --close     # closes it again; the requests stay
+```
+
+Put the two ids in the env file as `PS_ACCESS_PUBLIC_APP_ID` and `PS_ACCESS_PUBLIC_POLICY_ID`.
+Without them `scripts/cloudflare_access.py` refuses to run, because it does not know the second
+application. Then run `scripts/smoke_preview.sh`: it checks that these two paths are open and that
+nothing beside them is. If any other path answers without a login, run `--close` at once.
 
 ### Step 1. Readiness (owner, dashboard, no change to the site)
 
@@ -1005,7 +1027,8 @@ the addresses of `full.txt`: it shows how many there are, and its `op` is always
 Cloudflare does not return a secret's value to compare with.
 
 What the script does not do: it never touches a resource with another name, and it stops before
-any write when it finds any application other than `PortfolioSight` on `portfoliosight.ai`, an
+any write when it finds any application other than `PortfolioSight` on `portfoliosight.ai` (the
+public pricing page's own, with the recorded id, is accepted), an
 application whose destination is a wildcard, a parent, `www.`, `api.` or a path form of the
 hostname (the one-hostname rule), any policy or application carrying one of its names whose id
 is not the recorded one (so a `Testers` of SecuritySight's is never adopted, whatever its rules

@@ -2350,6 +2350,10 @@ button {
   transition: background var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
 }
 
+a.chip {
+  text-decoration: none;
+}
+
 .chip:hover {
   border-color: var(--accent);
   color: var(--text);

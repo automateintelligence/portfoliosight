@@ -411,7 +411,8 @@ Worker secret `PS_FULL_EMAILS` (access levels spec 3), because Cloudflare does n
 - **Refusals before any write** (the one-hostname rule, runbook): any existing application
   other than the one named `PortfolioSight` whose destinations include `portfoliosight.ai`
   exactly (one such app is already one too many: creating ours beside it is the 2026-08-05
-  pattern); any application whose destination is a wildcard or parent covering it, or a `www.`,
+  pattern; since 2026-12-29 the public pricing page's application, with its recorded id and exactly
+  its two paths, is accepted); any application whose destination is a wildcard or parent covering it, or a `www.`,
   `api.` or path form of it; any existing policy or application with one of our names whose id
   is not the recorded one; a recorded id whose resource does not carry our name or hostname; a
   recorded policy whose response carries no `app_count`, whose `app_count` is 2 or more, or

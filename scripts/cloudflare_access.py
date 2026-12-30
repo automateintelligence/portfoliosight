@@ -22,7 +22,8 @@ nothing. No domain, address, Client ID or secret is printed.
 Settings (environment): ``CLOUDFLARE_API_BASE`` (or ``--api-base``), ``CLOUDFLARE_API_TOKEN``,
 ``CLOUDFLARE_ACCOUNT_ID``, ``PS_ACCESS_DOMAINS`` (comma-separated; may be empty when a file lists
 an address), ``PS_ACCESS_CLIENT_ID``, and optionally ``PS_ACCESS_LISTS_DIR``, the three id lines
-above and ``PS_ACCESS_CLIENT_ID_NEXT`` (during a service-token rotation only).
+above and ``PS_ACCESS_CLIENT_ID_NEXT`` (during a service-token rotation only), and
+``PS_ACCESS_PUBLIC_APP_ID`` once the public pricing page is open (cloudflare_public_page.py).
 ``PS_ACCESS_EMAILS``, the setting before the files, is refused while it is set.
 """
 
@@ -55,6 +56,11 @@ ID_SETTINGS = {
     SMOKE_NAME: "PS_ACCESS_SMOKE_POLICY_ID",
     TESTERS_NAME: "PS_ACCESS_TESTERS_POLICY_ID",
 }
+# The public pricing page (pricing page spec 4): the only paths of the site that may have an
+# application of their own. scripts/cloudflare_public_page.py makes it.
+PUBLIC_APP_NAME = "PortfolioSight public"
+PUBLIC_URIS = (f"{HOSTNAME}/pricing", f"{HOSTNAME}/api/access-requests")
+PUBLIC_APP_SETTING = "PS_ACCESS_PUBLIC_APP_ID"
 # Every hostname of the one-hostname rule: the apex, and the two names that must never carry an app.
 FAMILY = (HOSTNAME, f"www.{HOSTNAME}", f"api.{HOSTNAME}")
 # The Cloudflare permission the docs list for each read, named when the token gets a 403.
@@ -358,11 +364,26 @@ def _label(app: Mapping[str, Any]) -> str:
     return f"'{app.get('name')}' (id {app.get('id')})"
 
 
-def refuse_covering_apps(apps: Sequence[Mapping[str, Any]]) -> None:
-    """The one-hostname rule: nothing else may govern portfoliosight.ai (2026-08-05 lockout)."""
+def is_public_page(app: Mapping[str, Any], recorded_id: str) -> bool:
+    """The public pricing page's application: the recorded id, our name and exactly its paths."""
+    return (
+        bool(recorded_id)
+        and str(app.get("id")).lower() == recorded_id
+        and app.get("name") == PUBLIC_APP_NAME
+        and sorted(_app_uris(app)) == sorted(PUBLIC_URIS)
+    )
+
+
+def refuse_covering_apps(apps: Sequence[Mapping[str, Any]], public_app_id: str = "") -> None:
+    """The one-hostname rule: nothing else may govern portfoliosight.ai (2026-08-05 lockout).
+
+    The one exception is the recorded application of the public pricing page.
+    """
     overlapping: list[str] = []
     on_apex: list[Mapping[str, Any]] = []
     for app in apps:
+        if is_public_page(app, public_app_id):
+            continue
         for uri in _app_uris(app):
             host, path = _split_uri(uri)
             if host == HOSTNAME and not path:
@@ -472,10 +493,19 @@ class Config:
     full: list[str]
     client_ids: list[str]
     recorded: dict[str, str]  # resource name -> recorded id (only those that are set)
+    public_app_id: str = ""  # the public pricing page's application, when it exists
 
 
 def _optional(name: str) -> str:
     return os.environ.get(name, "").strip()
+
+
+def recorded_id(setting: str) -> str:
+    """The id a setting records, in lower case as the API answers it; empty when it is not set."""
+    value = _optional(setting)
+    if value and not ID_RE.fullmatch(value):
+        raise ValueError(f"{setting} is not an id (a UUID)")
+    return value.lower()
 
 
 def _listed_setting(name: str) -> str:
@@ -507,12 +537,11 @@ def read_config() -> Config:
         client_ids.append(_optional("PS_ACCESS_CLIENT_ID_NEXT"))
     recorded: dict[str, str] = {}
     for name, setting in ID_SETTINGS.items():
-        value = _optional(setting)
-        if value and not ID_RE.fullmatch(value):
-            raise ValueError(f"{setting} is not an id (a UUID)")
-        if value:
-            recorded[name] = value.lower()  # the API answers lower-case ids
-    return Config(account_id, domains, testers, full, client_ids, recorded)
+        if value := recorded_id(setting):
+            recorded[name] = value
+    return Config(
+        account_id, domains, testers, full, client_ids, recorded, recorded_id(PUBLIC_APP_SETTING)
+    )
 
 
 def _read_list(client: api.Client, base: str, key: str) -> list[dict[str, Any]]:
@@ -660,7 +689,7 @@ def run(client: api.Client, config: Config, apply: bool) -> None:
 
     otp_id = otp_provider_id(providers)
     token_ids = smoke_token_ids(tokens, config.client_ids)
-    refuse_covering_apps(apps)
+    refuse_covering_apps(apps, config.public_app_id)
     refuse_unrecorded_names(policies, apps, config.recorded)
     current = _read_recorded(client, base, config.recorded)
     for name in (SMOKE_NAME, TESTERS_NAME):

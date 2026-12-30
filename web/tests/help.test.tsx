@@ -207,6 +207,18 @@ it("the strip shows each crisis for both mixes and follows the selected one", ()
   expect(crisis().querySelector(".big")!.textContent).toContain(`${Math.abs(tensor.stress.gfc2008.r[other]! * 100).toFixed(1)}%`);
 });
 
+it("Pricing is in the top bar and in Help, and both open the pricing page", () => {
+  seen();
+  render(<App />);
+  expect(screen.getByTestId("pricing-link").getAttribute("href")).toBe("/pricing");
+  expect(screen.getByTestId("pricing-link").textContent).toBe("Pricing");
+  fireEvent.click(helpButton());
+  fireEvent.click(within(within(panel()!).getByRole("list")).getByText("Go further."));
+  const link = within(panel()!).getByText("See pricing");
+  expect(link.getAttribute("href")).toBe("/pricing");
+  expect(link.closest("details")!.querySelector("summary")!.textContent).toBe("Free and planned versions");
+});
+
 it("Stress tests starts open, closes and opens at its title, and its button in the top bar opens it", async () => {
   seen();
   render(<App />);

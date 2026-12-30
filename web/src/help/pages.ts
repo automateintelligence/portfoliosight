@@ -7,11 +7,17 @@ export type Block =
   | { ol: (string | { text: string; ul: string[] })[] }
   /** A real button that opens or points out a section of the page. */
   | { open: HelpSection; label: string }
+  /** A link that looks like a button, to another page of the site. */
+  | { link: string; label: string }
   | { fold: string; blocks: Block[] };
 export type Topic = { title: string; blocks: Block[] };
 
+/** The public pricing page with the "Request access" form (web/worker/pricing.ts). */
+export const PRICING_PATH = "/pricing";
+
 export const helpWords = {
   help: "Help",
+  pricing: "Pricing",
   close: "Close help",
   topics: "All topics",
   back: "Back",
@@ -138,6 +144,7 @@ export const steps: Topic[] = [
           },
           { p: "**Planned, $100 a year:** how long your balance could last in retirement, using your own retirement planning assumptions." },
           { p: "The planned versions are not available yet, and details may change." },
+          { link: PRICING_PATH, label: "See pricing" },
         ],
       },
     ],
