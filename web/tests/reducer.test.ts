@@ -179,6 +179,10 @@ describe("store: transitions", () => {
   it("a new limit returns to the best-return mix (owner direction 2026-12-30)", async () => {
     const store = await boot("?u=guide2017&r=20&d=0.4");
     store.dispatch({ type: "setCaps", caps: [{ id: store.getState().rows[0].id, min: null, max: 30 }] });
+    expect(store.getState().t, "the chart on screen keeps its mix while the new one loads").toBe(0.4);
+    await flush();
+    await advance(500);
+    expect(store.getState().build.status).toBe("ready");
     expect(store.getState().t).toBe(0);
   });
 

@@ -366,7 +366,8 @@ export function createStore(init: { search: string }): Store {
     const domain = math.riskSliderDomain();
     const clamp = (v: number) => Math.min(domain.s_max, Math.max(domain.s_safe, v));
     let s: number;
-    let t = state.t;
+    // The chart of another window or of new limits opens on the best-return mix (owner direction 2026-12-30).
+    let t = state.tensor === null ? state.t : 0;
     if (pendingUrlR || state.tensor !== null) {
       // A position exists already (from the URL or the previous tensor): keep it, clamped into the
       // new domain; a clamp moves the point, so the diversification position returns to the best-return mix.
@@ -738,7 +739,7 @@ export function createStore(init: { search: string }): Store {
         if (action.lookback === state.lookback && state.build.status !== "idle") return;
         const previous = state.tensorLookback;
         failures = 0;
-        set({ lookback: action.lookback, t: 0 });
+        set({ lookback: action.lookback });
         void load(action.lookback, { previous });
         return;
       }
@@ -855,7 +856,7 @@ export function createStore(init: { search: string }): Store {
         const own = activePreset();
         const custom = own !== null && action.caps.length === 0 && capsOfPreset(own).length > 0;
         // Caps change the tensor but not the menu: keep the view while the new one loads.
-        set({ caps: action.caps, t: 0, ...(custom ? { preset: null } : {}), ghostTensors: {}, unavailable: {}, menuError: null });
+        set({ caps: action.caps, ...(custom ? { preset: null } : {}), ghostTensors: {}, unavailable: {}, menuError: null });
         // A cap policy is always sent, the all-default one included, so the server is the judge.
         void load(state.lookback, { previous: state.tensorLookback, fresh: true });
         for (const g of state.ghosts) void loadGhost(g);
