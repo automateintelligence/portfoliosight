@@ -145,7 +145,7 @@ describe("the chart's selected point and starting-mix square", () => {
     render(
       provided(
         signal,
-        <Chart tensor={tensor} view={view} scales={scales} ghosts={[]} frontierEnb={[]} current={{ stats: view.selected, range: null, weights: view.weights }} details={false} phone={false} themeEpoch={0} reveal={false} notice={null} busy={false} cellMix={() => null} onRiskPixel={vi.fn()} onDivDrag={vi.fn()} onNudge={onNudge} />,
+        <Chart tensor={tensor} view={view} scales={scales} ghosts={[]} frontierEnb={[]} current={{ stats: view.selected, range: null, weights: view.weights }} details={false} phone={false} themeEpoch={0} reveal={false} notice={null} busy={false} cellMix={() => null} onLegend={() => undefined} onRiskPixel={vi.fn()} onDivDrag={vi.fn()} onNudge={onNudge} />,
       ),
     );
     return { point: screen.getByTestId("point-selected"), square: document.querySelector<SVGGElement>('[data-mark="current"]')!, onNudge };

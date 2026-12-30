@@ -78,7 +78,7 @@ export const plain = {
   sharePreview: "PortfolioSight is in private preview: the link opens for invited testers only until the site is public.",
   /** The share hint while the tester login is on (otp-login spec 8); shown only then. */
   shareLogin: "PortfolioSight is in private testing: the link opens for invited testers after they sign in.",
-  /** Settings' link to Cloudflare's logout while the tester login is on (otp-login spec 4.4); shown only then. */
+  /** The top bar's button and Settings' link to Cloudflare's logout while the tester login is on (otp-login spec 4.4); shown only then. */
   signOut: "Sign out",
   custom: "Custom…",
   symbolsHelp: "Only funds and stocks with verified current data are offered.",

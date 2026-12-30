@@ -86,6 +86,26 @@ export function clipCurve(curve: { sigma: number[]; mu: number[] }, box: Extent)
   return { sigma: best.map((p) => p[0]), mu: best.map((p) => p[1]) };
 }
 
+/** Where the legend sits, from the plot's top-left corner, and the room kept around it. */
+export const LEGEND_AT = { desktop: { left: 18, top: 4 }, phone: { left: 8, top: 0 } } as const;
+const LEGEND_GAP = 14;
+
+/**
+ * The risk at which the axis starts, so that no mark is behind the legend in the plot's top-left
+ * corner: moved left of `extent.xMin` only as far as the marks beside the legend need, and never so
+ * far that they lose half the plot. The axis may then start below 0; it has no tick there.
+ */
+export function clearOfLegend(extent: Extent, marks: { sigma: number; mu: number }[], legend: { left: number; top: number; width: number; height: number }, plot: { width: number; height: number }): number {
+  if (plot.width <= 0 || plot.height <= 0) return extent.xMin;
+  const right = Math.min(0.5, (legend.left + legend.width + LEGEND_GAP) / plot.width);
+  const floor = extent.yMax - ((legend.top + legend.height + LEGEND_GAP) / plot.height) * (extent.yMax - extent.yMin);
+  let xMin = extent.xMin;
+  for (const m of marks) {
+    if (m.mu >= floor && m.mu <= extent.yMax && m.sigma <= extent.xMax) xMin = Math.min(xMin, (m.sigma - right * extent.xMax) / (1 - right));
+  }
+  return xMin;
+}
+
 /** Pads a data extent so marks never touch the plot edge and the axes start on round percents. */
 export function paddedExtent(points: { sigma: number; mu: number }[], cell: { dx: number; dy: number }): Extent {
   let xMin = Infinity;
