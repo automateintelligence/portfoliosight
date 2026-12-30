@@ -1,8 +1,10 @@
-"""A-PS-66 — a headerless, cookieless request to `/` is Managed-Challenged at the edge.
+"""A-PS-66 — a headerless request is Managed-Challenged at the edge, except on the public pages.
 
-Claim: a fresh request to https://portfoliosight.ai/ with no cookies and no `x-ps-gate` header
-receives HTTP 403 with `cf-mitigated: challenge`, and the same request with the header receives
-neither the challenge nor the preview page (two paths x two credentials: `/` and `/api/presets`).
+Claim: without the `x-ps-gate` header, a request to the API, to an app file, to `/` or `/pricing`
+with a login cookie, or a POST (the form too) receives HTTP 403 with `cf-mitigated: challenge`. Only
+`GET` of `/`, `/pricing` and the two landing pictures without a login is open (owner, PS-UI-Q17,
+2026-12-30), and it carries no app page and no data. With the header, `/` and `/api/presets` receive
+neither the challenge nor the preview page.
 
 Runs from the laptop against production with the standard library only. Needs `PS_GATE_SECRET`
 and `CLOUDFLARE_API_TOKEN` in the environment; a missing variable is a failure naming it.
@@ -247,15 +249,58 @@ def test_a_ps_66_dependency_rule_ps_challenge_site_is_enabled():
     assert keyed_on_header, "rule ps-challenge-site does not test the x-ps-gate header"
 
 
+# (method, path, Cookie header). The cookies are no login: their names alone must keep the check.
+CLOSED = (
+    ("GET", "/api/presets", ""),
+    ("GET", "/index.html", ""),
+    ("GET", "/assets/index.js", ""),
+    ("GET", "/", "ps_login=x"),
+    ("GET", "/", "ps_session=x"),
+    ("GET", "/pricing", "ps_login=x"),
+    ("GET", "/pricing", "ps_session=x"),
+    ("POST", "/", ""),
+    ("POST", "/pricing", ""),
+    ("POST", "/request-access", ""),
+)
+PUBLIC_PAGES = ("/", "/pricing")
+PUBLIC_PICTURES = ("/landing-chart.png", "/landing-chart-phone.png")
+
+
 def test_a_ps_66_headerless_requests_are_challenged_at_the_edge():
     _env("PS_GATE_SECRET")
     _env("CLOUDFLARE_API_TOKEN")
     checked = 0
-    for path in ("/", "/api/presets"):
-        resp = _reached(_http("GET", SITE + path), f"headerless GET {path}")
-        _assert_challenged(resp, f"headerless GET {path}")
+    for method, path, cookie in CLOSED:
+        what = f"headerless {method} {path}" + (f" with {cookie}" if cookie else "")
+        headers = {"Cookie": cookie} if cookie else {}
+        body = b"" if method == "POST" else None
+        _assert_challenged(_reached(_http(method, SITE + path, headers, body), what), what)
         checked += 1
-    assert checked == 2
+    assert checked == 10
+
+
+def test_a_ps_66_the_public_pages_are_open_and_hold_no_app_and_no_data():
+    checked = 0
+    for path in PUBLIC_PAGES + PUBLIC_PICTURES:
+        what = f"headerless GET {path}"
+        resp = _reached(_http("GET", SITE + path), what)
+        assert resp.status == 200, f"{what}: status {resp.status}, expected 200"
+        assert "cf-mitigated" not in resp.headers, f"{what}: was challenged"
+        assert "x-ps-source" not in resp.headers, f"{what}: carries API data"
+        kind = resp.headers.get("content-type", "")
+        if path in PUBLIC_PICTURES:
+            assert kind == "image/png", f"{what}: content-type {kind!r}, expected image/png"
+            assert resp.body.startswith(b"\x89PNG\r\n"), f"{what}: the body is not a PNG"
+        else:
+            lowered = resp.text.lower()
+            assert kind.startswith("text/html"), f"{what}: content-type {kind!r}, expected HTML"
+            assert "portfoliosight" in " ".join(TITLE.findall(lowered)), f"{what}: wrong page"
+            assert not CHALLENGE_BODY.search(resp.text), f"{what}: a challenge page was served"
+            assert "private preview" not in lowered, f"{what}: the preview page was served"
+            for marker in ("chart-canvas", 'id="root"', "/assets/"):
+                assert marker not in lowered, f"{what}: the app page was served ({marker})"
+        checked += 1
+    assert checked == 4
 
 
 def test_a_ps_66_with_the_header_neither_challenge_nor_preview():

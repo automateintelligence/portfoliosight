@@ -379,9 +379,9 @@
       }
     },
     "A-PS-66": {
-      "entry": "ddf16bc15c9bce126a07482b879e94e823e23f9a0f6de964b16f1bc9059f7ee5",
+      "entry": "140390a8ae45bba1d4e284acd86ddb27413a4794121b99eb8d654634f7d7dbae",
       "files": {
-        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_66_edge_challenge_site.py": "22c52b51a4223b223d57861bf4c9f95f245a163001b03d5e76912d642e1b59cf"
+        "assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_66_edge_challenge_site.py": "77d0fe726235b9daad1bb9d18daf88db53a52cebdb9c8698608afa24fe249ace"
       }
     },
     "A-PS-67": {
@@ -398,7 +398,7 @@
     }
   },
   "sources": {
-    "docs/specs/2026-10-13-portfoliosight-demo-design.assertions.md": "bcc73ba369e9617b6410a5ed69e591deaca9c58cb3bfa3577ba18d5cff439464"
+    "docs/specs/2026-10-13-portfoliosight-demo-design.assertions.md": "9c51226c0bf28b310f63f6459213a4c739cd1a2c2c5db2e5cfb6fe4508fa6f04"
   },
   "sources_via": "gate",
   "version": 1
