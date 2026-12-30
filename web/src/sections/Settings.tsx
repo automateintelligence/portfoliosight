@@ -1,6 +1,7 @@
 import { Share2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { Tensor } from "../api/tensor";
+import { LOGOUT_PATH } from "../api/http";
 import { adminLine, adminTag, capsRule, lookbackNames, plain, technical } from "../copy";
 import { pctPlain } from "../format";
 import { limitsBind } from "../math/view";
@@ -163,7 +164,7 @@ export function Settings({ tensor, lookback, ghosts, caps, unavailable, details,
         {login === "access" && (
           <p style={{ marginTop: 18 }}>
             {/* Cloudflare serves this path at the edge: it ends the Access session and shows its login */}
-            <a href="/cdn-cgi/access/logout">{plain.signOut}</a>
+            <a href={LOGOUT_PATH}>{plain.signOut}</a>
           </p>
         )}
       </div>

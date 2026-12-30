@@ -132,6 +132,35 @@ test("S3 a returning visitor sees Help and no welcome, and the top bar in the ow
   }
 });
 
+test("while the login is on, Sign out is in view at the top at every width, in every look", async ({ page }) => {
+  await returning(page);
+  await page.route("**/api/tier", (route) => route.fulfill({ json: { tier: "full", menu_max: 100, login: "access" } }));
+  for (const { width, height } of [{ width: 320, height: 740 }, { width: 360, height: 740 }, ...SIZES, { width: 769, height: 1024 }, { width: 1366, height: 768 }]) {
+    await page.setViewportSize({ width, height });
+    for (const theme of THEMES) {
+      const where = `${width} ${theme}`;
+      await ready(page, `t=${theme}`);
+      const button = page.getByTestId("sign-out");
+      await expect(button, where).toHaveAttribute("href", "/cdn-cgi/access/logout");
+      await expect(button, where).toHaveAccessibleName("Sign out");
+      const b = await box(page, "sign-out");
+      expect(b.x, `${where}: in view`).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width, `${where}: in view`).toBeLessThanOrEqual(width);
+      expect(b.y, `${where}: at the top`).toBeLessThan(110);
+      if (width <= 768) expect(Math.min(b.width, b.height), `${where}: 44 px`).toBeGreaterThanOrEqual(44);
+      expect(await reachable(page, "sign-out"), `${where}: a press reaches it`).toBe(true);
+      if (width >= 1024) {
+        const before = await box(page, "theme-switch");
+        expect(b.x, `${where}: after the look switch`).toBeGreaterThanOrEqual(before.x + before.width - 0.5);
+      }
+      await noSideScroll(page, where);
+    }
+  }
+  await page.unroute("**/api/tier");
+  await ready(page);
+  await expect(page.getByTestId("sign-out"), "with the login off there is none").toHaveCount(0);
+});
+
 test("on a small phone the top bar's four buttons keep a thumb's size and nothing scrolls sideways, in every look", async ({ page }) => {
   await returning(page);
   for (const width of [320, 360, 375]) {

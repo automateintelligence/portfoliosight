@@ -1,4 +1,4 @@
-import { BarChart3, ChevronDown, CircleHelp, ExternalLink, ListChecks, PanelRightClose, PanelRightOpen, Settings as SettingsIcon, Share2, ArrowLeftRight } from "lucide-react";
+import { BarChart3, ChevronDown, CircleHelp, ExternalLink, ListChecks, LogOut, PanelRightClose, PanelRightOpen, Settings as SettingsIcon, Share2, ArrowLeftRight } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Chart, MarkKeys } from "./chart/Chart";
 import { NO_LIMITS } from "./chart/Heatmap";
@@ -10,6 +10,7 @@ import { ResultStrip } from "./controls/ResultStrip";
 import { RiskSlider } from "./controls/RiskSlider";
 import { ShareDialog } from "./controls/ShareDialog";
 import { ThemeSwitch } from "./controls/ThemeSwitch";
+import { LOGOUT_PATH } from "./api/http";
 import { disclaimer, family, lookbackLine, lookbackNames, plain, primaryLineName, rateWaitLine } from "./copy";
 import { HelpPanel } from "./help/HelpPanel";
 import { helpWords } from "./help/pages";
@@ -489,6 +490,15 @@ function Page({ interaction }: { interaction: Interaction }) {
     );
   });
 
+  // Only while the tester login is on. Cloudflare serves this path at the edge and ends the session.
+  const signOutLabelled = wide && !shortBar;
+  const signOut = state.tier.login === "access" && (
+    <a className={signOutLabelled ? "btn" : "btn btn-icon"} href={LOGOUT_PATH} data-testid="sign-out" aria-label={signOutLabelled ? undefined : plain.signOut} title={signOutLabelled ? undefined : plain.signOut}>
+      <LogOut size={phone ? 18 : 16} aria-hidden="true" />
+      {signOutLabelled && <span>{plain.signOut}</span>}
+    </a>
+  );
+
   return (
     <div className={help ? "app help-open" : "app"}>
       <header className="hdr">
@@ -518,12 +528,14 @@ function Page({ interaction }: { interaction: Interaction }) {
               <Share2 size={phone ? 18 : 16} aria-hidden="true" />
             </button>
             <ThemeSwitch theme={state.theme} compact={shortBar} onChange={(theme) => dispatch({ type: "setTheme", theme })} />
+            {wide && signOut}
           </div>
         </div>
       </header>
       {!wide && (
         <nav className="chips chips-bar" aria-label={SECTIONS_LABEL}>
           {sectionButtons}
+          {signOut}
         </nav>
       )}
 
