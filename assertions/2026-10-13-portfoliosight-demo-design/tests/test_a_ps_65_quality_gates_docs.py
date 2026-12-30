@@ -142,6 +142,9 @@ def test_pytest_passes_with_coverage_thresholds():
         report = Path(tmp) / "coverage.json"
         env = _child_env(venv_bin)
         env["COVERAGE_FILE"] = str(Path(tmp) / ".coverage")
+        # The research tests refuse to run with more than one BLAS thread.
+        for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+            env[name] = "1"
         cmd = [venv_bin / "python", "-m", "pytest", "tests", "-q", "-p", "no:cacheprovider"]
         cmd += ["--cov=portfoliosight", f"--cov-config={rc_file}"]
         cmd += ["--cov-report=term-missing", f"--cov-report=json:{report}"]
