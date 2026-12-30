@@ -71,7 +71,7 @@ bar, and a "See pricing" button in Help under "Free and planned versions".
   `TICKER_REQUESTS`. Not stored: network address, portfolio, browser details. One row for each email
   and version, so a person who asks twice counts once.
 - **Refused:** a wrong Origin, an answer that is not on the list, a body over 2 KB, a malformed email.
-- **Limits:** 3 requests a day from one network address (held for the day only) and 200 a day in
+- **Limits:** 20 requests a day from one network address (held for the day only) and 200 a day in
   total. A hidden field catches simple robots. If robots still get through, Cloudflare Turnstile is
   the next step.
 - **Reading them:** the owner opens `/admin/requests`, an admin-only list with the count for each

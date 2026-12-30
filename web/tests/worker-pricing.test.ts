@@ -237,14 +237,14 @@ describe("the form", () => {
     expect(m.touched).toEqual([]);
   });
 
-  it("takes 3 requests a day from one network and 200 from everyone, and forgets the network the next day", async () => {
+  it("takes 20 requests a day from one network and 200 from everyone, and forgets the network the next day", async () => {
     const m = await setUp();
     const from = (ip: string, n: number) => m.send({ ...GOOD, email: `p${n}@example.com` }, { "cf-connecting-ip": ip });
-    for (let i = 0; i < 3; i++) expect((await from(`2001:db8:1:2::${i + 1}`, i)).status).toBe(303);
-    const fourth = await from("2001:db8:1:2:ffff::9", 3);
-    expect(fourth.status).toBe(429);
-    expect(await fourth.text()).toContain("This one was not saved. Please try again tomorrow.");
-    for (let i = 3; i < 200; i++) expect((await from(`198.51.${i}.1`, i)).status).toBe(303);
+    for (let i = 0; i < 20; i++) expect((await from(`2001:db8:1:2::${i + 1}`, i)).status).toBe(303);
+    const more = await from("2001:db8:1:2:ffff::9", 20);
+    expect(more.status).toBe(429);
+    expect(await more.text()).toContain("You have sent 20 requests today, or we have reached today's limit. This one was not saved. Please try again tomorrow.");
+    for (let i = 20; i < 200; i++) expect((await from(`198.51.${i}.1`, i)).status).toBe(303);
     expect((await from("198.18.0.1", 200)).status).toBe(429);
     expect(m.rows()).toHaveLength(200);
     const salt = /"salt":"(\w+)"/.exec(m.dump())![1];

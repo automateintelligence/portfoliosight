@@ -81,11 +81,11 @@ Limits:
 | What | Limit |
 |---|---|
 | Wrong tries for one code | 5, then a new code is needed |
-| Codes asked by one visitor | for one address 1 a minute and 5 an hour, 10 a day in total |
+| Codes asked by one visitor | for one address 1 a minute and 5 an hour, 20 a day in total |
 | Codes for one address, all visitors | 10 an hour |
 | Codes asked for, everyone together | 200 a day, listed or not, so the limit shows nothing |
 | Codes asked for in a browser that signed in with that address before | 200 a day more, their own share, so strangers cannot use it up |
-| Requests by form | 3 a day from one visitor, 200 a day in total, as today |
+| Requests by form | 20 a day from one visitor (3 until 2026-12-30: too few for an office or a test), 200 a day in total |
 
 There is no lock on an address: with one, a stranger could keep a person out. The price: who attacks one
 address without pause has at most about 1 chance in 800 a day to guess a code, and wins the free app only.
