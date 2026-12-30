@@ -20,7 +20,7 @@ export const SITUATIONS = {
   retired: "I am near or in retirement",
   other: "Something else",
 } as const;
-export const SOURCES = { friend: "A friend or family member", jeff: "Jeff", search: "A search", post: "A post", other: "Other" } as const;
+export const SOURCES = { friend: "A friend or family member", email: "Email", search: "A search", post: "A post", other: "Other" } as const;
 
 export type AccessRequest = { email: string; version: keyof typeof VERSIONS; situation: keyof typeof SITUATIONS; source: keyof typeof SOURCES };
 export type AccessRequestRow = AccessRequest & { id: number; day: string };
