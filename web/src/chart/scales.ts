@@ -25,9 +25,13 @@ export type ChartScales = {
   plot: { left: number; right: number; top: number; bottom: number; width: number; height: number };
 };
 
-/** Maps (σ, μ), both annual fractions, to pixels inside a `width` × `height` box. */
-export function makeScales(width: number, height: number, extent: Extent, phone: boolean): ChartScales {
-  const margins = phone ? PHONE_MARGINS : DESKTOP_MARGINS;
+/**
+ * Maps (σ, μ), both annual fractions, to pixels inside a `width` × `height` box. `head` is what the
+ * axis title and the legend take at the top: the plot starts under it, so no mark is ever under them.
+ */
+export function makeScales(width: number, height: number, extent: Extent, phone: boolean, head = 0): ChartScales {
+  const base = phone ? PHONE_MARGINS : DESKTOP_MARGINS;
+  const margins = { ...base, top: Math.max(base.top, head) };
   const left = margins.left;
   const right = Math.max(left + 1, width - margins.right);
   const top = margins.top;

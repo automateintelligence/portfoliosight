@@ -38,6 +38,13 @@ describe("chart scales (spec 8)", () => {
     expect([p.x(0), p.x(0.2), p.y(0), p.y(0.1)]).toEqual([44, 346, 304, 32]);
   });
 
+  it("starts the plot under the axis title and the legend when they need more than the margin", () => {
+    const extent = { xMin: 0, xMax: 0.2, yMin: 0, yMax: 0.1 };
+    const tall = makeScales(1000, 500, extent, false, 90);
+    expect([tall.plot.top, tall.margins.top, tall.y(0.1), tall.y(0)]).toEqual([90, 90, 90, 442]);
+    expect(makeScales(1000, 500, extent, false, 20).plot.top, "never less than the margin").toBe(48);
+  });
+
   it("the chart box grows by the foot it adds under the ticks, so the plot keeps its size", () => {
     // The plot of the old 40/36 px bottom margins, in a box CHART_FOOT px taller.
     expect(CHART_FOOT).toBe(18);

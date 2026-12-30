@@ -70,10 +70,11 @@ const FUND_GAP = 5; // px between a dot and its ticker
 /**
  * Fund tickers that would overlap are not drawn on top of each other: each label goes to the right
  * of its dot, else to its left, else it is hidden (its dot stays, and hovering or tapping the dot
- * names it). Funds are placed in menu order, so the result is the same on every render.
+ * names it). `taken` holds the boxes of the frontier lines' names, which a ticker never covers.
+ * Funds are placed in menu order, so the result is the same on every render.
  */
-export function placeFundLabels(funds: { id: string; px: number; py: number }[], width: number): FundLabel[] {
-  const boxes: { x0: number; x1: number; y0: number; y1: number }[] = [];
+export function placeFundLabels(funds: { id: string; px: number; py: number }[], width: number, taken: { x0: number; x1: number; y0: number; y1: number }[] = []): FundLabel[] {
+  const boxes = [...taken];
   const hit = (b: { x0: number; x1: number; y0: number; y1: number }) => boxes.some((o) => b.x0 < o.x1 + 2 && o.x0 < b.x1 + 2 && b.y0 < o.y1 + 1 && o.y0 < b.y1 + 1);
   return funds.map((f) => {
     const w = f.id.length * FUND_CHAR_W;
@@ -93,7 +94,10 @@ export function placeFundLabels(funds: { id: string; px: number; py: number }[],
  */
 export const labelCharWidth = (theme: string | null | undefined, phone: boolean): number => (theme === "hud" ? (phone ? 6.0 : 7.0) : phone ? 5.7 : 6.3);
 
-export type PlacedLabel = LineEnd & { ex: number; ey: number; x: number; y: number; anchor: "start" | "end"; leader: string | null };
+export type PlacedLabel = LineEnd & { ex: number; ey: number; x: number; y: number; anchor: "start" | "end"; leader: string | null; w: number };
+
+/** The box a line's name takes on the chart; `y` is its baseline. */
+export const labelBox = (l: PlacedLabel) => ({ x0: l.anchor === "start" ? l.x : l.x - l.w, x1: l.anchor === "start" ? l.x + l.w : l.x, y0: l.y - 10, y1: l.y + 3 });
 
 /**
  * Where each frontier label goes: to the right of its line's end where there is room, otherwise
@@ -101,7 +105,7 @@ export type PlacedLabel = LineEnd & { ex: number; ey: number; x: number; y: numb
  * elbow, the primary line keeping its place.
  */
 export function placeLabels(lines: LineEnd[], scales: ChartScales, phone: boolean, charW = labelCharWidth(null, phone)): PlacedLabel[] {
-  const placed: (PlacedLabel & { w: number })[] = [];
+  const placed: PlacedLabel[] = [];
   const ordered = [...lines].sort((a, b) => Number(b.primary) - Number(a.primary) || scales.y(a.mu) - scales.y(b.mu));
   for (const line of ordered) {
     const ex = scales.x(line.sigma);
@@ -110,7 +114,7 @@ export function placeLabels(lines: LineEnd[], scales: ChartScales, phone: boolea
     const right = !phone && ex + 10 + w <= scales.width - 4;
     const anchor = right ? ("start" as const) : ("end" as const);
     const x = right ? ex + 10 : Math.max(scales.plot.left + w + 2, ex - 2);
-    const y0 = right ? ey + 4 : ey - 9;
+    const y0 = right ? ey + 4 : Math.max(ey - 9, scales.plot.top);
     const span = (lx: number, a: "start" | "end", lw: number) => (a === "start" ? [lx, lx + lw] : [lx - lw, lx]);
     const clash = (y: number) =>
       placed.some((p) => {
@@ -122,7 +126,7 @@ export function placeLabels(lines: LineEnd[], scales: ChartScales, phone: boolea
     for (let n = 1; clash(y) && n <= 2 * lines.length + 2; n++) {
       const step = Math.ceil(n / 2) * LABEL_STEP * (n % 2 === 1 ? -1 : 1);
       const cand = y0 + step;
-      if (cand < 12 || cand > scales.plot.bottom - 4) continue;
+      if (cand < scales.plot.top || cand > scales.plot.bottom - 4) continue;
       y = cand;
     }
     const moved = Math.abs(y - y0) > 1;
@@ -189,7 +193,7 @@ export function Overlay({ scales, phone, ceiling, selected, current, funds, sele
   }, [tip, cards]);
 
   const labels = useMemo(() => placeLabels(lines, scales, phone, lineCharW), [lines, scales, phone, lineCharW]);
-  const fundLabels = useMemo(() => (funds ? placeFundLabels(funds.map((f) => ({ id: f.id, px: x(f.sigma), py: y(f.mu) })), scales.width) : []), [funds, x, y, scales.width]);
+  const fundLabels = useMemo(() => (funds ? placeFundLabels(funds.map((f) => ({ id: f.id, px: x(f.sigma), py: y(f.mu) })), scales.width, labels.map(labelBox)) : []), [funds, x, y, scales.width, labels]);
 
   const sx = x(selected.sigma);
   const sy = y(selected.mu);
