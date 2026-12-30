@@ -26,6 +26,7 @@ the docstring is authoritative for that test.
   is used. `web/` needs `@playwright/test`, `vitest` and `vite` installed, with a chromium build.
 - Live and production assertions read secrets from the environment only. Load
   `~/.secrets/portfoliosight.env` before `conductor assert run`. Names: `PS_GATE_SECRET`,
+  `PS_ACCESS_CLIENT_ID`, `PS_ACCESS_CLIENT_SECRET` (the live checks' test login),
   `TIINGO_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`,
   `CLOUDFLARE_R2_ACCESS_KEY_ID`, `CLOUDFLARE_R2_SECRET_ACCESS_KEY`, `PS_SHARE_TEST_RECIPIENT`.
   A-PS-32 and A-PS-52 also need them, to scan for leaked values. The ssh host is

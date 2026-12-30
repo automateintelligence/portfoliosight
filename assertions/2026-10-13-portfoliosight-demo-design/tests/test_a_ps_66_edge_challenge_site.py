@@ -4,10 +4,11 @@ Claim: without the `x-ps-gate` header, a request to the API or an app file, ever
 too), and a public address with a login cookie receive HTTP 403 with `cf-mitigated: challenge`. Only
 `GET` and `HEAD` of `/`, `/pricing` and the two landing pictures without a login are open (owner,
 PS-UI-Q17, 2026-12-30), and they carry no app page and no data. The live rule is exactly the approved
-one. With the header, `/` and `/api/presets` receive neither the challenge nor the preview page.
+one. With the header, and for the data also the live checks' test login, `/` and `/api/presets`
+receive neither the challenge nor the preview page.
 
-Runs from the laptop against production with the standard library only. Needs `PS_GATE_SECRET`
-and `CLOUDFLARE_API_TOKEN` in the environment; a missing variable is a failure naming it.
+Runs from the laptop against production with the standard library only. Needs `PS_GATE_SECRET`,
+`PS_ACCESS_CLIENT_ID`, `PS_ACCESS_CLIENT_SECRET` and `CLOUDFLARE_API_TOKEN` in the environment; a missing variable is a failure naming it.
 
 Dependency: the WAF custom rule `ps-challenge-site` (spec 9.4). It is looked up through the
 Cloudflare rulesets API; an authentication/permission error there fails with `BLOCKED:`.
@@ -18,7 +19,11 @@ Pinned interface (the product must provide exactly this):
   `x-ps-gate` header;
 - `GET /` with the header: 200, an HTML document that carries `chart-canvas` or a `<title>`
   containing "PortfolioSight", no `cf-mitigated` header, no "private preview" text;
-- `GET /api/presets` with the header: 200 JSON with a `presets` list.
+- `GET /api/presets` with the header and the test login: 200 JSON with a `presets` list.
+
+PYTEST_DONT_REWRITE: pytest would print the values in a failed assert. The rule's expression holds the
+gate secret, and an answer of the site could hold what was sent to it. Only the messages written here
+are shown.
 """
 
 from __future__ import annotations
@@ -29,7 +34,8 @@ import os
 import re
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -41,6 +47,8 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chr
 MAX_BODY = 8 * 1024 * 1024
 SECRET_NAMES = (
     "PS_GATE_SECRET",
+    "PS_ACCESS_CLIENT_ID",
+    "PS_ACCESS_CLIENT_SECRET",
     "CLOUDFLARE_API_TOKEN",
     "PS_SHARE_TEST_RECIPIENT",
     "CLOUDFLARE_R2_SECRET_ACCESS_KEY",
@@ -58,6 +66,13 @@ def _scrub(text: str) -> str:
     return text
 
 
+class _Hidden(str):
+    """A setting that pytest cannot show: a failed test prints the arguments of its functions."""
+
+    def __repr__(self) -> str:
+        return "<hidden>"
+
+
 def _env(name: str, blocked: bool = False) -> str:
     """A required environment variable; its absence is a failure that names the variable."""
     value = os.environ.get(name, "").strip()
@@ -67,7 +82,16 @@ def _env(name: str, blocked: bool = False) -> str:
             f"{prefix}{name} is not set (the caller loads ~/.secrets/portfoliosight.env)",
             pytrace=False,
         )
-    return value
+    return _Hidden(value)
+
+
+def _signed_in(secret: str) -> dict[str, str]:
+    """The key and the live checks' test login: since the tester login the data needs both."""
+    return {
+        "x-ps-gate": secret,
+        "CF-Access-Client-Id": _env("PS_ACCESS_CLIENT_ID"),
+        "CF-Access-Client-Secret": _env("PS_ACCESS_CLIENT_SECRET"),
+    }
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -78,8 +102,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 @dataclass
 class _Resp:
     status: int  # 0 = no HTTP response at all (DNS, connect, TLS, timeout)
-    headers: dict[str, str]
-    body: bytes
+    headers: dict[str, str] = field(repr=False)
+    body: bytes = field(repr=False)
     error: str = ""
 
     @property
@@ -231,7 +255,7 @@ def _assert_challenged(resp: _Resp, what: str) -> None:
     assert resp.status != 200, f"{what}: a headerless request got 200 (must be challenged)"
     assert resp.status == 403, f"{what}: status {resp.status}, expected 403"
     assert resp.headers.get("cf-mitigated") == "challenge", (
-        f"{what}: cf-mitigated is {resp.headers.get('cf-mitigated')!r}, expected 'challenge'"
+        f"{what}: cf-mitigated is not 'challenge'"
     )
     assert CHALLENGE_BODY.search(resp.text), (
         f"{what}: the body is not Cloudflare's challenge page (no cf-chl / challenge-platform)"
@@ -278,10 +302,39 @@ RULE = (
 )
 # What only this page has, so that an error page or the other page does not pass for it.
 PAGE_MARK = {"/": 'src="/landing-chart.png"', "/pricing": '<form id="request"'}
-SCRIPT = re.compile(r"<script[^>]*>", re.IGNORECASE)
-EDGE_SCRIPT = (
-    'src="https://static.cloudflareinsights.com/'  # Cloudflare adds its own statistics script
-)
+
+EDGE_SCRIPTS = "https://static.cloudflareinsights.com/"  # Cloudflare adds its own statistics script
+
+
+class _PublicPage(HTMLParser):
+    """What a public page may not hold: a script of the site, or data (JSON, in text or attribute)."""
+
+    def __init__(self, text: str):
+        super().__init__()
+        self.open = ""
+        self.scripts = self.data = 0
+        self.feed(text)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        self.open = tag if tag in ("script", "style") else self.open
+        sources = [value or "" for name, value in attrs if name == "src"]
+        if tag == "script" and len(sources) == 1 and sources[0].startswith(EDGE_SCRIPTS):
+            return
+        self.scripts += tag in ("script", "iframe", "object", "embed")
+        self.scripts += any(name.startswith("on") for name, _ in attrs)
+        self.data += any(mark in (value or "") for _, value in attrs for mark in "{}[]")
+
+    def handle_endtag(self, tag):
+        self.open = "" if tag == self.open else self.open
+
+    def handle_data(self, data):
+        if self.open == "script":
+            self.scripts += bool(data.strip())
+        elif self.open != "style":
+            self.data += any(mark in data for mark in "{}[]")
+
+    handle_comment = handle_data
 
 
 def test_a_ps_66_headerless_requests_are_challenged_at_the_edge():
@@ -308,7 +361,7 @@ def test_a_ps_66_the_public_pages_are_open_and_hold_no_app_and_no_data():
             assert "x-ps-source" not in resp.headers, f"{what}: carries API data"
             kind = resp.headers.get("content-type", "")
             expected = "text/html" if path in PUBLIC_PAGES else "image/png"
-            assert kind.startswith(expected), f"{what}: content-type {kind!r}, expected {expected}"
+            assert kind.startswith(expected), f"{what}: the content-type is not {expected}"
             if method == "HEAD":
                 assert resp.body == b"", f"{what}: a body was served"
             elif path in PUBLIC_PICTURES:
@@ -327,8 +380,9 @@ def _assert_public_page(resp: _Resp, path: str, what: str) -> None:
     assert "private preview" not in text.lower(), f"{what}: the preview page was served"
     for marker in ("chart-canvas", 'id="root"', "/assets/", "/api/"):
         assert marker not in text, f"{what}: the app page or an API address was served ({marker})"
-    foreign = [tag for tag in SCRIPT.findall(text) if EDGE_SCRIPT not in tag]
-    assert not foreign, f"{what}: {len(foreign)} script(s) of its own"
+    page = _PublicPage(text)
+    assert page.scripts == 0, f"{what}: {page.scripts} script(s) of its own"
+    assert page.data == 0, f"{what}: {page.data} place(s) that look like data"
 
 
 def test_a_ps_66_with_the_header_neither_challenge_nor_preview():
@@ -344,11 +398,11 @@ def test_a_ps_66_with_the_header_neither_challenge_nor_preview():
     is_app = "chart-canvas" in lowered or any("portfoliosight" in found.lower() for found in titles)
     assert is_app, (
         "GET / with the header: neither a chart-canvas marker nor a <title> containing "
-        f"'PortfolioSight' (titles seen: {titles[:2]})"
+        f"'PortfolioSight' ({len(titles)} title(s) seen)"
     )
 
     api = _reached(
-        _http("GET", SITE + "/api/presets", {"x-ps-gate": secret, "Accept": "application/json"}),
+        _http("GET", SITE + "/api/presets", {**_signed_in(secret), "Accept": "application/json"}),
         "GET /api/presets with the header",
     )
     assert api.status == 200, f"GET /api/presets with the header: status {api.status}"
