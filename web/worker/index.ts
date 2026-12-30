@@ -30,7 +30,7 @@
 import { accessRefusal, forAssets, verifyAccess, type AccessEnv } from "./access";
 import { adminLink, isFull, isListed, menuMax, serveTier, TIER_HEADER, tierOf, type AdminEnv, type Tier } from "./admin";
 import { AccessRequests } from "./accessRequests";
-import { clearCookies, endSession, FREE_API, freeLoginOn, SESSION_COOKIE, sessionOf, type FreeLoginEnv } from "./freeLogin";
+import { clearCookies, endSession, FREE_API, FREE_COOKIE, freeLoginOn, markFree, SESSION_COOKIE, sessionOf, type FreeLoginEnv } from "./freeLogin";
 import { isLandingPicture, landingPage, SIGN_IN_PATH, SIGN_OUT_PATH, signedIn, signedOut } from "./landing";
 import { handleAccessRequest, isOpenRoute, PRICING_PATH, pricingPage } from "./pricing";
 import { cookieValues, isPreviewOn, previewGate } from "./preview";
@@ -307,10 +307,17 @@ async function freeApi(request: Request, env: Env, pathname: string): Promise<Re
   return response;
 }
 
-/** `response` with the cookies of an ended free login cleared. */
-function withoutFreeCookies(response: Response): Response {
+/** The app's pages and files: a free login opens them, or the site's cookie of Cloudflare's login. The cookie that names the page's API is put right. */
+async function serveApp(request: Request, env: Env, url: URL): Promise<Response> {
+  const who = freeLoginOn(env) ? await freeLogin(request, env) : "none";
+  if (who === "failed") return accessRefusal("certs", false);
+  const signedInFree = typeof who !== "string";
+  const response = signedInFree ? ((await adminLink(request, env)) ?? (await env.ASSETS.fetch(forAssets(request)))) : await behindLogin(request, env, url, false);
+  const marked = cookieValues(request.headers.get("cookie"), FREE_COOKIE).length > 0;
+  if (who !== "ended" && marked === signedInFree) return response;
   const out = new Response(response.body, response);
-  clearCookies(out.headers);
+  if (who === "ended") clearCookies(out.headers);
+  else markFree(out.headers, signedInFree);
   return out;
 }
 
@@ -322,7 +329,7 @@ async function behindLogin(request: Request, env: Env, url: URL, isApi: boolean)
   if (response === null) {
     if (!isApi) {
       if (url.pathname === SIGN_IN_PATH) {
-        await endSession(env, cookieValues(request.headers.get("cookie"), SESSION_COOKIE)[0]);
+        if (!(await endSession(env, cookieValues(request.headers.get("cookie"), SESSION_COOKIE)[0]))) return accessRefusal("certs", false);
         return signedIn(request, url.search);
       }
       const link = request.method === "GET" || request.method === "HEAD" ? await adminLink(request, env) : null;
@@ -356,7 +363,7 @@ export default {
     }
     if (free && isSignInRoute(request.method, url.pathname)) return handleSignIn(request, env, ctx);
     if (request.method === "GET" && url.pathname === SIGN_OUT_PATH) {
-      await endSession(env, cookieValues(request.headers.get("cookie"), SESSION_COOKIE)[0]);
+      if (!(await endSession(env, cookieValues(request.headers.get("cookie"), SESSION_COOKIE)[0]))) return accessRefusal("certs", false);
       return signedOut(request);
     }
     if (isLandingPicture(request.method, url.pathname)) return env.ASSETS.fetch(forAssets(request));
@@ -364,14 +371,7 @@ export default {
     if (free && url.pathname.startsWith(FREE_API)) return freeApi(request, env, url.pathname);
 
     const isApi = url.pathname === "/api" || url.pathname.startsWith("/api/");
-    // the app's pages and files: a free login opens them, or the site's cookie of Cloudflare's login
-    const isApp = !isApi && !isRequestsAdmin(url.pathname) && url.pathname !== SIGN_IN_PATH;
-    if (free && isApp) {
-      const who = await freeLogin(request, env);
-      if (who === "failed") return accessRefusal("certs", false);
-      if (typeof who !== "string") return (await adminLink(request, env)) ?? env.ASSETS.fetch(forAssets(request));
-      if (who === "ended") return withoutFreeCookies(await behindLogin(request, env, url, isApi));
-    }
+    if (!isApi && !isRequestsAdmin(url.pathname) && url.pathname !== SIGN_IN_PATH) return serveApp(request, env, url);
     return behindLogin(request, env, url, isApi);
   },
 };

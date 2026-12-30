@@ -14,13 +14,16 @@ export const SESSION_COOKIE = "ps_session";
 /** Readable by the page and no credential: it only tells the page to call `/free/api`. */
 export const FREE_COOKIE = "ps_free";
 export const FREE_API = "/free/api/";
+/** Kept after Sign out: this browser signed in with an address before, so its next code comes out of the kept share. Opens nothing. */
+export const KNOWN_COOKIE = "ps_known";
+const KNOWN_S = 365 * 24 * 3600;
 export const SESSION_S = 30 * 24 * 3600;
 export const CODE_S = 15 * 60;
 export const MAX_TRIES = 5;
 export const MAX_CODES_VISITOR_ADDRESS_HOUR = 5;
 export const MAX_CODES_VISITOR_DAY = 10;
 export const MAX_CODES_ADDRESS_HOUR = 10;
-/** Each of the two shares: addresses that never signed in, and addresses that did. */
+/** Each of the two shares: everyone, and browsers that signed in with the address before. */
 export const MAX_MAILS_DAY = 200;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -62,15 +65,16 @@ export class LoginTables {
     sql.exec("CREATE TABLE IF NOT EXISTS login_codes (ticket TEXT PRIMARY KEY, email TEXT NOT NULL, code TEXT NOT NULL, real INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL)");
     sql.exec("CREATE TABLE IF NOT EXISTS login_asks (at INTEGER NOT NULL, visitor TEXT NOT NULL, address TEXT NOT NULL, share TEXT NOT NULL)");
     sql.exec("CREATE TABLE IF NOT EXISTS login_sessions (session TEXT PRIMARY KEY, email TEXT NOT NULL, expires INTEGER NOT NULL)");
-    sql.exec("CREATE TABLE IF NOT EXISTS login_known (email TEXT PRIMARY KEY)");
+    sql.exec("CREATE TABLE IF NOT EXISTS login_known (proof TEXT PRIMARY KEY, email TEXT NOT NULL, expires INTEGER NOT NULL)");
     sql.exec("CREATE TABLE IF NOT EXISTS login_salt (salt TEXT NOT NULL)");
   }
 
   async handle(path: string, body: Record<string, unknown>): Promise<Response> {
-    const { email, ip, listed, ticket, code, session } = body;
-    if (path === "/login/ask" && typeof email === "string" && typeof ip === "string" && typeof listed === "boolean") return jsonResponse(200, await this.ask(email, ip, listed));
+    const { email, ip, listed, ticket, code, session, known } = body;
+    const proof = typeof known === "string" ? known : "";
+    if (path === "/login/ask" && typeof email === "string" && typeof ip === "string" && typeof listed === "boolean") return jsonResponse(200, await this.ask(email, ip, listed, proof));
     if (path === "/login/pending" && typeof ticket === "string") return jsonResponse(200, this.pending(await sha256Hex(ticket)));
-    if (path === "/login/try" && typeof ticket === "string" && typeof code === "string") return jsonResponse(200, await this.try(ticket, code));
+    if (path === "/login/try" && typeof ticket === "string" && typeof code === "string") return jsonResponse(200, await this.try(ticket, code, proof, typeof session === "string" ? session : ""));
     if (path === "/login/session" && typeof session === "string") return jsonResponse(200, this.session(await sha256Hex(session)));
     if (path === "/login/end" && typeof session === "string") {
       this.sql.exec("DELETE FROM login_sessions WHERE session = ?", await sha256Hex(session));
@@ -100,29 +104,30 @@ export class LoginTables {
     return salt;
   }
 
-  private async ask(email: string, ip: string, listed: boolean) {
+  private async ask(email: string, ip: string, listed: boolean, proof: string) {
     const salt = this.salt();
     const [ticket, code] = [secret(), newCode()];
-    const [visitor, address, ticketHash, codeHash] = await Promise.all([`${salt}|${visitorNetwork(ip)}`, `${salt}|${email}`, ticket, `${ticket}|${code}`].map(sha256Hex));
+    const [visitor, address, ticketHash, codeHash, proofHash] = await Promise.all([`${salt}|${visitorNetwork(ip)}`, `${salt}|${email}`, ticket, `${ticket}|${code}`, proof].map(sha256Hex));
 
     const now = Date.now();
     this.sql.exec("DELETE FROM login_asks WHERE at <= ?", now - DAY);
     this.sql.exec("DELETE FROM login_codes WHERE expires <= ?", now);
     this.sql.exec("DELETE FROM login_sessions WHERE expires <= ?", now);
+    this.sql.exec("DELETE FROM login_known WHERE expires <= ?", now);
     const mine = (since: number) => this.count("SELECT COUNT(*) AS n FROM login_asks WHERE visitor = ? AND address = ? AND at > ?", visitor, address, now - since);
     if (mine(MINUTE) >= 1) return { result: "paused" };
     if (mine(HOUR) >= MAX_CODES_VISITOR_ADDRESS_HOUR) return { result: "limited" };
     if (this.count("SELECT COUNT(*) AS n FROM login_asks WHERE visitor = ?", visitor) >= MAX_CODES_VISITOR_DAY) return { result: "limited" };
     if (this.count("SELECT COUNT(*) AS n FROM login_asks WHERE address = ? AND at > ?", address, now - HOUR) >= MAX_CODES_ADDRESS_HOUR) return { result: "limited" };
 
+    // The day's share is taken before anyone looks whether the address has access: else the limit would show it.
+    const share = this.count("SELECT COUNT(*) AS n FROM login_known WHERE proof = ? AND email = ?", proofHash, email) > 0 ? "known" : "all";
+    const full = this.count("SELECT COUNT(*) AS n FROM login_asks WHERE share = ?", share) >= MAX_MAILS_DAY;
     // an address without access gets the same answer and a code that never works
     const real = listed || this.hasRequest(email);
-    const share = this.count("SELECT COUNT(*) AS n FROM login_known WHERE email = ?", email) > 0 ? "known" : "new";
-    const full = real && this.count("SELECT COUNT(*) AS n FROM login_asks WHERE share = ?", share) >= MAX_MAILS_DAY;
-    const mail = real && !full;
-    this.sql.exec("INSERT INTO login_asks (at, visitor, address, share) VALUES (?, ?, ?, ?)", now, visitor, address, mail ? share : "none");
+    this.sql.exec("INSERT INTO login_asks (at, visitor, address, share) VALUES (?, ?, ?, ?)", now, visitor, address, share);
     this.sql.exec("INSERT INTO login_codes (ticket, email, code, real, expires) VALUES (?, ?, ?, ?, ?)", ticketHash, email, codeHash, real ? 1 : 0, now + CODE_S * 1000);
-    return { result: "sent", ticket, code, mail, full };
+    return { result: "sent", ticket, code, mail: real && !full, full };
   }
 
   private pending(ticketHash: string) {
@@ -130,9 +135,10 @@ export class LoginTables {
     return { email: rows.length === 1 ? String(rows[0].email) : null };
   }
 
-  private async try(ticket: string, code: string) {
-    const session = secret();
-    const [ticketHash, codeHash, sessionHash] = await Promise.all([ticket, `${ticket}|${code}`, session].map(sha256Hex));
+  /** `proof` and `earlier`: what this browser holds from an earlier sign-in. */
+  private async try(ticket: string, code: string, proof: string, earlier: string) {
+    const [session, known] = [secret(), secret()];
+    const [ticketHash, codeHash, sessionHash, knownHash, proofHash, earlierHash] = await Promise.all([ticket, `${ticket}|${code}`, session, known, proof, earlier].map(sha256Hex));
 
     const now = Date.now();
     const [row] = this.sql.exec("UPDATE login_codes SET tries = tries + 1 WHERE ticket = ? AND expires > ? AND tries < ? RETURNING email, code, real, tries", ticketHash, now, MAX_TRIES).toArray();
@@ -140,9 +146,11 @@ export class LoginTables {
     const email = String(row.email);
     if (!sameHash(String(row.code), codeHash) || Number(row.real) !== 1) return { result: Number(row.tries) >= MAX_TRIES ? "over" : "wrong", email };
     this.sql.exec("DELETE FROM login_codes WHERE ticket = ?", ticketHash);
+    this.sql.exec("DELETE FROM login_sessions WHERE session = ?", earlierHash);
+    this.sql.exec("DELETE FROM login_known WHERE proof = ?", proofHash);
     this.sql.exec("INSERT INTO login_sessions (session, email, expires) VALUES (?, ?, ?)", sessionHash, email, now + SESSION_S * 1000);
-    this.sql.exec("INSERT INTO login_known (email) VALUES (?) ON CONFLICT (email) DO NOTHING", email);
-    return { result: "in", session, email };
+    this.sql.exec("INSERT INTO login_known (proof, email, expires) VALUES (?, ?, ?)", knownHash, email, now + KNOWN_S * 1000);
+    return { result: "in", session, known, email };
   }
 
   private session(sessionHash: string) {
@@ -171,8 +179,8 @@ async function step(env: FreeLoginEnv, path: string, body: Record<string, unknow
 export type Asked = { result: "sent"; ticket: string; code: string; mail: boolean } | { result: "paused" | "limited" | "failed" };
 
 /** Makes a code for `email`. `mail` is false when nothing may be sent; the visitor is not told. */
-export async function askCode(env: FreeLoginEnv, email: string, ip: string, listed: boolean): Promise<Asked> {
-  const answer = await step(env, "/login/ask", { email, ip, listed });
+export async function askCode(env: FreeLoginEnv, email: string, ip: string, listed: boolean, known: string | undefined): Promise<Asked> {
+  const answer = await step(env, "/login/ask", { email, ip, listed, known });
   if (answer?.result === "paused" || answer?.result === "limited") return { result: answer.result };
   if (answer?.result !== "sent" || typeof answer.ticket !== "string" || typeof answer.code !== "string") return { result: "failed" };
   if (answer.full === true) console.error("sign-in: today's mail limit is reached");
@@ -186,12 +194,13 @@ export async function pendingEmail(env: FreeLoginEnv, ticket: string | undefined
   return typeof answer?.email === "string" ? answer.email : null;
 }
 
-export type Tried = { result: "in"; session: string } | { result: "wrong"; email: string } | { result: "over" | "failed" };
+export type Tried = { result: "in"; session: string; known: string } | { result: "wrong"; email: string } | { result: "over" | "failed" };
 
-export async function tryCode(env: FreeLoginEnv, ticket: string | undefined, code: string): Promise<Tried> {
+/** `held`: the cookies of an earlier sign-in in this browser; that session ends with the new one. */
+export async function tryCode(env: FreeLoginEnv, ticket: string | undefined, code: string, held: { session?: string; known?: string }): Promise<Tried> {
   if (ticket === undefined || !SECRET.test(ticket) || !CODE.test(code)) return { result: "over" };
-  const answer = await step(env, "/login/try", { ticket, code });
-  if (answer?.result === "in" && typeof answer.session === "string") return { result: "in", session: answer.session };
+  const answer = await step(env, "/login/try", { ticket, code, ...held });
+  if (answer?.result === "in" && typeof answer.session === "string" && typeof answer.known === "string") return { result: "in", session: answer.session, known: answer.known };
   if (answer?.result === "wrong" && typeof answer.email === "string") return { result: "wrong", email: answer.email };
   return { result: answer?.result === "over" ? "over" : "failed" };
 }
@@ -204,18 +213,25 @@ export async function sessionOf(env: FreeLoginEnv, session: string): Promise<{ e
   return typeof answer.email === "string" ? { email: answer.email, requested: answer.requested === true } : null;
 }
 
-export async function endSession(env: FreeLoginEnv, session: string | undefined): Promise<void> {
-  if (session !== undefined && SECRET.test(session)) await step(env, "/login/end", { session });
+/** False when the store did not confirm it: the session may still count, so the browser keeps its cookie. */
+export async function endSession(env: FreeLoginEnv, session: string | undefined): Promise<boolean> {
+  return session === undefined || !SECRET.test(session) || (await step(env, "/login/end", { session }))?.ended === true;
 }
 
 const COOKIE = "Path=/; Secure; SameSite=Lax";
 
-export function startCookies(headers: Headers, session: string): void {
+export function startCookies(headers: Headers, session: string, known: string): void {
   headers.append("set-cookie", `${SESSION_COOKIE}=${session}; Max-Age=${SESSION_S}; HttpOnly; ${COOKIE}`);
-  headers.append("set-cookie", `${FREE_COOKIE}=1; Max-Age=${SESSION_S}; ${COOKIE}`);
+  headers.append("set-cookie", `${KNOWN_COOKIE}=${known}; Max-Age=${KNOWN_S}; Path=/signin; Secure; HttpOnly; SameSite=Strict`);
+  markFree(headers, true);
+}
+
+/** Sets or clears the cookie that tells the page which API is its own. */
+export function markFree(headers: Headers, free: boolean): void {
+  headers.append("set-cookie", `${FREE_COOKIE}=${free ? "1" : ""}; Max-Age=${free ? SESSION_S : 0}; ${COOKIE}`);
 }
 
 export function clearCookies(headers: Headers): void {
   headers.append("set-cookie", `${SESSION_COOKIE}=; Max-Age=0; HttpOnly; ${COOKIE}`);
-  headers.append("set-cookie", `${FREE_COOKIE}=; Max-Age=0; ${COOKIE}`);
+  markFree(headers, false);
 }

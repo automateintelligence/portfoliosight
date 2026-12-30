@@ -6,7 +6,7 @@
 
 import { LOGIN_COOKIE } from "./access";
 import { isListed, type AdminEnv } from "./admin";
-import { askCode, CODE_S, pendingEmail, startCookies, tryCode, type FreeLoginEnv } from "./freeLogin";
+import { askCode, CODE_S, KNOWN_COOKIE, pendingEmail, SESSION_COOKIE, startCookies, tryCode, type FreeLoginEnv } from "./freeLogin";
 import { cookieValues } from "./preview";
 import { htmlPage, PAGE_HEADERS, PAGE_STYLE, PRICING_PATH } from "./pricing";
 import { escapeHtml, isBareAddress, readBodyLimited, sendMail, SITE_ORIGIN, visitorAddress, type ShareEnv } from "./share";
@@ -110,11 +110,12 @@ function mailCode(env: SignInEnv, email: string, code: string): Promise<boolean>
   );
 }
 
-const ticketOf = (request: Request) => cookieValues(request.headers.get("cookie"), TICKET_COOKIE)[0] as string | undefined;
+const cookieOf = (request: Request, name: string) => cookieValues(request.headers.get("cookie"), name)[0] as string | undefined;
+const ticketOf = (request: Request) => cookieOf(request, TICKET_COOKIE);
 
 /** Makes and mails a code, and leads to the page that asks for it. `email` is one bare address in lower case. */
 async function sendCode(request: Request, env: SignInEnv, ctx: Later, email: string, shown: Shown): Promise<Response> {
-  const asked = await askCode(env, email, visitorAddress(request), isListed(env, email));
+  const asked = await askCode(env, email, visitorAddress(request), isListed(env, email), cookieOf(request, KNOWN_COOKIE));
   if (asked.result === "paused" && (await pendingEmail(env, ticketOf(request))) === email) return codePage(429, { ...shown, refused: PAUSED }, email);
   if (asked.result !== "sent") return emailPage(asked.result === "failed" ? 503 : 429, { ...shown, refused: { paused: PAUSED, limited: LIMITED, failed: FAILED }[asked.result] }, email);
   if (asked.mail) ctx.waitUntil(mailCode(env, email, asked.code));
@@ -157,13 +158,13 @@ export async function handleSignIn(request: Request, env: SignInEnv, ctx: Later)
     const email = await pendingEmail(env, ticketOf(request));
     return email === null ? emailPage(400, { view, refused: OVER }) : codePage(400, { view, refused: NOT_A_CODE }, email);
   }
-  const tried = await tryCode(env, ticketOf(request), code);
+  const tried = await tryCode(env, ticketOf(request), code, { session: cookieOf(request, SESSION_COOKIE), known: cookieOf(request, KNOWN_COOKIE) });
   if (tried.result === "wrong") return codePage(400, { view, refused: WRONG }, tried.email);
   if (tried.result !== "in") return emailPage(tried.result === "failed" ? 503 : 400, { view, refused: tried.result === "failed" ? FAILED : OVER });
   const headers = new Headers({ location: `/${view}`, "cache-control": "no-store" });
-  startCookies(headers, tried.session);
+  startCookies(headers, tried.session, tried.known);
   headers.append("set-cookie", `${TICKET_COOKIE}=; Max-Age=0; ${TICKET}`);
   // One login per browser. The old one of Cloudflare stops counting here; its name stays, so Sign out ends it at Cloudflare too.
-  if (cookieValues(request.headers.get("cookie"), LOGIN_COOKIE).length > 0) headers.append("set-cookie", `${LOGIN_COOKIE}=ended; Max-Age=${720 * 3600}; Path=/; Secure; HttpOnly; SameSite=Lax`);
+  if (cookieOf(request, LOGIN_COOKIE) !== undefined) headers.append("set-cookie", `${LOGIN_COOKIE}=ended; Max-Age=${720 * 3600}; Path=/; Secure; HttpOnly; SameSite=Lax`);
   return new Response(null, { status: 303, headers });
 }

@@ -838,8 +838,8 @@ login again; `make deploy-frontend` after a change. The owner signs in at `/logi
 - End one person's access: Delete in `https://portfoliosight.ai/admin/requests`. A tester's line in the
   address files goes too, then `python scripts/cloudflare_access.py --apply`.
 - No code arrives: the person looks in the spam folder and asks again. The Worker's log says "sign-in: mail
-  service answered ..." or "sign-in: today's mail limit is reached" (200 mails a day for new addresses, 200
-  for addresses that signed in before).
+  service answered ..." or "sign-in: today's mail limit is reached" (200 codes a day for everyone together,
+  200 more for browsers that signed in before).
 - Before the first "on": `python scripts/cloudflare_access.py --apply` (writes the testers' list to the
   Worker) and `python scripts/cloudflare_rules.py --apply` (the tensor limit on both addresses).
 

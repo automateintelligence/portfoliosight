@@ -37,7 +37,8 @@ Testers keep their level: an address on the full list gets 100 tickers. Both add
 and the domain list of Cloudflare's rule count here too.
 
 One browser has one login. The new sign-in ends an old one of Cloudflare in the site's cookies, and `/login`
-ends a free session. **Sign out** ends both.
+ends a free session. **Sign out** ends both, and says so when it could not. This is about the app: the owner's
+pages ask Cloudflare's login only, so a browser that still holds that login opens them after a free sign-in too.
 
 ## 4. Approaches
 
@@ -82,8 +83,8 @@ Limits:
 | Wrong tries for one code | 5, then a new code is needed |
 | Codes asked by one visitor | for one address 1 a minute and 5 an hour, 10 a day in total |
 | Codes for one address, all visitors | 10 an hour |
-| Codes to addresses that never signed in | 200 a day in total |
-| Codes to addresses that signed in before | 200 a day in total, their own share, so strangers cannot use it up |
+| Codes asked for, everyone together | 200 a day, listed or not, so the limit shows nothing |
+| Codes asked for in a browser that signed in with that address before | 200 a day more, their own share, so strangers cannot use it up |
 | Requests by form | 3 a day from one visitor, 200 a day in total, as today |
 
 There is no lock on an address: with one, a stranger could keep a person out. The price: who attacks one

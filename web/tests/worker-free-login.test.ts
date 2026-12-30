@@ -106,7 +106,7 @@ async function setUp(vars: Record<string, string> = {}) {
     const jar = new Map<string, string>();
     const go = async (path: string, init: { method?: string; body?: Record<string, string>; headers?: Record<string, string> } = {}) => {
       const headers = new Headers({ "cf-connecting-ip": ip, ...(init.method === "POST" ? { origin: SITE } : {}), ...init.headers });
-      const sent = [...jar].filter(([name]) => name !== "ps_ticket" || new URL(SITE + path).pathname.startsWith("/signin")).map(([name, value]) => `${name}=${value}`);
+      const sent = [...jar].filter(([name]) => !["ps_ticket", "ps_known"].includes(name) || new URL(SITE + path).pathname.startsWith("/signin")).map(([name, value]) => `${name}=${value}`);
       if (sent.length > 0) headers.set("cookie", sent.join("; "));
       const waits: Promise<unknown>[] = [];
       const body = init.body ? new URLSearchParams(init.body) : undefined;
@@ -131,7 +131,7 @@ async function setUp(vars: Record<string, string> = {}) {
     return { jar, go, ask, enter, signIn, request };
   };
   const dump = () => ["login_codes", "login_asks", "login_sessions", "login_known", "login_salt"].map((table) => JSON.stringify(exec(`SELECT * FROM ${table}`).toArray())).join("\n");
-  return { browser, dump, exec, state };
+  return { browser, dump, exec, state, env };
 }
 
 /** Node has it; the Workers types do not name it. */
@@ -141,6 +141,8 @@ const lastCode = () => codeOf(mails[mails.length - 1]);
 const other = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, "0");
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
 const alert = async (res: Response) => /role="alert">([^<]*)</.exec(await res.text())?.[1];
+/** The cookies that sign a browser in. */
+const logins = (jar: Map<string, string>) => [...jar.keys()].filter((name) => name !== "ps_known");
 const app = async (res: Response) => res.status === 200 && (await res.text()) === "the app";
 
 describe("from the form to the app (S1)", () => {
@@ -355,15 +357,36 @@ describe("the limits", () => {
     expect((await m.browser("2001:db8:1:2:ffff::9").ask(FULL)).status).toBe(429);
   });
 
-  it("strangers use up their own share of the day's mails only, and are told nothing", async () => {
+  it("strangers cannot use up the mails kept for browsers that signed in before, not even with those people's addresses", async () => {
     const m = await setUp();
-    await m.browser("198.51.100.1").signIn(TESTER);
-    const start = mails.length;
-    for (let n = 0; n < 201; n += 1) expect((await m.browser(`10.0.${n}.1`).ask(`a${n}@staff.example.org`)).status).toBe(303);
-    // the tester's own first code was one of the 200
-    expect(mails.length - start).toBe(199);
+    const [b, other] = [m.browser("198.51.100.1"), m.browser("198.51.100.2")];
+    await b.signIn(TESTER);
+    await b.go("/logout");
+    const people = Array.from({ length: 25 }, (_, n) => `a${n}@staff.example.org`);
+    for (const [n, email] of people.entries()) await m.browser(`10.1.${n}.1`).signIn(email);
+    later(2 * HOUR);
+    for (let n = 0; n < 200; n += 1) expect((await m.browser(`10.0.${n}.1`).ask(people[n % 25])).status).toBe(303);
     expect(logs).toContain("sign-in: today's mail limit is reached");
-    await m.browser("198.51.100.2").signIn(TESTER);
+    const before = mails.length;
+    expect((await other.ask(FULL)).status, "told nothing").toBe(303);
+    expect(mails.length, "a new browser: no mail").toBe(before);
+    await b.signIn(TESTER);
+    expect((await b.ask(FULL)).status).toBe(303);
+    expect(mails.length, "the kept share is for the address that signed in there").toBe(before + 1);
+  });
+
+  it("the day's limit does not show whether an address is listed", async () => {
+    const sent: number[] = [];
+    for (const target of [TESTER, NOBODY]) {
+      const m = await setUp();
+      for (let n = 0; n < 199; n += 1) await m.browser(`10.0.${n}.1`).ask(`a${n}@staff.example.org`);
+      await m.browser("198.51.100.1").ask(target);
+      const before = mails.length;
+      await m.browser("198.51.100.2").ask(FULL);
+      sent.push(mails.length - before);
+      vi.setSystemTime(new Date(NOW));
+    }
+    expect(sent).toEqual([0, 0]);
   });
 });
 
@@ -377,7 +400,7 @@ describe("the session", () => {
     expect(await app(await b.go("/"))).toBe(true);
     const out = await b.go("/logout");
     expect([out.status, out.headers.get("location")]).toEqual([302, "/"]);
-    expect(b.jar.size).toBe(0);
+    expect(logins(b.jar)).toEqual([]);
     b.jar.set("ps_session", session);
     expect(await app(await b.go("/"))).toBe(false);
 
@@ -385,7 +408,7 @@ describe("the session", () => {
     later(30 * DAY);
     const late = await b.go("/");
     expect(await late.text()).toContain("Sign Up");
-    expect(b.jar.size, "the page clears a session that has ended").toBe(0);
+    expect(logins(b.jar), "the page clears a session that has ended").toEqual([]);
   });
 
   it("ends when the owner deletes the person's request, and a new request does not wake it", async () => {
@@ -409,6 +432,52 @@ describe("the session", () => {
     expect(b.jar.has("ps_session")).toBe(false);
   });
 
+  it("Sign out and Cloudflare's login do not pretend: with the store down the session stays, to be ended later", async () => {
+    const m = await setUp();
+    const b = m.browser("203.0.113.1");
+    await b.signIn(TESTER);
+    m.state.down = true;
+    expect((await b.go("/logout")).status).toBe(503);
+    expect((await b.go("/login", { headers: { "Cf-Access-Jwt-Assertion": assertion() } })).status).toBe(503);
+    expect(b.jar.has("ps_session")).toBe(true);
+    m.state.down = false;
+    const session = b.jar.get("ps_session")!;
+    expect((await b.go("/logout")).status).toBe(302);
+    b.jar.set("ps_session", session);
+    expect(await app(await b.go("/"))).toBe(false);
+  });
+
+  it("a second sign-in ends the first in the same browser", async () => {
+    const m = await setUp();
+    const b = m.browser("203.0.113.1");
+    await b.signIn(TESTER);
+    const first = b.jar.get("ps_session")!;
+    await b.signIn(FULL);
+    const c = m.browser("203.0.113.2");
+    c.jar.set("ps_session", first);
+    expect((await c.go("/free/api/tier")).status).toBe(401);
+    expect(m.exec("SELECT email FROM login_sessions").toArray()).toEqual([{ email: FULL }]);
+  });
+
+  it("the page puts right a cookie that says the wrong API", async () => {
+    const m = await setUp();
+    const b = m.browser("203.0.113.1");
+    await b.signIn(TESTER);
+    b.jar.delete("ps_free");
+    expect(await app(await b.go("/"))).toBe(true);
+    expect(b.jar.get("ps_free")).toBe("1");
+
+    const c = m.browser("203.0.113.2");
+    await c.go("/login", { headers: { "Cf-Access-Jwt-Assertion": assertion() } });
+    c.jar.set("ps_free", "1");
+    expect(await app(await c.go("/"))).toBe(true);
+    expect(c.jar.has("ps_free")).toBe(false);
+    c.jar.set("ps_free", "1");
+    m.env.PS_FREE_LOGIN = "off";
+    expect(await app(await c.go("/")), "also while the free login is off").toBe(true);
+    expect(c.jar.has("ps_free")).toBe(false);
+  });
+
   it("the store holds no code, ticket or session, and no visitor", async () => {
     const m = await setUp();
     const b = m.browser("203.0.113.77");
@@ -416,7 +485,7 @@ describe("the session", () => {
     const [code, ticket] = [lastCode(), b.jar.get("ps_ticket")!];
     expect(m.dump()).not.toMatch(new RegExp(`"${code}"|${ticket}|203\\.0\\.113`));
     await b.enter(code);
-    expect(m.dump()).not.toContain(b.jar.get("ps_session")!);
+    for (const name of ["ps_session", "ps_known"]) expect(m.dump(), name).not.toContain(b.jar.get(name)!);
     later(31 * DAY);
     await b.ask(NOBODY);
     for (const table of ["login_asks", "login_codes"]) expect(m.exec(`SELECT * FROM ${table}`).toArray(), table).toHaveLength(1);
@@ -480,7 +549,7 @@ describe("what a free session opens, and what it does not", () => {
     const session = b.jar.get("ps_session")!;
     // back to Cloudflare's login: the free session ends, in the store too
     await b.go("/login", { headers: access });
-    expect([...b.jar.keys()]).toEqual(["ps_login"]);
+    expect(logins(b.jar)).toEqual(["ps_login"]);
     const c = m.browser("203.0.113.2");
     c.jar.set("ps_session", session);
     expect(await app(await c.go("/"))).toBe(false);
@@ -488,7 +557,7 @@ describe("what a free session opens, and what it does not", () => {
     later(MINUTE);
     await b.signIn(FULL);
     expect((await b.go("/logout")).headers.get("location"), "Cloudflare's session ends too").toBe("/cdn-cgi/access/logout");
-    expect(b.jar.size).toBe(0);
+    expect(logins(b.jar)).toEqual([]);
     expect(await app(await b.go("/"))).toBe(false);
   });
 
