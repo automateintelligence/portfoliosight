@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   accessAppProblems, authHeaders, benchmarkRecords, collapsedPosition, decisionDates, frontAt, isTensorBuildPost, mixStats, pacingDelayMs, parsePercent, parseTensorPostLedger, pickCells, readmeProblems,
-  countListed, redact, rgbBasis, ruleMaxPct, sliderDomain, stressOf, universeHash, walkableColumn, diversificationText, BACKUP_PATH, LAKE_PATH, TENSOR_POST_LIMIT,
+  countAddresses, countListed, redact, rgbBasis, ruleMaxPct, sliderDomain, stressOf, universeHash, walkableColumn, diversificationText, BACKUP_PATH, LAKE_PATH, TENSOR_POST_LIMIT,
   TENSOR_POST_MARGIN_MS, type TensorLike,
 } from "../e2e/smoke-lib";
 import * as lib from "../e2e/smoke-lib";
@@ -316,6 +316,15 @@ describe("countListed", () => {
     expect(countListed("")).toBe(0);
     expect(countListed("  ,  ")).toBe(0);
     expect(countListed(undefined)).toBe(0);
+  });
+});
+
+describe("countAddresses", () => {
+  it("counts the distinct addresses of the level files, as scripts/cloudflare_access.py reads them", () => {
+    expect(countAddresses("a@one.test\n")).toBe(1);
+    expect(countAddresses("# a note\n\n  A@One.test\r\nb@one.test\n   # c@one.test\na@one.test", "")).toBe(2);
+    expect(countAddresses("a@one.test\n", "c@one.test\nd@one.test")).toBe(3);
+    expect(countAddresses("", "\n# nobody\n")).toBe(0);
   });
 });
 

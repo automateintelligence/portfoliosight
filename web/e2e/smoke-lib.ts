@@ -422,12 +422,18 @@ export const ACCESS_SESSION = "720h";
 export const SMOKE_POLICY = "Smoke tests";
 export const TESTERS_POLICY = "Testers";
 
-/** What the environment file says the account holds: the apex, and how many of each kind of rule. */
+/** What the environment file and the two level files say the account holds: the apex, and how many of each kind of rule. */
 export type AccessExpectation = { apex: string; clientIds: number; domains: number; emails: number };
 
-/** How many distinct, non-empty entries a comma-separated setting lists, as scripts/cloudflare_access.py reads PS_ACCESS_DOMAINS and PS_ACCESS_EMAILS. */
+/** How many distinct, non-empty entries a comma-separated setting lists, as scripts/cloudflare_access.py reads PS_ACCESS_DOMAINS. */
 export function countListed(raw: string | undefined): number {
   return new Set((raw ?? "").split(",").map((entry) => entry.trim()).filter((entry) => entry !== "")).size;
+}
+
+/** How many distinct addresses the texts of the level files list together, as scripts/cloudflare_access.py reads testers.txt and full.txt. */
+export function countAddresses(...files: string[]): number {
+  const entries = files.flatMap((text) => text.split("\n")).map((line) => line.trim().toLowerCase());
+  return new Set(entries.filter((entry) => entry !== "" && !entry.startsWith("#"))).size;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -512,7 +518,7 @@ function ourAppProblems(app: Record<string, unknown>, want: AccessExpectation): 
   if (policies.length !== 2) problems.push(`policies on the application: ${policies.length}, not 2`);
   problems.push(...policyProblems(1, policies[0], SMOKE_POLICY, "non_identity", { service_token: want.clientIds }));
   problems.push(...policyProblems(2, policies[1], TESTERS_POLICY, "allow", { email_domain: want.domains, email: want.emails }));
-  if (want.domains + want.emails === 0) problems.push("no tester domain and no tester address are set in the environment");
+  if (want.domains + want.emails === 0) problems.push("no tester domain and no tester address are set in the environment and the level files");
   return problems;
 }
 
@@ -524,7 +530,7 @@ function ourAppProblems(app: Record<string, unknown>, want: AccessExpectation): 
  * An allow-list: the one application on the apex has exactly that hostname, type self_hosted, a
  * session of ACCESS_SESSION, and exactly two policies in order, `Smoke tests` (decision
  * non_identity, only service_token rules, one per Client ID) and `Testers` (decision allow, only
- * email_domain and email rules, as many of each as the environment lists), require and exclude
+ * email_domain and email rules, as many of each as the environment and the level files list), require and exclude
  * empty; and no other application protects the apex with a path, or www, or api, or any pattern
  * that matches one of those three hosts (the one-hostname rule of scripts/cloudflare_access.py).
  * The listing is trusted only when it is one page.

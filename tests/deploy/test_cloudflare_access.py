@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -139,43 +141,32 @@ def test_app_body_is_exactly_the_spec_app():
     }
 
 
-def test_valid_lists_are_split_trimmed_and_deduplicated():
-    assert access_mod.parse_lists(" example.org, example.net ,example.org,", "") == (
-        ["example.org", "example.net"],
-        [],
-    )
-    assert access_mod.parse_lists("", "a@example.com,b@example.com") == (
-        [],
-        ["a@example.com", "b@example.com"],
-    )
+def test_valid_domains_are_split_trimmed_and_deduplicated():
+    assert access_mod.parse_domains(" example.org, example.net ,example.org,") == [
+        "example.org",
+        "example.net",
+    ]
+    assert access_mod.parse_domains(" , ") == []
 
 
 @pytest.mark.parametrize(
-    "domains, emails, leaked",
+    "domains",
     [
-        pytest.param("exa@mple.org", "", "exa@mple.org", id="domain-with-at"),
-        pytest.param("exa mple.org", "", "exa mple.org", id="domain-with-space"),
-        pytest.param("exa\tmple.org", "", "exa\tmple.org", id="domain-with-tab"),
-        pytest.param("", "plainaddress", "plainaddress", id="address-without-at"),
-        pytest.param("", "two@at@example.com", "two@at@example.com", id="address-with-two-ats"),
-        pytest.param("", "@example.com", "@example.com", id="address-without-local-part"),
-        pytest.param("", "user@", "user@", id="address-without-domain"),
-        pytest.param("", "us er@example.com", "us er@example.com", id="address-with-space"),
-        pytest.param("", "", None, id="both-empty"),
-        pytest.param(" , ", " ,, ", None, id="both-blank"),
+        pytest.param("exa@mple.org", id="domain-with-at"),
+        pytest.param("exa mple.org", id="domain-with-space"),
+        pytest.param("exa\tmple.org", id="domain-with-tab"),
     ],
 )
-def test_bad_list_values_are_refused(domains, emails, leaked):
+def test_bad_domains_are_refused(domains):
     with pytest.raises(ValueError) as caught:
-        access_mod.parse_lists(domains, emails)
-    if leaked is not None:
-        assert leaked not in str(caught.value)
+        access_mod.parse_domains(domains)
+    assert domains not in str(caught.value)
 
 
 def test_a_bad_entry_does_not_leak_its_good_neighbours():
     with pytest.raises(ValueError) as caught:
-        access_mod.parse_lists("example.org,bad@domain", "friend@example.com")
-    for value in ("example.org", "bad@domain", "friend@example.com"):
+        access_mod.parse_domains("example.org,bad@domain")
+    for value in ("example.org", "bad@domain"):
         assert value not in str(caught.value)
 
 
@@ -481,11 +472,12 @@ ACCOUNT_ID = "a" * 32
 API = f"{BASE}/accounts/{ACCOUNT_ID}/access"
 TOKEN = "stub-token-that-must-never-be-printed"
 DOMAINS = "example.org,example.net"
-EMAILS = "friend@example.com"
+TESTER = "friend@example.com"
+FULL = "full@example.com"
 AUD = "abcd" + "ef01" * 15  # 64 characters; only the first four may be printed
 OTP_PROVIDER = {"id": OTP_ID, "type": "onetimepin", "name": "One-time PIN"}
 SMOKE, TESTERS, APP = "Smoke tests", "Testers", "PortfolioSight"
-SECRETS = (TOKEN, CLIENT_ID, NEXT_CLIENT_ID, "example.org", "example.net", "friend@example.com")
+SECRETS = (TOKEN, CLIENT_ID, NEXT_CLIENT_ID, "example.org", "example.net", TESTER, FULL)
 NATURAL = object()  # the stub counts the applications that list the policy
 MISSING = object()  # the stub answers without an app_count
 ID_ENV = ("PS_ACCESS_APP_ID", "PS_ACCESS_SMOKE_POLICY_ID", "PS_ACCESS_TESTERS_POLICY_ID")
@@ -661,15 +653,75 @@ class Stub:
         return sent
 
 
+@dataclass(frozen=True)
+class Lists:
+    """The folder of the two level files; a made-up one in the test's own temporary folder."""
+
+    folder: Path
+
+    def write(self, *, testers: str | None = None, full: str | None = None) -> None:
+        for name, text in (("testers.txt", testers), ("full.txt", full)):
+            if text is not None:
+                (self.folder / name).write_bytes(text.encode())
+
+
+@dataclass(frozen=True)
+class Npx:
+    """A stand-in ``npx``, first on PATH: it records its call and never reaches the network."""
+
+    folder: Path
+
+    def calls(self) -> int:
+        record = self.folder / "calls"
+        return len(record.read_text().splitlines()) if record.exists() else 0
+
+    def seen(self, what: str) -> str:
+        return (self.folder / what).read_text()
+
+    def fail(self, code: int) -> None:
+        (self.folder / "code").write_text(str(code))
+
+
 @pytest.fixture
-def env(monkeypatch):
+def lists(tmp_path, monkeypatch) -> Lists:
+    folder = tmp_path / "lists"
+    folder.mkdir()
+    monkeypatch.setenv("PS_ACCESS_LISTS_DIR", str(folder))
+    made = Lists(folder)
+    made.write(testers=f"{TESTER}\n", full="")
+    return made
+
+
+@pytest.fixture
+def npx(tmp_path, monkeypatch) -> Npx:
+    folder = tmp_path / "npx"
+    (folder / "bin").mkdir(parents=True)
+    made = Npx(folder)
+    made.fail(0)
+    fake = folder / "bin" / "npx"
+    # Like a talkative wrangler, it repeats the value it got on both of its outputs.
+    fake.write_text(
+        "#!/bin/sh\n"
+        f'started_in=$(pwd); cd "{folder}" || exit 99\n'
+        'echo call >> calls; echo "$started_in" > cwd\n'
+        'for a in "$@"; do echo "$a"; done > args\n'
+        'printf %s "$CLOUDFLARE_API_BASE_URL" > api_base\n'
+        "cat > stdin; cat stdin; cat stdin >&2\n"
+        'exit "$(cat code)"\n'
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{folder / 'bin'}:{os.environ['PATH']}")
+    return made
+
+
+@pytest.fixture
+def env(monkeypatch, lists, npx):
     monkeypatch.setenv("CLOUDFLARE_API_BASE", BASE)
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", TOKEN)
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", ACCOUNT_ID)
     monkeypatch.setenv("PS_ACCESS_DOMAINS", DOMAINS)
-    monkeypatch.setenv("PS_ACCESS_EMAILS", EMAILS)
     monkeypatch.setenv("PS_ACCESS_CLIENT_ID", CLIENT_ID)
-    for name in (*ID_ENV, "PS_ACCESS_CLIENT_ID_NEXT"):
+    for name in (*ID_ENV, "PS_ACCESS_CLIENT_ID_NEXT", "PS_ACCESS_EMAILS"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -684,7 +736,17 @@ def account(mock) -> Stub:
 
 
 def lines_of(text: str) -> list[dict]:
-    return [json.loads(line) for line in text.splitlines()]
+    """The lines of the Access resources: every line but that of the Worker secret."""
+    lines = [json.loads(line) for line in text.splitlines()]
+    return [line for line in lines if line["resource"] != "worker secret"]
+
+
+def secret_line(text: str) -> dict:
+    """The one line of the Worker secret, which is the last line printed."""
+    lines = [json.loads(line) for line in text.splitlines()]
+    assert [line["resource"] for line in lines].count("worker secret") == 1
+    assert lines[-1]["resource"] == "worker secret"
+    return lines[-1]
 
 
 def record_ids(monkeypatch, out: str) -> dict[str, str]:
@@ -1118,7 +1180,6 @@ def test_a_second_resource_of_our_name_beside_the_recorded_one_stops_the_run(
         "CLOUDFLARE_API_TOKEN",
         "CLOUDFLARE_ACCOUNT_ID",
         "PS_ACCESS_DOMAINS",
-        "PS_ACCESS_EMAILS",
         "PS_ACCESS_CLIENT_ID",
     ],
 )
@@ -1135,8 +1196,6 @@ def test_a_missing_setting_is_named_and_nothing_is_called(env, mock, monkeypatch
     [
         ("PS_ACCESS_DOMAINS", "exa@mple.org"),
         ("PS_ACCESS_DOMAINS", "exa mple.org"),
-        ("PS_ACCESS_EMAILS", "plainaddress"),
-        ("PS_ACCESS_EMAILS", "two@at@example.com"),
         ("CLOUDFLARE_ACCOUNT_ID", "../../zones"),
         ("PS_ACCESS_APP_ID", "../apps/x"),
         ("PS_ACCESS_SMOKE_POLICY_ID", "not-an-id"),
@@ -1162,11 +1221,16 @@ def test_a_recorded_id_in_capitals_is_still_the_same_resource(env, mock, monkeyp
     assert stub.writes(before) == []
 
 
-def test_both_lists_empty_is_refused_before_any_call(env, mock, monkeypatch, capsys):
+def test_no_domain_and_no_address_at_all_is_refused_before_any_call(
+    env, mock, lists, npx, monkeypatch, capsys
+):
     monkeypatch.setenv("PS_ACCESS_DOMAINS", "")
-    monkeypatch.setenv("PS_ACCESS_EMAILS", "")
+    lists.write(testers="# nobody yet\n\n", full="")
     assert access_mod.main(["--apply"]) == 3
-    assert len(mock.calls) == 0 and "both empty" in capsys.readouterr().err
+    assert len(mock.calls) == 0 and npx.calls() == 0
+    err = capsys.readouterr().err
+    for name in ("PS_ACCESS_DOMAINS", "testers.txt", "full.txt"):
+        assert name in err
 
 
 def test_addresses_alone_are_enough_and_a_domain_rule_is_not_invented(
@@ -1178,6 +1242,212 @@ def test_addresses_alone_are_enough_and_a_domain_rule_is_not_invented(
     testers = next(body for _, _, body in stub.sent() if body["name"] == TESTERS)
     assert testers["include"] == [{"email": {"email": "friend@example.com"}}]
     assert lines_of(capsys.readouterr().out)[1]["rules"] == {"email": 1}
+
+
+# ---------------------------------------------------------------- the level files and the secret
+
+
+def sent_rules(stub: Stub) -> list[dict]:
+    return next(body for _, _, body in stub.sent() if body["name"] == TESTERS)["include"]
+
+
+def test_the_policy_holds_the_domains_and_the_addresses_of_both_files(
+    env, mock, lists, npx, capsys
+):
+    lists.write(
+        testers="# the first testers\n\nFriend@Example.com\r\n  second@example.com  \n",
+        full="\n   # chosen\nFULL@example.com",
+    )
+    stub = account(mock)
+    assert access_mod.main(["--apply"]) == 0
+    assert sent_rules(stub) == [
+        {"email_domain": {"domain": "example.org"}},
+        {"email_domain": {"domain": "example.net"}},
+        {"email": {"email": "friend@example.com"}},
+        {"email": {"email": "second@example.com"}},
+        {"email": {"email": "full@example.com"}},
+    ]
+    assert npx.seen("stdin") == "full@example.com"
+    assert lines_of(capsys.readouterr().out)[1]["rules"] == {"email_domain": 2, "email": 3}
+
+
+def test_an_address_written_twice_in_one_file_counts_once(env, mock, lists, npx, capsys):
+    lists.write(testers="", full="full@example.com\nFull@Example.com\n")
+    stub = account(mock)
+    assert access_mod.main(["--apply"]) == 0
+    assert sent_rules(stub)[2:] == [{"email": {"email": FULL}}]
+    assert npx.seen("stdin") == FULL
+    assert secret_line(capsys.readouterr().out)["addresses"] == 1
+
+
+@pytest.mark.parametrize("name", ["testers.txt", "full.txt"])
+@pytest.mark.parametrize("mode", ["--apply", "--dry-run"])
+def test_a_missing_file_is_refused_before_any_call(env, mock, lists, npx, capsys, name, mode):
+    (lists.folder / name).unlink()
+    assert access_mod.main([mode]) == 3
+    out = capsys.readouterr()
+    assert name in out.err and out.out == ""
+    assert len(mock.calls) == 0 and npx.calls() == 0
+    assert_no_secret(out.err)
+
+
+@pytest.mark.parametrize("name", ["testers", "full"])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        pytest.param("plainaddress", id="no-at"),
+        pytest.param("two@at@example.com", id="two-ats"),
+        pytest.param("@example.com", id="no-local-part"),
+        pytest.param("user@", id="no-domain"),
+        pytest.param("user@localhost", id="no-dot-in-the-domain"),
+        pytest.param("us er@example.com", id="space"),
+        pytest.param("one@example.com,two@example.com", id="two-on-a-line"),
+        pytest.param("one@example.com # a note", id="note-after-the-address"),
+        pytest.param("Some One <one@example.com>", id="name-and-address"),
+        pytest.param("on\xe9@example.com", id="outside-ascii"),
+        pytest.param(f"boo{chr(0x212A)}@example.com", id="kelvin-sign-that-lowers-to-k"),
+        pytest.param("one@example.com\x00", id="control-character"),
+    ],
+)
+def test_a_bad_line_is_refused_by_file_and_number_and_never_shown(
+    env, mock, lists, npx, capsys, name, bad
+):
+    lists.write(**{name: f"# note\n\nother@example.com\n{bad}\n"})
+    assert access_mod.main(["--apply"]) == 3
+    out = capsys.readouterr()
+    assert f"{name}.txt line 4" in out.err and out.out == ""
+    assert len(mock.calls) == 0 and npx.calls() == 0
+    for value in (bad, "one@example.com", "other@example.com", "example.com"):
+        assert value not in out.err
+
+
+def test_a_comment_may_hold_any_bytes(env, mock, lists):
+    (lists.folder / "testers.txt").write_bytes(b"# Ren\xe9, a@b@c\nfriend@example.com\n")
+    stub = account(mock)
+    assert access_mod.main(["--apply"]) == 0
+    assert sent_rules(stub)[2:] == [{"email": {"email": TESTER}}]
+
+
+def test_an_address_in_both_files_is_refused_by_line_numbers(env, mock, lists, npx, capsys):
+    lists.write(testers=f"# note\n{TESTER}\n", full="Friend@EXAMPLE.com\n")
+    assert access_mod.main(["--apply"]) == 3
+    out = capsys.readouterr()
+    assert "testers.txt line 2" in out.err and "full.txt line 1" in out.err
+    assert len(mock.calls) == 0 and npx.calls() == 0
+    assert "example" not in out.err.lower() and out.out == ""
+
+
+@pytest.mark.parametrize("value", [TESTER, "", "other@example.com"])
+def test_the_old_address_setting_is_refused_while_it_is_set(
+    env, mock, npx, monkeypatch, capsys, value
+):
+    monkeypatch.setenv("PS_ACCESS_EMAILS", value)
+    assert access_mod.main(["--apply"]) == 3
+    out = capsys.readouterr()
+    assert "PS_ACCESS_EMAILS" in out.err and "testers.txt" in out.err
+    assert len(mock.calls) == 0 and npx.calls() == 0
+    assert "example.com" not in out.err
+
+
+def test_the_full_list_goes_to_wrangler_on_stdin_only(env, mock, lists, npx, capfd):
+    lists.write(full="full@example.com\nsecond-full@example.com\n")
+    account(mock)
+    assert access_mod.main(["--apply"]) == 0
+    assert npx.calls() == 1
+    assert npx.seen("args").splitlines() == ["wrangler", "secret", "put", "PS_FULL_EMAILS"]
+    assert npx.seen("stdin") == "full@example.com,second-full@example.com"
+    assert Path(npx.seen("cwd").strip()) == ROOT / "web"  # where the Worker's name is configured
+    out = capfd.readouterr()  # what the child process prints would show here too
+    line = secret_line(out.out)
+    assert (line["name"], line["op"], line["applied"], line["addresses"]) == (
+        "PS_FULL_EMAILS",
+        "write",
+        True,
+        2,
+    )
+    assert "second-full" not in out.out + out.err
+    assert_no_secret(out.out + out.err)
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_the_secret_goes_to_the_same_api_as_the_access_resources(
+    env, mock, npx, monkeypatch, override
+):
+    # wrangler reads its own setting, and falls back to the real account without it
+    monkeypatch.delenv("CLOUDFLARE_API_BASE_URL", raising=False)
+    if override:
+        monkeypatch.setenv("CLOUDFLARE_API_BASE", "http://wrong.invalid/v4")
+        monkeypatch.setenv("CLOUDFLARE_API_BASE_URL", "http://wrong.invalid/v4")
+    account(mock)
+    assert access_mod.main(["--apply", *(["--api-base", BASE] if override else [])]) == 0
+    assert npx.seen("api_base") == BASE
+
+
+def test_an_empty_full_file_writes_a_single_comma(env, mock, npx, capsys):
+    account(mock)
+    assert access_mod.main(["--apply"]) == 0
+    assert npx.seen("stdin") == ","
+    assert secret_line(capsys.readouterr().out)["addresses"] == 0
+
+
+def test_the_secret_is_written_again_when_nothing_else_changes(
+    env, mock, lists, npx, monkeypatch, capsys
+):
+    """Cloudflare does not return a secret, so the script cannot tell and always writes."""
+    applied_account(mock, monkeypatch, capsys)
+    lists.write(testers="", full=f"{TESTER}\n")  # one line moved: the login list is the same
+    assert access_mod.main(["--apply"]) == 0
+    assert npx.calls() == 2 and npx.seen("stdin") == TESTER
+    assert [line["op"] for line in lines_of(capsys.readouterr().out)] == ["unchanged"] * 3
+
+
+@pytest.mark.parametrize("argv", [["--dry-run"], []])
+def test_a_dry_run_starts_no_wrangler_and_prints_the_count(env, mock, lists, npx, capsys, argv):
+    lists.write(full="full@example.com\nsecond-full@example.com\n")
+    stub = account(mock)
+    assert access_mod.main(argv) == 0
+    assert npx.calls() == 0 and stub.writes() == []
+    out = capsys.readouterr()
+    line = secret_line(out.out)
+    assert (line["op"], line["applied"], line["addresses"]) == ("write", False, 2)
+    assert_no_secret(out.out + out.err)
+
+
+def assert_only_the_login_list_was_applied(stub: Stub, out) -> None:
+    assert ("POST", "/apps") in stub.writes()
+    assert "login list was applied" in out.err and "full list was not" in out.err
+    assert all(line["applied"] for line in lines_of(out.out)) and len(out.out.splitlines()) == 3
+    assert_no_secret(out.out + out.err)
+
+
+def test_a_failed_secret_write_says_what_was_applied(env, mock, lists, npx, capfd):
+    lists.write(full=f"{FULL}\n")
+    npx.fail(7)
+    stub = account(mock)
+    assert access_mod.main(["--apply"]) == 1
+    out = capfd.readouterr()
+    assert_only_the_login_list_was_applied(stub, out)
+    assert "7" in out.err
+
+
+def test_a_wrangler_that_cannot_start_says_what_was_applied(
+    env, mock, lists, tmp_path, monkeypatch, capfd
+):
+    lists.write(full=f"{FULL}\n")
+    (tmp_path / "no-programs").mkdir()
+    monkeypatch.setenv("PATH", str(tmp_path / "no-programs"))
+    stub = account(mock)
+    assert access_mod.main(["--apply"]) == 1
+    assert_only_the_login_list_was_applied(stub, capfd.readouterr())
+
+
+@pytest.mark.parametrize("key", ["policies", "apps"])
+def test_a_failed_access_write_leaves_the_secret_alone(env, mock, npx, capsys, key):
+    stub = account(mock)
+    stub.failures[("POST", key)] = (500, "boom")
+    assert access_mod.main(["--apply"]) == 1
+    assert npx.calls() == 0
+    assert "worker secret" not in capsys.readouterr().out
 
 
 def test_an_api_error_echoing_an_address_is_redacted(env, mock, capsys):
