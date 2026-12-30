@@ -225,7 +225,7 @@ Owner's direction, 2026-12-29: a visitor uses the chart and sees the Stress test
   never below its smallest size of today (330 px). "Historical math, not investment advice" stays on the
   first screen. On a laptop with a low screen the strip can still need a short scroll; screenshots at
   1366 x 768 and 1920 x 1080 go to the owner before the merge.
-- **Narrow screens.** Under 1280 px the buttons lose their icons and the look switch becomes one button.
+- **Narrow screens.** Under 1320 px, and in the HUD and Grid looks, the buttons lose their icons. Under 1320 px the look switch becomes one button.
   Under 1024 px the four buttons are a second bar right under the first, which scrolls sideways (the
   phone's first bar stays 48 px, locked check A-PS-42), and on a phone the
   three crises stay side by side with short names (2008, 2020, 2022).
