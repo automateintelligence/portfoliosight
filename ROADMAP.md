@@ -40,6 +40,9 @@ method are in `docs/reviews/`.
   fallback gate too (live 2026-12-29).
 - Access levels (live 2026-12-29): chosen login emails get 100 funds per portfolio, everyone else 30
   (`docs/specs/2026-12-29-portfoliosight-access-levels-design.md`).
+- Welcome and five short steps for new users, a Help panel, the section buttons in the top bar, Stress
+  tests always open under Selected mix, and "Start with an empty list" in Funds & amounts
+  (`docs/specs/2026-12-29-portfoliosight-intro-and-help-design.md`).
 - A frozen done-gate of 68 machine assertions and one production smoke test per definition of
   done.
 
@@ -51,10 +54,8 @@ method are in `docs/reviews/`.
   Select the funds and starting allocation percentages when designing each menu.
 - Example Portfolio 2's starting mix: today an equal share (about 5.26%) in each of its 19
   holdings, a placeholder until the owner picks a mix from the chart (`data/presets.json`).
-- Intro for new users and a Help panel, with "Start with an empty list" in Funds & amounts (design in
-  PR #267, in the owner's review).
-- Pricing page with a "Request access" button that opens a short form (owner decision 2026-12-29; needs
-  a spec). Today the login covers every page, so part of the site must become public for it.
+- Pricing page with a "Request access" button that opens a short form (owner decision 2026-12-29;
+  design in PR #270). Today the login covers every page, so part of the site must become public for it.
 - Paid tier, $20 a year (planned): up to 100 funds, a page that compares the balance of the original
   portfolio with the chosen mix, and a quarterly email with that comparison and something to learn. It
   sends no trades. Built once at least 10 people request it; the goal is 50 (owner decision 2026-12-29).

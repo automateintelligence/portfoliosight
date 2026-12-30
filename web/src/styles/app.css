@@ -11,6 +11,13 @@ html {
   scroll-padding-top: 72px;
 }
 
+/* Two bars at the top. */
+@media (max-width: 1023px) {
+  html {
+    scroll-padding-top: 116px;
+  }
+}
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -71,7 +78,7 @@ button {
   --maxw: 1320px;
   --div-col: 150px;
   --hero-gap: 14px;
-  --chart-h: clamp(330px, calc(100vh - 388px), 700px);
+  --chart-h: clamp(330px, calc(100vh - 412px), 700px);
   /* Room under the axis ticks for the axis title and its details line (scales.ts CHART_FOOT). */
   --chart-foot: 18px;
   display: flex;
@@ -107,7 +114,7 @@ button {
 }
 
 .wordmark {
-  margin: 0;
+  margin: 0 auto 0 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -149,6 +156,7 @@ button {
 }
 
 .hdr-tools {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -221,8 +229,14 @@ button {
   position: relative;
 }
 
+.preset,
 .preset-btn {
-  max-width: 320px;
+  min-width: 0;
+}
+
+.preset-btn {
+  width: 100%;
+  max-width: 260px;
 }
 
 .preset-btn .preset-name {
@@ -339,8 +353,11 @@ button {
   align-items: stretch;
 }
 
-.app:has(.stage.side-open) {
+/* The strips are narrower beside a side panel, so their text wraps: the chart gives up that height. */
+.app:has(.stage.side-open),
+.app.help-open {
   --maxw: 1760px;
+  --chart-h: clamp(330px, calc(100vh - 446px), 700px);
 }
 
 .side {
@@ -375,7 +392,7 @@ button {
   }
 }
 
-/* Between 1024 and 1279 px the open sidebar leaves the chart little room: everything tightens. */
+/* Between 1024 and 1279 px the open sidebar is narrower. */
 @media (min-width: 1024px) and (max-width: 1279px) {
   .side-open .side {
     width: 326px;
@@ -390,66 +407,297 @@ button {
   .side-open .side .row .amt {
     padding: 0 6px;
   }
+}
 
-  /* The narrow strip wraps the diversification line to two lines, and the risk slider keeps a line
-   * for its note on the left limit of the domain: the chart gives up that height, so the chips keep
-   * their place on a 768 px screen. */
-  .app:has(.stage.side-open) {
-    --div-col: 108px;
-    --chart-h: clamp(330px, calc(100vh - 419px), 700px);
+/* A side panel on a narrow screen, or two of them (App.tsx `tight`), leave the chart's column little
+ * room: everything tightens. The narrow strips wrap, and the risk slider keeps a line for its note on
+ * the left limit of the domain: the chart gives up that height. */
+.app:has(.stage.tight) {
+  --div-col: 108px;
+  --chart-h: clamp(330px, calc(100vh - 480px), 700px);
+}
+
+.tight .strip {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 16px;
+  padding: 12px 14px;
+}
+
+/* The label takes its own row, so three dollar figures fit beside the word and the toggle. */
+.tight .strip .strip-label,
+.tight .stress .strip-label {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.tight .fig-val.has-usd {
+  font-size: 19px;
+}
+
+.tight .strip .range {
+  grid-column: auto;
+  grid-template-columns: repeat(3, auto);
+  justify-content: start;
+  column-gap: 18px;
+}
+
+.tight .rangebar {
+  display: none;
+}
+
+.tight .details-btn {
+  justify-self: end;
+}
+
+.tight .stress {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 10px 14px;
+}
+
+.tight .vslider .v-tick-label {
+  display: none;
+}
+
+/* Help is open and the screen has no room for two side panels: Funds & amounts is under the chart. */
+.stage.funds-below {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 10px;
+}
+
+.funds-below .side,
+.funds-below.side-open .side {
+  width: auto;
+  scroll-margin-top: 0;
+}
+
+.funds-below .side-tab {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  height: 46px;
+  padding: 0 14px 0 16px;
+  font-size: 15px;
+}
+
+.funds-below .side-tab .heading {
+  writing-mode: horizontal-tb;
+  letter-spacing: var(--heading-tracking);
+}
+
+.funds-below .side-body {
+  position: static;
+}
+
+/* ── Welcome and Help (intro spec 4 to 6) ──────────────────────────────────── */
+.welcome {
+  margin-top: 14px;
+  padding: 18px 24px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.welcome h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.welcome p {
+  margin: 8px 0 0;
+  max-width: 78ch;
+}
+
+.welcome-go {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.welcome-go .btn {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 15px;
+}
+
+.page-main {
+  min-width: 0;
+}
+
+.help-panel {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+@media (min-width: 1024px) {
+  .help-open .page {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    width: 100%;
+    max-width: var(--maxw);
+    margin: 0 auto;
+    padding-left: var(--gutter);
   }
 
-  .side-open .strip {
-    column-gap: 16px;
-    padding: 12px 14px;
+  .help-open .page .wrap {
+    padding-left: var(--hero-gap);
   }
 
-  /* The label takes its own row, so three dollar figures fit beside the word and the toggle. */
-  .side-open .strip-label {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
+  /* In view while the page scrolls, under the top bar. */
+  .help-panel {
+    position: sticky;
+    top: 74px;
+    align-self: start;
+    margin: 14px 0;
+    max-height: calc(100vh - 88px);
+  }
+}
+
+/* No room at the left: a strip along the bottom, and the same room added at the page's end, so every
+ * control can be scrolled clear of it. */
+@media (max-width: 1023px) {
+  .help-panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 28;
+    max-height: 40vh;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    background: var(--elevated);
+    box-shadow: 0 -12px 30px -14px rgba(0, 0, 0, 0.55);
   }
 
-  .side-open .fig-val.has-usd {
-    font-size: 19px;
+  .app.help-open {
+    padding-bottom: 40vh;
   }
 
-  .side-open .range {
-    grid-template-columns: repeat(3, auto);
-    justify-content: start;
-    column-gap: 18px;
+  html:has(.help-panel) {
+    scroll-padding-bottom: 40vh;
   }
+}
 
-  .side-open .rangebar {
-    display: none;
-  }
+.help-head,
+.help-foot {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+}
 
-  /* Label and line take their rows; the range and the details button share the one between. */
-  .side-open .strip {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
+.help-head {
+  border-bottom: 1px solid var(--border);
+}
 
-  .side-open .details-btn {
-    justify-self: end;
-  }
+.help-foot {
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+}
 
-  .side-open .below {
-    flex-wrap: wrap;
-  }
+.help-place {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 14px;
+}
 
-  .side-open .chips {
-    flex-wrap: wrap;
-  }
+.help-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 18px 16px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
 
-  .side-open .advice {
-    white-space: normal;
-  }
+.help-body h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.3;
+}
 
-  .side-open .vslider .v-tick-label {
-    display: none;
-  }
+.help-body h2:focus {
+  outline: none;
+}
+
+.help-body p,
+.help-body ol {
+  margin: 10px 0 0;
+}
+
+.help-body ol {
+  padding-left: 22px;
+}
+
+.help-body li {
+  margin-top: 6px;
+}
+
+.help-body ol ul {
+  padding-left: 18px;
+}
+
+.help-body > .btn {
+  margin-top: 12px;
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.help-fold {
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.help-fold summary {
+  display: list-item;
+  padding: 10px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.help-fold p:first-of-type {
+  margin-top: 0;
+}
+
+.help-fold > :last-child {
+  margin-bottom: 8px;
+}
+
+.help-body .help-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.help-list button {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  text-align: left;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.help-list button:hover {
+  background: var(--hover);
 }
 
 /* A chart this narrow has no room for the key to the markers beside the curve; each marker
@@ -2037,18 +2285,30 @@ button {
   line-height: 1.5;
 }
 
-.below {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 10px;
-}
-
 .chips {
   display: flex;
-  gap: 8px;
-  min-width: 0;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+/* Under 1024 px the section buttons are a second bar right under the first; it scrolls sideways. */
+.chips-bar {
+  position: sticky;
+  top: 60px;
+  z-index: 29;
+  flex: 0 0 auto;
+  align-items: center;
+  height: 48px;
+  padding: 0 var(--gutter);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.chips-bar::-webkit-scrollbar {
+  display: none;
 }
 
 .chip {
@@ -2056,7 +2316,7 @@ button {
   align-items: center;
   gap: 7px;
   min-height: 36px;
-  padding: 0 14px;
+  padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: transparent;
@@ -2079,6 +2339,33 @@ button {
   background: var(--surface);
 }
 
+/* Room for everything in the top bar: no icons in the two looks with wide capitals, nor under 1320 px. */
+[data-theme="hud"] .chip svg,
+[data-theme="grid"] .chip svg {
+  display: none;
+}
+
+[data-theme="hud"] .chip,
+[data-theme="grid"] .chip {
+  padding: 0 10px;
+}
+
+@media (max-width: 1319px) {
+  .chip svg {
+    display: none;
+  }
+
+  .hdr .chip {
+    padding: 0 8px;
+  }
+}
+
+.chip[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--selected-bg);
+}
+
 /* Grid: chips are square tabs in tracked capitals. */
 [data-theme="grid"] .chip {
   border-radius: 2px;
@@ -2092,7 +2379,6 @@ button {
   margin: 0;
   font-size: 12px;
   color: var(--muted);
-  white-space: nowrap;
 }
 
 /* ── Sections ──────────────────────────────────────────────────────────────── */
@@ -2457,6 +2743,7 @@ button {
   box-shadow: var(--shadow), 0 18px 40px -18px rgba(0, 0, 0, 0.5);
   max-height: 280px;
   overflow-y: auto;
+  scroll-margin-bottom: 8px;
 }
 
 /* A section's stacking context (the HUD's glass) must not put the sections after it over the list. */
@@ -2521,65 +2808,122 @@ button {
   font-weight: 600;
 }
 
-/* Stress */
-.cards {
+/* Stress tests: a strip like Selected mix, its title at the left and the three crises in a row. */
+.stress {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 26px;
+  margin-top: 10px;
+  padding: 9px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+[data-theme="grid"] .stress {
+  box-shadow: none;
+}
+
+/* Pointed out for a moment when the visitor asks for it. */
+.stress.is-shown {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.stress .advice {
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.crises {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 18px;
 }
 
-.card {
-  display: grid;
-  align-content: start;
-  gap: 8px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--elevated);
-}
-
-.card h3 {
-  margin: 0;
-  font-size: 13px;
+.crisis {
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.35;
   color: var(--text-2);
 }
 
-.card .big {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-2);
-}
-
-.card .big b {
-  display: block;
-  font-size: 30px;
-  font-weight: 500;
-  line-height: 1.1;
-  color: var(--text);
-}
-
-.card .big b.neg {
-  color: var(--error);
-}
-
-.card .big b.pos {
-  color: var(--success);
-}
-
-.card p {
+.crisis h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0;
   font-size: 12.5px;
   color: var(--text-2);
 }
 
-.card .entered {
+.crisis p {
+  margin: 0;
+}
+
+.crisis > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+
+.crisis .big b {
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text);
+}
+
+.crisis .big b.neg {
+  color: var(--error);
+}
+
+.crisis .big b.pos {
+  color: var(--success);
+}
+
+.crisis .entered {
   font-weight: 700;
   color: var(--text);
 }
 
-.card .tech {
+.crisis .part {
+  font-size: 11.5px;
+  font-style: italic;
+  color: var(--muted);
+}
+
+.crisis .gap {
+  margin-top: 4px;
+}
+
+.crisis .tech {
+  margin-top: 4px;
   color: var(--muted);
   font-size: 11px;
+}
+
+/* A small mark with a finger-sized area around it. */
+.why {
+  position: relative;
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-light);
+}
+
+.why::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+[data-theme="light"] .why {
+  color: var(--accent-dark);
 }
 
 /* Settings */
@@ -2795,22 +3139,25 @@ button {
 /* ── Phone (designed, not shrunk): one column, thumb-sized targets ─────────── */
 @media (max-width: 768px) {
   html {
-    scroll-padding-top: 56px;
+    scroll-padding-top: 104px;
   }
 
-  .app {
+  .app,
+  .app.help-open {
     --gutter: 16px;
     /* As high as it is wide and at most 60 vh, and no higher than leaves the chip row within the first 1.2 screen heights
-       (A-PS-42): 470 px is what stands above and below the chart (header, strip, sliders, risk note, chips) and a margin;
+       (A-PS-42): 480 px is what stands above and below the chart (header, section buttons, sliders, risk note, strip) and a margin,
+       which also keeps the diversification slider whole on a 664 px first screen;
        the bound itself never takes the chart below 240 px. */
-    --chart-h: min(calc(100vw - 32px), 60vh, max(240px, calc(120vh - 470px)));
+    --chart-h: min(calc(100vw - 32px), 60vh, max(240px, calc(120vh - 480px)));
   }
 
   /* The small viewport height (browser toolbars shown) where supported, so a phone browser's collapsing
      toolbar cannot lift the bound above the visible screen. */
   @supports (height: 1svh) {
-    .app {
-      --chart-h: min(calc(100vw - 32px), 60vh, max(240px, calc(120svh - 470px)));
+    .app,
+    .app.help-open {
+      --chart-h: min(calc(100vw - 32px), 60vh, max(240px, calc(120svh - 480px)));
     }
   }
 
@@ -2824,11 +3171,20 @@ button {
 
   [data-theme="grid"] .wordmark {
     font-size: 12.5px;
-    letter-spacing: 0.18em;
+    letter-spacing: 0.15em;
+  }
+
+  .hdr-in {
+    gap: 2px;
   }
 
   .hdr-tools {
+    flex: 0 0 auto;
     gap: 2px;
+  }
+
+  .hdr .btn-icon {
+    flex: 0 0 auto;
   }
 
   .btn-icon,
@@ -3039,31 +3395,41 @@ button {
     justify-self: end;
   }
 
-  .below {
-    display: grid;
-    gap: 6px;
-    margin-top: 6px;
-  }
-
-  .chips {
-    margin: 0 calc(var(--gutter) * -1);
-    padding: 0 var(--gutter);
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .chips::-webkit-scrollbar {
-    display: none;
+  .chips-bar {
+    top: 48px;
   }
 
   .chip {
     min-height: 44px;
   }
 
-  .advice {
-    white-space: normal;
+  .stress {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 8px;
+    padding: 8px 14px 10px;
   }
+
+  .crises {
+    gap: 10px;
+  }
+
+  .why::after {
+    inset: -16px;
+  }
+
+  .crisis h3 {
+    font-size: 14px;
+  }
+
+  .crisis .big b {
+    display: block;
+  }
+
+  .welcome {
+    margin-top: 8px;
+    padding: 14px 16px 16px;
+  }
+
 
   .sections {
     padding-top: 18px;
@@ -3179,10 +3545,6 @@ button {
     grid-column: 3 / -1;
   }
 
-  .cards {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .set-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -3284,7 +3646,7 @@ button {
 [data-theme="hud"] .mixcard dt,
 [data-theme="hud"] .mixcard .tip-range small,
 [data-theme="hud"] .details-panel dt,
-[data-theme="hud"] .card h3,
+[data-theme="hud"] .crisis h3,
 [data-theme="hud"] .set-block h3,
 [data-theme="hud"] .dialog h2,
 [data-theme="hud"] .ghosttip b,
@@ -3344,20 +3706,17 @@ button {
 [data-theme="hud"] .strip,
 [data-theme="hud"] .acc,
 [data-theme="hud"] .side,
-[data-theme="hud"] .card {
+[data-theme="hud"] .stress,
+[data-theme="hud"] .welcome {
   background-color: var(--glass);
   border-color: var(--glass-line);
   backdrop-filter: blur(3px) saturate(1.35);
   box-shadow: var(--chart-shadow);
 }
 
-[data-theme="hud"] .card {
-  background-color: rgba(255, 226, 190, 0.035);
-  box-shadow: inset 0 1px 0 rgba(255, 240, 220, 0.06);
-}
-
 /* HUD: a red tab and a gold corner mark the edge of each sheet. */
 [data-theme="hud"] .strip,
+[data-theme="hud"] .stress,
 [data-theme="hud"] .acc,
 [data-theme="hud"] .side,
 [data-theme="hud"] .divs:not(.divs-h) {
@@ -3691,7 +4050,7 @@ button {
   letter-spacing: 0.09em;
 }
 
-[data-theme="hud"] .card .big b {
+[data-theme="hud"] .crisis .big b {
   text-shadow: 0 0 18px currentColor;
 }
 
@@ -3748,5 +4107,28 @@ button {
 
   [data-theme="hud"] body::after {
     display: none;
+  }
+}
+
+/* Small phones: the top bar holds four 44 px buttons, so the name gives way. */
+@media (max-width: 380px) {
+  [data-theme="hud"] .wordmark,
+  [data-theme="grid"] .wordmark {
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+  }
+
+  .wordmark {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 350px) {
+  .wordmark span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
   }
 }

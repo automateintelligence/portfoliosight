@@ -14,6 +14,26 @@
     "good_through": "2022-05-18",
     "since": "2026-12-24"
   },
+  "ACAN": {
+    "note": "prices not checked yet",
+    "good_through": "2026-02-26",
+    "since": "2026-12-29"
+  },
+  "ACDSF": {
+    "note": "prices not checked yet",
+    "good_through": "2026-02-26",
+    "since": "2026-12-29"
+  },
+  "ACONW": {
+    "note": "prices not checked yet",
+    "good_through": "2026-02-26",
+    "since": "2026-12-29"
+  },
+  "ACSAF": {
+    "note": "prices not checked yet",
+    "good_through": "2026-02-26",
+    "since": "2026-12-29"
+  },
   "CHRW": {
     "note": "price error under repair",
     "good_through": "1997-10-14",
