@@ -477,7 +477,7 @@ assertions:
     level: spec
     kind: property
   - id: A-PS-62
-    claim: "In production the TSP preset loads a five-fund tensor in one click with 60% caps and no current mix or trades, fund-add offers TSP-L2050 for L 2050, a custom menu of four served symbols builds within 120 s with the test's own universe hash, an unknown ticker gets an inline error and a 31st fund is refused, both without a POST."
+    claim: "In production the TSP preset loads a five-fund tensor in one click with 60% caps, the L 2050 fund's mix and its dated note, fund-add offers TSP-L2050 for L 2050, a custom menu of four served symbols builds within 120 s with the test's own universe hash, an unknown ticker gets an inline error and a 31st fund is refused, both without a POST."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_62_tsp_and_custom_menu_prod.py"
     setup: ""
     teardown: ""

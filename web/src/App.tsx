@@ -471,6 +471,7 @@ function Page({ interaction }: { interaction: Interaction }) {
       upload={state.upload}
       interacting={interacting}
       picked={picked}
+      mixNote={presets.find((p) => p.id === state.preset)?.allocation_note ?? null}
       onUnit={(unit) => dispatch({ type: "setUnit", unit })}
       onAmount={(id, amount) => dispatch({ type: "setAmount", id, amount })}
       onUseMenu={(rows, unit) => dispatch({ type: "useMenu", rows, unit })}

@@ -35,6 +35,8 @@ const presetSchema = z
     caps: z.array(z.object({ id: z.string(), min: z.number().nullish(), max: z.number().nullish() }).passthrough()).default([]),
     allocation: z.record(z.string(), z.number()).nullish(),
     allocation_unit: z.string().nullish(),
+    /** A sentence about the starting mix, shown as it is: whose mix it is and of which day. */
+    allocation_note: z.string().nullish(),
     lookbacks: z.record(z.string(), lookbackEntry).default({}),
   })
   .passthrough();

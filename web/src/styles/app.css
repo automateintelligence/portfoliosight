@@ -2510,7 +2510,8 @@ a.chip {
 }
 
 /* Funds: the number of funds in the list on screen, above the toolbar that holds the running total. */
-.funds-count {
+.funds-count,
+.mix-note {
   margin-bottom: 6px;
 }
 

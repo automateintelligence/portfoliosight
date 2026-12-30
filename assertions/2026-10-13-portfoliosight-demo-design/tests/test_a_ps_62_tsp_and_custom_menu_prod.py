@@ -333,12 +333,19 @@ test("TSP preset loads in one click", async ({ page }) => {
   }
   expect(caps).toBe(5);
 
-  // Must-not-contain: a current-mix marker or a trades section for the TSP preset.
-  await expect(page.getByTestId("point-current")).toHaveCount(0);
-  await expect(page.getByTestId("section-trades")).toHaveCount(0);
+  // The example starts with the mix of the L 2050 fund, and says so with its date (PS-UI-Q21).
+  await expect(page.getByTestId("point-current")).toBeVisible();
+  await expect(page.getByTestId("chip-trades")).toBeVisible();
   expect(tensorPosts(api).length, "POSTs for a preset").toBe(0);
 
   await openSection(page, "funds", "fund-add");
+  const tsp = (await apiJson(page, "/api/presets")).presets.find((preset: { id: string }) => preset.id === "tsp");
+  expect(Object.keys(tsp.allocation ?? {}).sort(), "the funds of the starting mix").toEqual(TSP_IDS);
+  for (const id of TSP_IDS) {
+    expect(await readNumber(page.getByTestId("fund-row-" + id).locator("input").first()), `starting percent of ${id}`).toBe(tsp.allocation[id]);
+  }
+  expect(tsp.allocation_note).toMatch(/TSP L 2050 fund as of [A-Z][a-z]+ \d{1,2}, \d{4}\.$/);
+  await expect(page.getByTestId("mix-note")).toHaveText(tsp.allocation_note);
   const input = await inputOf(page.getByTestId("fund-add"));
   await input.fill("L 2050");
   await expect.poll(() => offered(page, "TSP-L2050"), { timeout: 5_000 }).toBeGreaterThan(0);
