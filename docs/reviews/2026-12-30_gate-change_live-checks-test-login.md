@@ -31,7 +31,7 @@ No other demand changed.
 
 Posts that arrive in the very same moment pass Cloudflare: it does not count that fast. The app's own limit is what
 holds then. Measured live: 25 at once in 0.6 s, none stopped by the edge, 5 accepted, 20 refused by the app. 25 over
-4.9 s, two runs: the edge stopped 3 and 5, the app accepted 5. The edge's limit is 20 in 10 seconds, so its count runs
+4.9 s, three runs: the edge stopped 3, 5 and 5, the app accepted 5. The edge's limit is 20 in 10 seconds, so its count runs
 up to 2 posts late; the smallest margin seen for this check is 3 posts.
 
 ## Results on 2026-12-30
@@ -46,7 +46,7 @@ up to 2 posts late; the smallest margin seen for this check is 3 posts.
 | A-PS-62 | pass | data refused, a fund missing |
 | A-PS-63 | pass | old date, a fund missing |
 | A-PS-64 | **not run: it sends a real mail** | login refused, wrong address accepted, mail fails, wrong or no notice, unknown mode |
-| A-PS-68 | pass, three times | no edge limit, polling limited, 0 or more than 5 accepted, only the edge stops, other errors, login refused |
+| A-PS-68 | pass, four times | no edge limit, polling limited, 0 or more than 5 accepted, only the edge stops, other errors, login refused |
 
 The wrong answers came from a go-between that passes requests to the real site and changes one answer; A-PS-68 ran
 against made-up answers only. A-PS-64 passes on a right answer in both modes, with mail answers made up. Its first
@@ -55,3 +55,8 @@ live run belongs to the next website release.
 ## Fingerprint
 
 Replaced in `.frozen`: the nine entries and their files, `signed_in.py` (new, in the eight), and the claims file.
+
+## Known limit of A-PS-64
+
+It sends one mail a day at most. A second run on the same day checks the window but does not press Send, so it does not
+see a broken mail path. This was so before; the claims do not say it.
