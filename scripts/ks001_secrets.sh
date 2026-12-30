@@ -135,6 +135,7 @@ names=$(cut -d= -f1 "$sent" | tr '\n' '|') || exit 1
   exit 5
 }
 ours="[[:blank:]]*(export[[:blank:]]+)?"
+old=/dev/null
 if [ -e "$file" ] || [ -L "$file" ]; then
   [ -f "$file" ] && [ ! -L "$file" ] || {
     echo "the settings file on the host is not a plain file; nothing copied" >&2
@@ -158,25 +159,33 @@ if [ -e "$file" ] || [ -L "$file" ]; then
       exit 4
       ;;
   esac
-  # one sed command for each key, in a file: a value never stands on a command line
-  sed -E "s/^([^=]*)=(.*)\$/s|^($ours\\1)=.*|\\\\1=\\2|/" "$sent" > "$edit" || exit 1
+  # Two sed commands for each key, in a file: a value never stands on a command line. The line loses
+  # its indent, because the small parsers in scripts/ read only "KEY=" and "export KEY=".
+  sed -E -e h \
+    -e 's/^([^=]*)=(.*)$/s|^[[:blank:]]*export[[:blank:]]+\1=.*|export \1=\2|/' -e p -e g \
+    -e 's/^([^=]*)=(.*)$/s|^[[:blank:]]*\1=.*|\1=\2|/' "$sent" > "$edit" || exit 1
   LC_ALL=C sed -E -f "$edit" "$file" > "$new" || exit 1
-  [ -z "$(tail -c 1 "$new")" ] || echo >> "$new" || exit 1
-  before=$(LC_ALL=C grep -avE "^$ours($keys)=" "$file" | cksum)
-  after=$(LC_ALL=C grep -avE "^$ours($keys)=" "$new" | cksum)
-  [ -n "$before" ] && [ "$before" = "$after" ] || {
-    echo "the other settings would not stay as they are; nothing copied" >&2
-    exit 1
-  }
+  end=$(tail -c 1 "$new") || exit 1
+  [ -z "$end" ] || echo >> "$new" || exit 1
+  old=$file
 fi
 while IFS= read -r line; do
-  LC_ALL=C grep -aqE "^$ours${line%%=*}=" "$new"
+  LC_ALL=C grep -aqE "^(export )?${line%%=*}=" "$new"
   case "$?" in
     0) ;;
     1) printf '%s\n' "$line" >> "$new" || exit 1 ;;
     *) exit 1 ;;
   esac
 done < "$sent"
+# The finished file: every other line as before, and the four settings exactly as sent.
+before=$(LC_ALL=C grep -avE "^$ours($keys)=" "$old" | cksum)
+after=$(LC_ALL=C grep -avE "^$ours($keys)=" "$new" | cksum)
+want=$(LC_ALL=C sort "$sent" | cksum)
+got=$(LC_ALL=C grep -aE "^$ours($keys)=" "$new" | sed "s/^export //" | LC_ALL=C sort -u | cksum)
+[ -n "$before" ] && [ "$before" = "$after" ] && [ -n "$want" ] && [ "$want" = "$got" ] || {
+  echo "the new file would not be right; nothing copied" >&2
+  exit 1
+}
 mv -f "$new" "$file"
 REMOTE
 

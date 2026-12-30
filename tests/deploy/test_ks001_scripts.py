@@ -147,9 +147,9 @@ ACCOUNT, R2_ID, R2_SECRET, GATE = (f"{key}={VALUES[key]}\n" for key in HOST_KEYS
         (OTHER, f"{OTHER}\n{SENT}"),
         (f"# host\n\nPS_GATE_SECRET=b\n{OTHER}\n# end\n", f"# host\n\n{GATE}{OTHER}\n# end\n"),
         ("PS_GATE_SECRET=\"b/+=\"\nCLOUDFLARE_ACCOUNT_ID='a'", GATE + ACCOUNT),
-        (f"  PS_GATE_SECRET=b\r\n{OTHER}\r\n", f"  {GATE}{OTHER}\r\n"),
+        (f"  PS_GATE_SECRET=b\r\n{OTHER}\r\n", f"{GATE}{OTHER}\r\n"),
         (f"PS_GATE_SECRET=b\n{OTHER}\nPS_GATE_SECRET=\n", f"{GATE}{OTHER}\n{GATE}"),
-        ("export\tCLOUDFLARE_ACCOUNT_ID=a\n", f"export\t{ACCOUNT}"),
+        ("export\tCLOUDFLARE_ACCOUNT_ID=a\n", f"export {ACCOUNT}"),
         ("PS_GATE_SECRET_OLD=b\nMY_PS_GATE_SECRET=b\n", None),
         ("#PS_GATE_SECRET=b\n# PS_GATE_SECRET=b\n", None),
         ('A=\nB="x y; #\'(&)"\nexport C=\'$(x) `y` "z"\'\nD=https://h/p?q=1,2~*\nA=2\n', None),
@@ -337,6 +337,29 @@ exit 2
     if call == 1 and tool in ("mktemp", "cat", "wc", "grep", "sed", "mv"):
         assert done.returncode != 0
     assert box.names() == ["portfoliosight.env"]
+
+
+def test_secrets_never_joins_a_new_line_to_a_last_line_without_an_end(tmp_path):
+    box = HostBox(tmp_path)
+    box.hold(OTHER)
+    _write_exe(box.host_bin / "tail", "#!/bin/sh\nexit 2\n")
+    done = box.run()
+    if done.returncode == 0:
+        assert box.there.read_text() == f"{OTHER}\n{SENT}"
+    else:
+        assert box.there.read_text() == OTHER
+    assert box.names() == ["portfoliosight.env"]
+
+
+def test_secrets_keeps_the_host_file_when_a_new_value_is_written_wrongly(tmp_path):
+    box = HostBox(tmp_path)
+    held = f"PS_GATE_SECRET=b\n{OTHER}\n"
+    box.hold(held)
+    _write_exe(
+        box.host_bin / "sed", '#!/bin/sh\nPATH="${PATH#*:}"\nsed "$@" | sed s/gate-value/other/\n'
+    )
+    assert box.run().returncode != 0
+    assert box.there.read_text() == held
 
 
 def test_secrets_keeps_the_host_file_when_a_host_command_loses_lines_without_an_error(tmp_path):
