@@ -76,7 +76,7 @@ function chart(view: View, details = false) {
       notice={null}
       busy={false}
       cellMix={() => null}
-      onRiskPixel={vi.fn()}
+      onLegend={() => undefined} onRiskPixel={vi.fn()}
       onDivDrag={vi.fn()}
       onNudge={vi.fn()}
     />,
@@ -167,7 +167,7 @@ describe("the chart", () => {
         notice={null}
         busy={false}
         cellMix={() => null}
-        onRiskPixel={vi.fn()}
+        onLegend={() => undefined} onRiskPixel={vi.fn()}
         onDivDrag={vi.fn()}
         onNudge={vi.fn()}
       />,

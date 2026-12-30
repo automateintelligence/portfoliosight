@@ -132,6 +132,38 @@ test("S3 a returning visitor sees Help and no welcome, and the top bar in the ow
   }
 });
 
+test("while the login is on, Sign out is in view at the top at every width, in every look", async ({ page }) => {
+  await returning(page);
+  await page.route("**/api/tier", (route) => route.fulfill({ json: { tier: "full", menu_max: 100, login: "access" } }));
+  for (const { width, height } of [{ width: 320, height: 740 }, { width: 360, height: 740 }, ...SIZES, { width: 769, height: 1024 }, { width: 1366, height: 768 }]) {
+    await page.setViewportSize({ width, height });
+    for (const theme of THEMES) {
+      const where = `${width} ${theme}`;
+      await ready(page, `t=${theme}`);
+      const button = page.getByTestId("sign-out");
+      await expect(button, where).toHaveAttribute("href", "/cdn-cgi/access/logout");
+      await expect(button, where).toHaveAccessibleName("Sign out");
+      const b = await box(page, "sign-out");
+      expect(b.x, `${where}: in view`).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width, `${where}: in view`).toBeLessThanOrEqual(width);
+      expect(b.y, `${where}: at the top`).toBeLessThan(110);
+      if (width <= 768) expect(Math.min(b.width, b.height), `${where}: 44 px`).toBeGreaterThanOrEqual(44);
+      expect(await reachable(page, "sign-out"), `${where}: a press reaches it`).toBe(true);
+      if (width >= 1024) {
+        const before = await box(page, "theme-switch");
+        expect(b.x, `${where}: after the look switch`).toBeGreaterThanOrEqual(before.x + before.width - 0.5);
+      }
+      // nothing in the bar is squeezed to make room for it
+      const squeezed = await page.locator(".hdr").evaluate((el) => [...el.querySelectorAll<HTMLElement>("button, a, .preset-name")].filter((b) => b.offsetWidth > 0 && (b.scrollWidth > b.clientWidth + 1 || (b.classList.contains("btn-icon") && b.offsetWidth < 36))).map((b) => b.dataset.testid ?? b.className));
+      expect(squeezed, `${where}: squeezed`).toEqual([]);
+      await noSideScroll(page, where);
+    }
+  }
+  await page.unroute("**/api/tier");
+  await ready(page);
+  await expect(page.getByTestId("sign-out"), "with the login off there is none").toHaveCount(0);
+});
+
 test("on a small phone the top bar's four buttons keep a thumb's size and nothing scrolls sideways, in every look", async ({ page }) => {
   await returning(page);
   for (const width of [320, 360, 375]) {
@@ -220,6 +252,68 @@ test("S4 a portfolio typed in with step 3 alone: empty list, two tickers, amount
   await page.getByTestId("use-menu").click();
   await expect(page.getByTestId("mix-entered-SGOV")).toHaveText("60.0%");
   await expect(page.getByTestId("strip-sub")).toHaveText("over one year on your $10,000");
+});
+
+test("nothing on the chart is behind the legend or on a line's name, with Details on, in every look", async ({ page }) => {
+  await returning(page);
+  for (const { width, height } of [...SIZES, { width: 1366, height: 768 }]) {
+    await page.setViewportSize({ width, height });
+    for (const theme of THEMES) {
+      const where = `${width} ${theme}`;
+      await ready(page, `t=${theme}&x=1`);
+      await expect(page.locator(".fund-dot").first()).toBeVisible();
+      const seen = await page.getByTestId("chart").evaluate((el) => {
+        const boxes = (q: string) => [...el.querySelectorAll(q)].map((n) => ({ name: `${q} ${(n.textContent ?? "").slice(0, 24)}`, r: n.getBoundingClientRect() })).filter((b) => b.r.width > 0);
+        const touch = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const legend = boxes(".legend-title, .ramp, .legend .keys li, .legend-tech");
+        const marks = boxes(".fund-dot circle:not(.fund-hit), .fund-dot text, [data-testid^='frontier-label-']");
+        const names = boxes("[data-testid^='frontier-label-']");
+        const tickers = boxes(".fund-dot text");
+        return {
+          legend: legend.length,
+          behind: legend.flatMap((l) => marks.filter((m) => touch(l.r, m.r)).map((m) => `${m.name} behind ${l.name}`)),
+          onName: names.flatMap((n) => tickers.filter((t) => touch(n.r, t.r)).map((t) => `${t.name} on ${n.name}`)),
+          outside: legend.filter((l) => l.r.right > el.getBoundingClientRect().right).map((l) => l.name),
+        };
+      });
+      expect(seen.legend, where).toBeGreaterThan(1);
+      expect(seen.behind, where).toEqual([]);
+      expect(seen.onName, where).toEqual([]);
+      expect(seen.outside, where).toEqual([]);
+    }
+  }
+});
+
+test("Stress tests starts open, closes at its title, and its button in the top bar opens it again", async ({ page }) => {
+  await returning(page);
+  for (const [width, height] of [[390, 844], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    await ready(page);
+    const strip = page.getByTestId("section-stress");
+    await expect(page.getByTestId("stress-gfc2008")).toBeVisible();
+    const open = (await strip.boundingBox())!.height;
+    await page.getByTestId("toggle-stress").click();
+    await expect(strip).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("stress-gfc2008")).toBeHidden();
+    expect((await strip.boundingBox())!.height, "closed, it gives its room back").toBeLessThan(open - 20);
+    await page.getByTestId("chip-stress").click();
+    await expect(page.getByTestId("stress-gfc2008")).toBeVisible();
+  }
+});
+
+test("Show me how takes the welcome away, and step 1 fits in the side panel without scrolling", async ({ page }) => {
+  for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await ready(page);
+    await page.getByText("Show me how").click();
+    await expect(page.getByTestId("welcome")).toHaveCount(0);
+    await settled(page);
+    expect((await box(page, "chart")).y, "the whole chart is in view, under the top bar").toBeGreaterThanOrEqual(60);
+    const body = page.locator(".help-body");
+    expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight), `${width} x ${height}: step 1 fits`).toBeLessThanOrEqual(0);
+    const size = (q: string) => page.locator(q).first().evaluate((el) => getComputedStyle(el).fontSize);
+    expect(await size(".help-body p"), "the size of the Stress tests title").toBe(await size(".stress .heading"));
+  }
 });
 
 test("F2 the welcome and Help work when the chart cannot load", async ({ page, request }) => {

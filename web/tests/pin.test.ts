@@ -185,6 +185,13 @@ describe("fund tickers", () => {
     expect(placed.map((f) => f.id)).toEqual(funds.map((f) => f.id));
   });
 
+  it("never covers the name of a frontier line", () => {
+    // the owner's screenshot, 2026-12-29: DBJP on top of "No allocation limits"
+    const name = { x0: 210, x1: 330, y0: 40, y1: 53 };
+    expect(placeFundLabels([{ id: "DBJP", px: 200, py: 48 }], 380, [name])[0].side).toBe("left");
+    expect(placeFundLabels([{ id: "DBJP", px: 12, py: 48 }], 380, [{ ...name, x0: 20 }])[0].side, "no room at either side").toBeNull();
+  });
+
   it("goes left of its dot at the right edge", () => {
     expect(placeFundLabels([{ id: "VTI", px: 370, py: 50 }], 380)[0].side).toBe("left");
   });

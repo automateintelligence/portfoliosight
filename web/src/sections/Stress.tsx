@@ -1,4 +1,4 @@
-import { Info } from "lucide-react";
+import { ChevronDown, Info } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Tensor } from "../api/tensor";
 import { plain, stressGap } from "../copy";
@@ -11,6 +11,8 @@ type Props = {
   wNow: number[] | null;
   details: boolean;
   phone: boolean;
+  open: boolean;
+  onToggle: () => void;
   /** Rises each time the visitor asks for the Stress tests: the strip is outlined for a moment. */
   shown: number;
 };
@@ -25,11 +27,11 @@ const CRISES = [
 const WHOLE = 0.0005;
 
 /**
- * "Stress tests": three fixed windows of real history in a strip under Selected mix, always open
- * (intro spec 8). Never a number for a mix that mostly did not exist (spec 4.10); a figure for part
+ * "Stress tests": three fixed windows of real history in a strip under Selected mix, open when the
+ * page loads; its title closes and opens it (intro spec 8). Never a number for a mix that mostly did not exist (spec 4.10); a figure for part
  * of a mix is marked, and its sentence is always read out and one click away on screen.
  */
-export function Stress({ tensor, wSel, wNow, details, phone, shown }: Props) {
+export function Stress({ tensor, wSel, wNow, details, phone, open: stripOpen, onToggle, shown }: Props) {
   const [why, setWhy] = useState<string | null>(null);
   const strip = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -43,12 +45,15 @@ export function Stress({ tensor, wSel, wNow, details, phone, shown }: Props) {
     };
   }, [shown]);
   return (
-    <section ref={strip} className="stress" id="section-stress" data-testid="section-stress" aria-expanded={true} aria-label={plain.chips.stress}>
+    <section ref={strip} className="stress" id="section-stress" data-testid="section-stress" aria-expanded={stripOpen} aria-label={plain.chips.stress}>
       <div className="strip-label">
-        <span className="heading">{plain.chips.stress}</span>
+        <button type="button" className="stress-toggle" data-testid="toggle-stress" aria-expanded={stripOpen} aria-controls="stress-body" onClick={onToggle}>
+          <span className="heading">{plain.chips.stress}</span>
+          <ChevronDown className="chev" size={18} aria-hidden="true" />
+        </button>
         <p className="advice">{plain.advice}</p>
       </div>
-      <div className="crises">
+      <div className="crises" id="stress-body" hidden={!stripOpen}>
         {CRISES.map(([id, short]) => {
           const win = tensor.stress[id];
           const sel = stressReturn(wSel, win.r);
