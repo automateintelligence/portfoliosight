@@ -136,14 +136,13 @@ export const steps: Topic[] = [
     blocks: [
       { fold: "Share a view", blocks: [{ p: "The share button copies a link. The link includes the amounts you entered." }] },
       {
-        fold: "Free and planned versions",
+        fold: "Free and paid versions",
         blocks: [
           { p: "**Free now:** up to 30 tickers." },
           {
-            p: "**Planned, $20 a year:** up to 100 tickers, a page that compares the balance of your original portfolio with the mix you chose, and a quarterly email with that comparison and something new to learn.",
+            p: "**$20 a year. Available in some areas.** Up to 100 tickers, a page that compares the balance of your original portfolio with the mix you chose, and a quarterly email with that comparison and something new to learn.",
           },
-          { p: "**Planned, $100 a year:** how long your balance could last in retirement, using your own retirement planning assumptions." },
-          { p: "The planned versions are not available yet, and details may change." },
+          { p: "**$100 a year. Available upon request.** How long your balance could last in retirement, using your own retirement planning assumptions." },
           { link: PRICING_PATH, label: "See pricing" },
         ],
       },

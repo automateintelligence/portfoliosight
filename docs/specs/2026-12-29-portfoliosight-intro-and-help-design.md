@@ -152,17 +152,15 @@ Stress tests strip and outlines it for a moment. **{n}** is the visitor's own li
 
 > ▸ **Share a view**: The share button copies a link. The link includes the amounts you entered.
 >
-> ▸ **Free and planned versions**
+> ▸ **Free and paid versions**
 >
 > > **Free now:** up to 30 tickers.
 > >
-> > **Planned, $20 a year:** up to 100 tickers, a page that compares the balance of your original
+> > **$20 a year. Available in some areas.** Up to 100 tickers, a page that compares the balance of your original
 > > portfolio with the mix you chose, and a quarterly email with that comparison and
 > > something new to learn.
 > >
-> > **Planned, $100 a year:** how long your balance could last in retirement, using your own retirement planning assumptions.
-> >
-> > The planned versions are not available yet, and details may change.
+> > **$100 a year. Available upon request.** How long your balance could last in retirement, using your own retirement planning assumptions.
 
 ## 5. How it behaves
 
@@ -251,7 +249,7 @@ Owner's direction, 2026-12-29: a visitor uses the chart and sees the Stress test
 - The site says that no output is a recommendation to buy or sell. So the planned email reports and
   teaches, and never lists trades. Trades stay on the page, where the visitor opens them.
 - The pricing page and its "Request access" form are separate work with their own spec. When they
-  exist, "Free and planned versions" links to them.
+  exist, "Free and paid versions" links to them.
 
 ## 10. Expectations
 
@@ -266,5 +264,6 @@ Owner's direction, 2026-12-29: a visitor uses the chart and sees the Stress test
 - **F2** The chart cannot load: the welcome and Help still work.
 - **F3** The visitor closes the panel and scrolls: it stays closed.
 - **M1** The panel never covers a control that cannot be scrolled clear of it.
-- **M2** No advice wording, no other product, no claim that a planned version exists.
+- **M2** No advice wording, no other product, no payment. The paid versions carry the words of the pricing
+  page (owner, 2026-12-31; before: no claim that a planned version exists).
 - **M3** Nothing about the visitor's reading is sent or recorded.

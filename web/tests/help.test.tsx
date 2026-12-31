@@ -216,7 +216,11 @@ it("Pricing is in the top bar and in Help, and both open the pricing page", () =
   fireEvent.click(within(within(panel()!).getByRole("list")).getByText("Go further."));
   const link = within(panel()!).getByText("See pricing");
   expect(link.getAttribute("href")).toBe("/pricing");
-  expect(link.closest("details")!.querySelector("summary")!.textContent).toBe("Free and planned versions");
+  const versions = link.closest("details")!;
+  expect(versions.querySelector("summary")!.textContent).toBe("Free and paid versions");
+  // the same words as the cards of the pricing page
+  expect([...versions.querySelectorAll("strong")].map((s) => s.textContent)).toEqual(["Free now:", "$20 a year. Available in some areas.", "$100 a year. Available upon request."]);
+  expect(versions.textContent).not.toMatch(/planned|not available yet|may change/i);
 });
 
 it("the title of Stress tests closes and opens the strip", () => {
