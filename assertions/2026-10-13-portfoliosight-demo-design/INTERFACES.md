@@ -34,6 +34,8 @@ the docstring is authoritative for that test.
 - A check that reads a real secret loads the guard `tests/no_secret_printed.py` (`pytest_plugins`) and names
   it first in its manifest command. The guard runs the check in a child process and hides every secret in
   what the child prints. It does not filter a file that a check writes.
+- A check that needs the site's data or its app signs in with `tests/signed_in.py` (key, test login and, in a
+  browser, the cookie of `/login`; only to the site's own origin) and names it in its manifest command.
 - A missing tool, secret, fixture or permission is a failure, never a skip. Messages that start
   with `BLOCKED:` mean an outside dependency, not a product defect; the gate still reads red.
 - **ruff and pyright must exclude `assertions/`.** A-PS-01 and A-PS-65 run `ruff check .`,

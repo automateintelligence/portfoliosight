@@ -1,15 +1,15 @@
 """A-PS-54 — the page loads with the header on both viewports.
 
-Claim: with `x-ps-gate: $PS_GATE_SECRET`, `GET https://portfoliosight.ai/` returns 200 and
+Claim: with the key and the live checks' test login, `GET https://portfoliosight.ai/` returns 200 and
 `chart-canvas` is visible within 5 s on chromium-desktop (1366x900) and chromium-phone
 ("iPhone 13"), and the page's `/api/presets` response carries `x-ps-source: r2`.
 
 Playwright leg run from pytest against production (standard library only, no virtualenv needed).
-Environment: `PS_GATE_SECRET` (read by the embedded spec from `process.env`, never printed).
+Environment: `PS_GATE_SECRET`, `PS_ACCESS_CLIENT_ID`, `PS_ACCESS_CLIENT_SECRET` (`signed_in.py`; read by the embedded spec from `process.env`, never printed).
 
 Pinned interface (the product must provide exactly this):
 - `web/package.json` and `web/node_modules/.bin/playwright` (Playwright with chromium installed).
-- `https://portfoliosight.ai/` answers 200 to a request that carries the `x-ps-gate` header, with
+- `https://portfoliosight.ai/` answers 200 to a signed-in request, with
   no `cf-mitigated` header and without the text "PortfolioSight is in private preview".
 - `data-testid="chart-canvas"` is a `<canvas>` that is visible within 5 s and painted (the heatmap).
 - The page itself requests `/api/presets`; that response is 200 with `x-ps-source: r2`.
@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 
 import pytest
+import signed_in
 
 pytest_plugins = ("no_secret_printed",)  # prints no secret
 
@@ -67,7 +68,7 @@ export default defineConfig({
 SPEC_TS = r"""
 import { expect, test } from "@playwright/test";
 
-test.use({ extraHTTPHeaders: { "x-ps-gate": process.env.PS_GATE_SECRET! } });
+//SIGN_IN
 
 const siteHost = new URL(process.env.PS_GATE_BASE_URL!).hostname;
 
@@ -139,7 +140,7 @@ test("page loads with the gate header", async ({ page, context }) => {
   expect(await distinctColors(page), "blank canvas").not.toBeLessThan(3);
   expect(mitigated, "responses carrying cf-mitigated with the header present").toEqual([]);
 });
-"""
+""".replace("//SIGN_IN", signed_in.BROWSER_TS)
 EXPECTED_TITLES = {"page loads with the gate header"}
 
 

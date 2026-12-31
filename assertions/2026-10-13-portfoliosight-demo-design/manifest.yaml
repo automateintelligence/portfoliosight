@@ -413,8 +413,8 @@ assertions:
     level: spec
     kind: example
   - id: A-PS-54
-    claim: "With the x-ps-gate header GET https://portfoliosight.ai/ returns 200, chart-canvas is visible within 5 s on chromium-desktop and chromium-phone, and the page's /api/presets response carries x-ps-source r2."
-    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_54_page_loads_with_header.py"
+    claim: "With the x-ps-gate header and the live checks' test login GET https://portfoliosight.ai/ returns 200, chart-canvas is visible within 5 s on chromium-desktop and chromium-phone, and the page's /api/presets response carries x-ps-source r2."
+    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_54_page_loads_with_header.py"
     setup: ""
     teardown: ""
     timeout: 600
@@ -430,7 +430,7 @@ assertions:
     kind: example
   - id: A-PS-56
     claim: "GET /api/presets comes from R2 with the three presets and six ready lookbacks, the guide2017 5y tensor is schema-valid, immutable-cached, ETagged and from R2, and a POST for the default preset returns 200 with a url whose body is byte-identical to that tensor; the default tensor uses all 23 Step 2 funds and sets none aside, and a POST for those funds plus FIENX resolves to a schema-valid tensor that sets exactly FIENX aside with the reason converted to an ETF; no data since 2024-10-30."
-    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_56_presets_tensors_from_r2.py"
+    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_56_presets_tensors_from_r2.py"
     setup: ""
     teardown: ""
     timeout: 300
@@ -438,7 +438,7 @@ assertions:
     kind: example
   - id: A-PS-57
     claim: "The current generation's asof equals the test's own D_G for the check day, the nightly finished with zero errors, the generation holds the 18 preset tensors, the KS-001 cache is at most 300 MB, the timer is enabled, and the page's details line shows the same date."
-    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_57_nightly_fresh.py"
+    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_57_nightly_fresh.py"
     setup: ""
     teardown: ""
     timeout: 600
@@ -454,7 +454,7 @@ assertions:
     kind: example
   - id: A-PS-59
     claim: "Every symbol in /api/symbols has manifest status ok with adjusted_through and last_date within 10 trading days of D_G, no pending or unavailable symbol is listed, tiers_served equals the tiers present, and the runbook records the dated personal-use decision."
-    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_59_served_symbols_current.py"
+    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_59_served_symbols_current.py"
     setup: ""
     teardown: ""
     timeout: 300
@@ -462,7 +462,7 @@ assertions:
     kind: property
   - id: A-PS-60
     claim: "With an idle queue a POST /api/tensors for a fresh 23-fund key reaches ready within 30 s on the 48x32 grid or the 32x24 fallback grid, and the runbook records the measured time and grid."
-    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_60_build_benchmark.py"
+    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_60_build_benchmark.py"
     setup: ""
     teardown: ""
     timeout: 300
@@ -478,7 +478,7 @@ assertions:
     kind: property
   - id: A-PS-62
     claim: "In production the TSP preset loads a five-fund tensor in one click with 60% caps and no current mix or trades, fund-add offers TSP-L2050 for L 2050, a custom menu of four served symbols builds within 120 s with the test's own universe hash, an unknown ticker gets an inline error and a 31st fund is refused, both without a POST."
-    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_62_tsp_and_custom_menu_prod.py"
+    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_62_tsp_and_custom_menu_prod.py"
     setup: ""
     teardown: ""
     timeout: 1800
@@ -486,15 +486,15 @@ assertions:
     kind: example
   - id: A-PS-63
     claim: "In production lookback-10y loads the 10y tensor and redraws the frontier, the Settings exclusion list equals the set computed from /api/symbols first_date values and the 4.2 rule, for the default menu and for a custom menu holding a served fund too young for the 10y view (listed with its reason) and FIENX as a fund that is not served (listed too), ghost-1y moves data-ghost-count and the canvas 0 to 1 to 0, and cap-max-VTI = 10 rebuilds a tensor whose VTI weights never exceed 0.10 + 1e-6."
-    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_63_lookbacks_ghosts_caps_prod.py"
+    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_63_lookbacks_ghosts_caps_prod.py"
     setup: ""
     teardown: ""
     timeout: 1800
     level: spec
     kind: example
   - id: A-PS-64
-    claim: "With PS_SHARE_TEST_RECIPIENT set, the share dialog sends POST /api/share to that address only, gets 202 and reads Sent while showing the preview notice, and a malformed address and a url on another host are each refused with 400."
-    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_64_share_email_test_recipient_only.py"
+    claim: "With PS_SHARE_TEST_RECIPIENT set, the share dialog sends POST /api/share to that address only, gets 202 and reads Sent while showing the notice of the site's login mode and not the other mode's, and a malformed address and a url on another host are each refused with 400."
+    command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/signed_in.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_64_share_email_test_recipient_only.py"
     setup: ""
     teardown: ""
     timeout: 900
@@ -525,7 +525,7 @@ assertions:
     level: spec
     kind: example
   - id: A-PS-68
-    claim: "25 POST /api/tensors within 10 s with the header and the live checks' test login produce at least one 429 that lacks x-ps-source under the enabled rule ps-tensor-post, and 25 GETs of a preset 5y tensor URL within 10 s produce no edge 429."
+    claim: "25 POST /api/tensors within 10 s with the header and the live checks' test login produce at least one 429 that lacks x-ps-source under the enabled rule ps-tensor-post, and 25 GETs of a preset 5y tensor URL within 10 s produce no edge 429; of 25 POSTs in the same moment the application accepts at least one and at most 5."
     command: "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --noconftest -p no:cacheprovider assertions/2026-10-13-portfoliosight-demo-design/tests/no_secret_printed.py assertions/2026-10-13-portfoliosight-demo-design/tests/test_a_ps_68_edge_rate_limit_tensor_post.py"
     setup: ""
     teardown: ""
