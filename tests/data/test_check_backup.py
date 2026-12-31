@@ -40,6 +40,7 @@ class Job:
         self.log = tmp_path / "backups.txt"
         self.backup_does("")
         monkeypatch.setattr(check_backup, "BACKUP", self.backup)
+        monkeypatch.setattr(check_backup, "FOLDER", self.folder)
         monkeypatch.setenv("PS_STORE", "local")
         monkeypatch.setenv("PS_LOCAL_STORE_DIR", str(self.bucket.root))
         monkeypatch.setenv("PS_BACKUP_HC_URL", HC)
@@ -57,8 +58,7 @@ class Job:
         self.backup.chmod(0o755)
 
     def run(self, now: datetime, pings: Pings) -> int:
-        argv = [str(self.folder), "--state", str(self.state)]
-        return check_backup.main(argv, now=now, post=pings)
+        return check_backup.main(["--state", str(self.state)], now=now, post=pings)
 
     def backups(self) -> int:
         return len(self.log.read_text().splitlines()) if self.log.exists() else 0
@@ -129,6 +129,12 @@ def test_a_crash_turns_the_alert_red_and_keeps_the_address_out_of_the_log(job, m
     assert [url for url, _ in pings.calls] == [f"{HC}/fail"]
     assert b"RuntimeError" in pings.calls[0][1]
     assert "77aa-backup-check" not in caplog.text
+
+
+def test_the_folder_compared_is_the_one_the_backup_writes():
+    mirror = check_backup.FOLDER
+    script = check_backup.BACKUP.read_text()
+    assert f'MOUNT="{mirror.parent}"\nMIRROR="${{MOUNT}}/{mirror.name}"' in script
 
 
 def test_the_store_is_only_read(job):

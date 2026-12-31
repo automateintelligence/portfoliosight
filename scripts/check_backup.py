@@ -1,6 +1,6 @@
 """The weekly check of the laptop backup (spec 5.3): one fresh backup, then compare every file.
 
-    python scripts/check_backup.py [FOLDER] [--state FILE]
+    python scripts/check_backup.py [--state FILE]
 
 A laptop cron job, Fridays at 14:15 and again at 16:15 (America/Los_Angeles), one line:
 
@@ -38,6 +38,7 @@ from portfoliosight.data.secrets import install_redaction, redacted_traceback  #
 from scripts import compare_backup  # noqa: E402
 
 BACKUP = REPO_ROOT / "scripts" / "r2_backup.sh"
+FOLDER = Path(compare_backup.DEFAULT_FOLDER)  # the one folder the backup script writes
 BACKUP_SECONDS = 40 * 60  # the backup takes about 4 minutes; a hung one must not reach the retry
 RETRY_HOUR = 16
 DEFAULT_STATE = "~/.local/state/portfoliosight/check_backup.ok"
@@ -48,14 +49,14 @@ logger = logging.getLogger("check_backup")
 install_redaction([logger.name])
 
 
-def check(folder: Path) -> tuple[bool, str]:
-    """Back up, then compare: whether *folder* equals the store, and one text for the alert."""
+def check() -> tuple[bool, str]:
+    """Back up, then compare: whether the copy equals the store, and one text for the alert."""
     # timeout(1) ends the whole process group, so the AWS CLI does not run on.
     status = subprocess.run(["timeout", str(BACKUP_SECONDS), str(BACKUP)], check=False).returncode
     if status != 0:
         return False, f"the backup failed: exit status {status}"
     lines: list[str] = []
-    different = compare_backup.compare(store_mod.store_from_env(), folder, emit=lines.append)
+    different = compare_backup.compare(store_mod.store_from_env(), FOLDER, emit=lines.append)
     for line in lines:
         logger.info("%s", line)
     return different == 0, "\n".join([lines[-1], *lines[:-1][:SHOWN]])
@@ -65,7 +66,6 @@ def main(
     argv: list[str] | None = None, now: datetime | None = None, post: Post = requests.post
 ) -> int:
     parser = argparse.ArgumentParser(description="Back up, compare with the store, report.")
-    parser.add_argument("folder", nargs="?", default=compare_backup.DEFAULT_FOLDER, type=Path)
     parser.add_argument("--state", default=DEFAULT_STATE, help="holds the day of the last success")
     args = parser.parse_args(argv)
     if not logging.getLogger().handlers:
@@ -85,7 +85,7 @@ def main(
         logger.info("already checked and reported today")
         return 0
     try:
-        ok, message = check(args.folder)
+        ok, message = check()
     except Exception as exc:
         logger.error("%s", redacted_traceback(exc))
         ok, message = False, f"the check crashed: {type(exc).__name__}"
