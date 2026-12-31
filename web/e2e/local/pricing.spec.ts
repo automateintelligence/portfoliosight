@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect, test, type Page } from "@playwright/test";
+import { chromium, expect, test, type Page } from "@playwright/test";
 import { isLandingPicture, landingPage } from "../../worker/landing";
 import { handleAccessRequest, isOpenRoute, PRICING_PATH, pricingPage, type PricingEnv } from "../../worker/pricing";
 
@@ -131,6 +131,37 @@ test("the form works with the keyboard alone, and the hidden field is not in the
   await page.keyboard.press("Enter");
   await expect(page.getByRole("status")).toBeVisible();
   expect(stored[0]).toMatchObject({ version: "y20", situation: "new", source: "friend" });
+});
+
+test("the browser's own autofill of a whole profile leaves the hidden field empty, and the request goes through", async () => {
+  // Chromium leaves this field alone under any name; the check of the name itself is in tests/worker-pricing.test.ts
+  // the full browser: the small headless build of the other tests has no autofill
+  const full = await chromium.launch({ channel: "chromium" });
+  const page = await full.newPage();
+  await page.goto(`${base}${PRICING_PATH}?version=y20`);
+  await page.getByLabel("I am near or in retirement").check();
+  await page.getByLabel("A friend or family member").check();
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Autofill.enable");
+  const { root } = await devtools.send("DOM.getDocument");
+  const { nodeId } = await devtools.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#email" });
+  const { node } = await devtools.send("DOM.describeNode", { nodeId });
+  const profile = {
+    NAME_FULL: "Ann Example", COMPANY_NAME: "Example Co", EMAIL_ADDRESS: "ann@example.com", PHONE_HOME_WHOLE_NUMBER: "+12025550123",
+    ADDRESS_HOME_LINE1: "1 Main St", ADDRESS_HOME_CITY: "Springfield", ADDRESS_HOME_STATE: "IL", ADDRESS_HOME_ZIP: "62701", ADDRESS_HOME_COUNTRY: "US",
+  };
+  const fields = Object.entries(profile).map(([name, value]) => ({ name, value }));
+  // the browser reads the form a moment after the page loads
+  await expect(async () => {
+    await devtools.send("Autofill.trigger", { fieldId: node.backendNodeId, address: { fields } });
+    await expect(page.getByLabel("Your email"), "autofill ran").toHaveValue("ann@example.com", { timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(page.locator(".trap input")).toHaveValue("");
+  await send(page).click();
+  await expect(page.getByRole("status")).toBeVisible();
+  expect(stored).toHaveLength(1);
+  expect(stored[0]).toMatchObject({ email: "ann@example.com", version: "y20" });
+  await full.close();
 });
 
 test("a request that was not saved says so and keeps what was typed", async ({ page }) => {

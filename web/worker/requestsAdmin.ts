@@ -4,7 +4,7 @@
 //
 // This module must load in plain Node (unit tests).
 
-import { deleteAccessRequest, listAccessRequests, SITUATIONS, SOURCES, VERSIONS, type AccessRequestRow } from "./accessRequests";
+import { deleteAccessRequest, listAccessRequests, SITUATIONS, SOURCES, VERSIONS, type AccessRequestRow, type Trapped } from "./accessRequests";
 import { isAdmin, type AdminEnv } from "./admin";
 import { htmlPage, PAGE_HEADERS, PAGE_STYLE, REQUESTS_LIST_PATH } from "./pricing";
 import { escapeHtml, readBodyLimited, SITE_ORIGIN } from "./share";
@@ -27,7 +27,7 @@ table{border-collapse:collapse;margin:1rem 0 2rem}
 th,td{padding:.4rem .8rem;border-bottom:1px solid #34343c;text-align:left}
 td form{margin:0}`;
 
-function listPage(rows: AccessRequestRow[]): Response {
+function listPage(rows: AccessRequestRow[], trapped: Trapped): Response {
   const versions = Object.keys(VERSIONS) as (keyof typeof VERSIONS)[];
   const sources = Object.keys(SOURCES) as (keyof typeof SOURCES)[];
   const n = (version: string, source?: string) => rows.filter((r) => r.version === version && (source === undefined || r.source === source)).length;
@@ -40,6 +40,7 @@ function listPage(rows: AccessRequestRow[]): Response {
     .join("\n");
   const body = `<h1>Access requests</h1>
 <p><a href="${CSV_PATH}">Download CSV</a></p>
+<p>Stopped by the hidden field: ${Number(trapped.count)}${trapped.last === null ? "" : `, the last on ${escapeHtml(trapped.last)}`}. Nothing else of them is kept. They should be robots; if the number grows while the requests stay away, test the form.</p>
 <div class="scroll"><table>
 <thead><tr><th>Version</th><th>All</th>${sources.map((s) => `<th>${SOURCES[s]}</th>`).join("")}</tr></thead>
 <tbody>
@@ -86,7 +87,7 @@ export async function handleRequestsAdmin(request: Request, env: AdminEnv & { AC
     return new Response(null, { status: 303, headers: { location: REQUESTS_LIST_PATH, "cache-control": "no-store" } });
   }
   if (request.method !== "GET" || (pathname !== REQUESTS_LIST_PATH && pathname !== CSV_PATH)) return plain(404, "Not found");
-  const rows = await listAccessRequests(env.ACCESS_REQUESTS);
-  if (rows === null) return plain(503, "The list is not available right now");
-  return pathname === CSV_PATH ? csv(rows) : listPage(rows);
+  const found = await listAccessRequests(env.ACCESS_REQUESTS);
+  if (found === null) return plain(503, "The list is not available right now");
+  return pathname === CSV_PATH ? csv(found.rows) : listPage(found.rows, found.trapped);
 }

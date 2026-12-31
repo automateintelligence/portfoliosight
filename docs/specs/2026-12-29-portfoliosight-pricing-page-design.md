@@ -72,10 +72,12 @@ bar, and a "See pricing" button in Help under "Free and planned versions".
   and version, so a person who asks twice counts once.
 - **Refused:** a wrong Origin, an answer that is not on the list, a body over 2 KB, a malformed email.
 - **Limits:** 20 requests a day from one network address (held for the day only) and 200 a day in
-  total. A hidden field catches simple robots. If robots still get through, Cloudflare Turnstile is
-  the next step.
+  total. A hidden field catches simple robots. Its name and label mean nothing to a browser or a password
+  manager, which would otherwise fill it for a person and so lose the request. Of a form it stops, only a
+  count for the day is kept. If robots still get through, Cloudflare Turnstile is the next step.
 - **Reading them:** the owner opens `/admin/requests`, an admin-only list with the count for each
-  version and source, a CSV download and a delete button for each row. Anyone else gets "not found".
+  version and source, the count of forms the hidden field stopped with its last day, a CSV download and a
+  delete button for each row. Anyone else gets "not found".
   It has its own address because Cloudflare opens a path for every method: a list at the form's own
   address would be outside the login. Friends and strangers are told apart by the source.
 - **An email to the owner for each new request:** version, situation, source and a link to the list.
