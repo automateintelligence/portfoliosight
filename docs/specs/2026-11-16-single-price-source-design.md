@@ -312,6 +312,7 @@ Today's state: the Schwab login alerts go to Pushover (`daily_pipeline.py:326`, 
 | Schwab login about to expire | `QSE_SCHWAB_HC_URL` (exists, `daily_pipeline.py:224`) | Fails from 2 days before expiry. Today it is 4 days and weekdays only, because a shorter window can fall on a weekend (`daily_pipeline.py:164-176`). So the check also runs on Saturday and Sunday: one more cron line on the laptop that runs the check only and never opens the login flow. |
 | Price update failed | `QSE_LAKE_HC_URL` (new) | After each of the two runs: a success ping after a good price step, with counts in the message; a fail ping when the update failed (below). |
 | Sync failed, or a fund is about to drop | `PS_SYNC_HC_URL` (new) | Success ping when a window's lake run is in R2. Fail ping when: the lake run is not complete by the window's last poll (`scripts/sync_lake.py:143-150`); records could not be stored (`459-465`); the sync crashed (`497-505`); the TSP file could not be fetched in the window; or any tier 1 or 2 fund is 5 or more trading days late, listed by ticker (halfway to the drop). Today these are log lines nobody is sent (`scripts/install_sync_lake_cron.sh:10`; demo spec line 360, "Alerts: none"). |
+| Backup differs from the bucket (added 2026-12-31, owner decision PS-Div-Q34) | `PS_BACKUP_HC_URL` (new) | Fridays: success ping when a fresh backup equals the bucket byte for byte; fail ping when the backup or the comparison still fails at the second run, 16:15 (`scripts/check_backup.py`; demo spec 5.3). |
 
 **"The update failed" means any one of:**
 

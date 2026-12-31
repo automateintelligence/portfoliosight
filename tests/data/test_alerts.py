@@ -62,6 +62,13 @@ def test_one_request_per_channel_that_is_set_and_none_without_an_address(caplog)
     assert "alert not delivered: no channel configured" in caplog.text
 
 
+def test_another_job_pings_its_own_address():
+    env = {**BOTH, "PS_BACKUP_HC_URL": "https://hc.example/ping/backup"}
+    post = Post()
+    assert send_alert(True, "t", "ok", env=env, post=post, check_env="PS_BACKUP_HC_URL")
+    assert [url for url, _ in post.calls] == ["https://hc.example/ping/backup"]
+
+
 def test_a_success_ping_goes_to_healthchecks_only():
     post = Post()
     assert send_alert(True, "synced", "ok", env=BOTH, post=post) == ["healthchecks"]
