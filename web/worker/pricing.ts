@@ -5,7 +5,7 @@
 // This module must load in plain Node (unit tests): Workers types are used as ambient types only
 // and nothing is imported from `cloudflare:*`.
 
-import { MAX_REQUESTS_PER_VISITOR_DAY, parseAccessRequest, recordAccessRequest, SITUATIONS, SOURCES, VERSIONS, type AccessRequest } from "./accessRequests";
+import { MAX_REQUESTS_PER_VISITOR_DAY, countTrapped, parseAccessRequest, recordAccessRequest, SITUATIONS, SOURCES, VERSIONS, type AccessRequest } from "./accessRequests";
 import { escapeHtml, readBodyLimited, sendMail, SITE_ORIGIN, visitorAddress, type ShareEnv } from "./share";
 
 export interface PricingEnv extends ShareEnv {
@@ -16,8 +16,11 @@ export const PRICING_PATH = "/pricing";
 export const REQUEST_PATH = "/request-access";
 export const REQUESTS_LIST_PATH = "/admin/requests";
 const MAX_BODY_BYTES = 2048;
-/** A field no person sees; a robot fills it. */
-const TRAP = "website";
+/**
+ * A field no person sees; a robot fills it. Its name and label must mean nothing to a browser or a password
+ * manager: what one of them fills in for a person would drop that person's request.
+ */
+const TRAP = "leave_empty";
 
 /** True for the two routes open to everyone: exact method and exact path, nothing else. */
 export function isOpenRoute(method: string, pathname: string): boolean {
@@ -188,7 +191,10 @@ export async function handleAccessRequest(request: Request, env: PricingEnv, ctx
 
   const fields = new URLSearchParams(new TextDecoder().decode(bytes));
   const sent = new Response(null, { status: 303, headers: { location: `${PRICING_PATH}?sent=1#request`, "cache-control": "no-store" } });
-  if (fields.get(TRAP)) return sent;
+  if (fields.get(TRAP)) {
+    ctx.waitUntil(countTrapped(env.ACCESS_REQUESTS));
+    return sent;
+  }
   const filled: Filled = { email: fields.get("email") ?? "", version: fields.get("version") ?? "", situation: fields.get("situation") ?? "", source: fields.get("source") ?? "" };
   const wanted = parseAccessRequest(fields);
   if (wanted === null) return page(400, form(filled, "Please check your email address and answer each question.", free));

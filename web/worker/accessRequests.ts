@@ -4,7 +4,7 @@
 // Stored: email, version, situation, source and the UTC day. The visitor's network address is never
 // stored: for the daily limit the day's rows hold a SHA-256 of it (of an IPv6 address, its /64) under
 // a salt that is random per day, and the first request of a later day deletes both. No log line names
-// an email address.
+// an email address. Of a form stopped by the hidden field (pricing.ts) only a count for the day is kept.
 //
 // This module must load in plain Node (unit tests): Workers types are used as ambient types only
 // and nothing is imported from `cloudflare:*`.
@@ -25,10 +25,14 @@ export const SOURCES = { friend: "A friend or family member", email: "Email", se
 
 export type AccessRequest = { email: string; version: keyof typeof VERSIONS; situation: keyof typeof SITUATIONS; source: keyof typeof SOURCES };
 export type AccessRequestRow = AccessRequest & { id: number; day: string };
+/** Forms stopped by the hidden field: how many, and the last day (`null`: none yet). */
+export type Trapped = { count: number; last: string | null };
 export type RecordResult = "new" | "repeat" | "limited" | "failed";
 
 export const MAX_REQUESTS_PER_VISITOR_DAY = 20;
 export const MAX_REQUESTS_PER_DAY = 200;
+/** The day's count of stopped forms ends here, so a robot cannot make the store write without end. */
+const MAX_TRAPPED_PER_DAY = 1000;
 const RESULTS: ReadonlySet<unknown> = new Set(["new", "repeat", "limited"]);
 
 const isKey = <T extends object>(options: T, value: unknown): value is keyof T => typeof value === "string" && Object.hasOwn(options, value);
@@ -60,11 +64,21 @@ export async function recordAccessRequest(namespace: DurableObjectNamespace, ip:
   }
 }
 
-/** Every request, newest first, or `null` when the store cannot be read. */
-export async function listAccessRequests(namespace: DurableObjectNamespace): Promise<AccessRequestRow[] | null> {
+/** Counts one form stopped by the hidden field. A failure is logged and changes nothing for the sender. */
+export async function countTrapped(namespace: DurableObjectNamespace): Promise<void> {
+  try {
+    const res = await storeOf(namespace).fetch("https://access-requests/trapped", post({}));
+    if (!res.ok) console.error("access requests: a stopped form was not counted");
+  } catch {
+    console.error("access requests: store unavailable");
+  }
+}
+
+/** Every request, newest first, and the count of stopped forms, or `null` when the store cannot be read. */
+export async function listAccessRequests(namespace: DurableObjectNamespace): Promise<{ rows: AccessRequestRow[]; trapped: Trapped } | null> {
   try {
     const res = await storeOf(namespace).fetch("https://access-requests/list");
-    return res.ok ? ((await res.json()) as AccessRequestRow[]) : null;
+    return res.ok ? ((await res.json()) as { rows: AccessRequestRow[]; trapped: Trapped }) : null;
   } catch {
     console.error("access requests: store unavailable");
     return null;
@@ -98,12 +112,17 @@ export class AccessRequests {
     );
     this.sql.exec("CREATE TABLE IF NOT EXISTS visits (day TEXT NOT NULL, visitor TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS day_salt (day TEXT PRIMARY KEY, salt TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS trapped (day TEXT PRIMARY KEY, n INTEGER NOT NULL)");
     this.login = new LoginTables(this.sql);
   }
 
   async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
-    if (request.method === "GET" && pathname === "/list") return jsonResponse(200, this.list());
+    if (request.method === "GET" && pathname === "/list") return jsonResponse(200, { rows: this.list(), trapped: this.trapped() });
+    if (request.method === "POST" && pathname === "/trapped") {
+      this.sql.exec("INSERT INTO trapped (day, n) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET n = n + 1 WHERE n < ?", new Date().toISOString().slice(0, 10), MAX_TRAPPED_PER_DAY);
+      return jsonResponse(200, {});
+    }
     if (request.method !== "POST" || (pathname !== "/record" && pathname !== "/delete" && !pathname.startsWith("/login/"))) return jsonError(404, "not_found", "No such path");
     let body: unknown;
     try {
@@ -152,6 +171,11 @@ export class AccessRequests {
     this.sql.exec("DELETE FROM access_requests WHERE email = ?", String(row.email));
     this.login.forget(String(row.email));
     return true;
+  }
+
+  private trapped(): Trapped {
+    const [row] = this.sql.exec("SELECT COALESCE(SUM(n), 0) AS count, MAX(day) AS last FROM trapped").toArray();
+    return row as unknown as Trapped;
   }
 
   private list(): AccessRequestRow[] {
