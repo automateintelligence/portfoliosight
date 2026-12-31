@@ -6,6 +6,7 @@ import type { TickerSource } from "../api/tickerShape";
 import { fundsCount, fundsTotal, fundsUpTo, menuFull, menuNeedsMore, plain, pricesAsOf, uploadCatalogLoading, uploadSkipped, uploadTooBig, uploadUnreadable } from "../copy";
 import { amountText, money, parseAmount, pct } from "../format";
 import { amountsToWeights, fundsWithPrices, percentShown, percentTotal, scaleTo100 } from "../math/amounts";
+import { lateDays } from "../math/lateFunds";
 import { MIN_FUNDS, withoutPrices, type Row, type Unit, type UploadReport } from "../state/store";
 import { MAX_FILE_BYTES, parseFundsCsv, requestedTicker, resolveUpload, servedTicker, TEMPLATE_CSV, TEMPLATE_FILENAME } from "./fundsCsv";
 import { readSort, SORT_KEYS, sortFunds, writeSort, type SortKey } from "./fundsSort";
@@ -122,11 +123,7 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
   const included = useMemo(() => new Set((tensor?.universe.funds ?? []).map((f) => f.id)), [tensor]);
   const servedIds = useMemo(() => (symbols ? new Set(symbols.map((s) => s.id)) : null), [symbols]);
   // A fund whose last close is before the plotted results' date: its own day, to show in its row.
-  const behindAsof = useMemo(() => {
-    const day = new Map<string, string>();
-    for (const f of tensor?.universe.funds ?? []) if (tensor && f.last_close_date && f.last_close_date < tensor.asof) day.set(f.id, f.last_close_date);
-    return day;
-  }, [tensor]);
+  const behindAsof = useMemo(() => (tensor ? lateDays(tensor) : new Map<string, string>()), [tensor]);
 
   const anyAmount = list.some((r) => r.amount !== null);
   const total = percentTotal(list.map((r) => r.amount));

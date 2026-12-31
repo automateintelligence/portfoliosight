@@ -16,6 +16,7 @@ import { HelpPanel } from "./help/HelpPanel";
 import { helpWords, PRICING_PATH } from "./help/pages";
 import { introSeen, markIntroSeen, Welcome } from "./help/Welcome";
 import { fundsWithPrices } from "./math/amounts";
+import { lateFunds } from "./math/lateFunds";
 import { portfolioMath, type YearRange } from "./math/portfolio";
 import { stripScale, tensorBounds } from "./math/stripScale";
 import { atNode, ceilingAt, deriveView, limitsBind, positionOfCeiling } from "./math/view";
@@ -641,6 +642,7 @@ function Page({ interaction }: { interaction: Interaction }) {
               lookbackEnd: tensor.lookback.end,
               rows: tensor.lookback.rows,
               asof: tensor.asof,
+              late: lateFunds(tensor),
               notes: tensor.notes ?? [],
             }}
             staleAsof={state.staleness?.asof ?? null}
