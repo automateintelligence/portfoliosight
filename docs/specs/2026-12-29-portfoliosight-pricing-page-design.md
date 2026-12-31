@@ -57,7 +57,7 @@ After sending: "Thank you. We read every request and will write to you." The ans
 new address, a repeated one and one that already has access, so the form tells nobody who is a tester.
 
 Two places on the site open this page once it is live (owner, 2026-12-29): a "Pricing" item in the top
-bar, and a "See pricing" button in Help under "Free and planned versions".
+bar, and a "See pricing" button in Help under "Free and paid versions".
 
 ## 3. Approaches
 
@@ -106,7 +106,9 @@ bar, and a "See pricing" button in Help under "Free and planned versions".
 - **F1** The store cannot be reached: the person is told that the request was not saved.
 - **M1** No other path answers without a login. A test tries each known path and variants of the two
   open ones (`/pricing/`, `/PRICING`, `/pricing/../`, encoded forms).
-- **M2** No page says or suggests that a planned version can be bought or used today.
+- **M2** No page takes payment for a paid version. The words are "Available in some areas." and
+  "Available upon request." (owner, 2026-12-31: we build them once enough people ask; before: no page
+  suggests that a planned version can be bought or used today).
 - **M3** An email address never appears in a log line, an address bar or another visitor's answer.
 
 ## 7. Decided by the owner, 2026-12-29
