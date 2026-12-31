@@ -279,7 +279,10 @@ def test_presets_match_appendix_a():
     assert sum(1 for amount in guide.allocation.values() if amount == 0) == 5
     assert tsp.name == "TSP (G, F, C, S, I)"
     assert list(tsp.funds) == ["TSP-G", "TSP-F", "TSP-C", "TSP-S", "TSP-I"]
-    assert tsp.allocation is None and tsp.allocation_unit is None
+    # the owner's choice PS-UI-Q21: the mix of the L 2050 fund, which changes every quarter
+    assert tsp.allocation is not None and tsp.allocation_unit == "%"
+    assert list(tsp.allocation) == list(tsp.funds)
+    assert tsp.allocation_note is not None and "TSP L 2050 fund as of" in tsp.allocation_note
     assert guide.caps == {} and tsp.caps == {}
     spec = SPEC.read_text(encoding="utf-8")
     for preset in (guide, tsp, research):

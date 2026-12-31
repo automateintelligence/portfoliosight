@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import json
+import re
+from datetime import datetime
 
 import pytest
 
@@ -41,7 +43,9 @@ def test_definitions_come_from_the_presets_file_and_the_holdings_csv():
     assert sum(1 for amount in expected.values() if amount != 0) == 18
     assert guide.allocation_unit == "$"
     assert tsp.id == "tsp" and tsp.funds == ("TSP-G", "TSP-F", "TSP-C", "TSP-S", "TSP-I")
-    assert tsp.allocation is None and tsp.allocation_unit is None
+    assert tsp.allocation is not None and tsp.allocation_unit == "%"
+    assert set(tsp.allocation) == set(tsp.funds) and all(tsp.allocation.values())
+    assert round(sum(tsp.allocation.values()) * 100) == 10000
     assert research.id == "research2003" and research.name == "Example Portfolio 2"
     assert research.allocation_unit == "%" and len(research.funds) == 19
     assert research.allocation is not None
@@ -127,6 +131,7 @@ def test_body_has_the_spec_shape(store, generation, d_g):
         "caps",
         "allocation",
         "allocation_unit",
+        "allocation_note",
         "lookbacks",
     }
     assert first["hash"] == guide_hash and second["hash"] == universe_hash(preset_funds(tsp))
@@ -150,7 +155,9 @@ def test_body_has_the_spec_shape(store, generation, d_g):
         "I Fund",
     ]
     assert first["allocation"] == guide.allocation and first["allocation_unit"] == "$"
-    assert second["allocation"] is None and second["allocation_unit"] is None
+    assert second["allocation"] == tsp.allocation and second["allocation_unit"] == "%"
+    assert second["allocation_note"] == tsp.allocation_note
+    assert first["allocation_note"] is None and third["allocation_note"] is None
     assert set(first["lookbacks"]) == set(LOOKBACKS) == {"1y", "2y", "3y", "5y", "10y", "ew"}
     for lookback in LOOKBACKS:
         url = f"/api/tensors/{generation}/{guide_hash}/{lookback}"
@@ -177,3 +184,32 @@ def test_model_files_live_under_their_generation_and_shape_digest():
     for bad in ("0123456789abcde", "0123456789ABCDEF", "../../../../meta"):
         with pytest.raises(ValueError, match="16 hex"):
             model_key(generation, bad, "garch.json")
+
+
+def test_the_tsp_example_names_the_fund_and_the_date_of_its_starting_mix():
+    """The mix changes every quarter (PS-UI-Q21), so the page must say which day it is from."""
+    note = _by_id()["tsp"].allocation_note
+    assert note is not None
+    dated = re.fullmatch(
+        r"This example starts with the mix of the TSP L 2050 fund as of (\w+ \d{1,2}, \d{4})\.",
+        note,
+    )
+    assert dated, note
+    assert datetime.strptime(dated.group(1), "%B %d, %Y") <= datetime.now()
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        ({"allocation": None, "allocation_note": "As of today."}, "without a starting mix"),
+        ({"allocation": {"VTI": 1, "BND": 1}, "allocation_note": ""}, "must be a text"),
+        ({"allocation": {"VTI": 1, "BND": 1}, "allocation_note": 7}, "must be a text"),
+    ],
+)
+def test_a_note_needs_a_text_and_a_starting_mix(tmp_path, entry, message):
+    path = tmp_path / "data" / "presets.json"
+    path.parent.mkdir()
+    preset = {"id": "p", "name": "P", "funds": ["VTI", "BND"], "allocation_unit": "$", **entry}
+    path.write_text(json.dumps({"presets": [preset]}))
+    with pytest.raises(ValueError, match=message):
+        load_presets(path)

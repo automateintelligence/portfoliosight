@@ -24,7 +24,7 @@ import { Settings } from "./sections/Settings";
 import { Stress } from "./sections/Stress";
 import { Trades } from "./sections/Trades";
 import { createInteraction, InteractionContext, useInteracting, type Interaction } from "./state/interaction";
-import { createStore, currentMix, enteredValue, LOOKBACKS, type LookbackId } from "./state/store";
+import { createStore, currentMix, enteredValue, LOOKBACKS, mixNoteOf, type LookbackId } from "./state/store";
 import { useExactRange } from "./state/useExactRange";
 import { applyTheme, useMediaQuery, useThemeEpoch } from "./theme/useTheme";
 
@@ -471,6 +471,7 @@ function Page({ interaction }: { interaction: Interaction }) {
       upload={state.upload}
       interacting={interacting}
       picked={picked}
+      mixNote={mixNoteOf(state)}
       onUnit={(unit) => dispatch({ type: "setUnit", unit })}
       onAmount={(id, amount) => dispatch({ type: "setAmount", id, amount })}
       onUseMenu={(rows, unit) => dispatch({ type: "useMenu", rows, unit })}

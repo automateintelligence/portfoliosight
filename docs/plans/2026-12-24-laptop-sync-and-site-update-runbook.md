@@ -201,6 +201,13 @@ It must end with `equal: all N files`. Lines `only in the store` are files the u
 
 ## Phase 3: the site's server, later
 
+**The server's commit since 2026-12-30, 21:18 PST:** 76660264915a8c2bf5829981bab3fc59e273b8aa, branch
+`release/ks001-tsp-mix`: the commit it ran before (8e697426d5d138c640506bd4ab78935690e38cb3, 2026-11-15)
+plus only the TSP example's starting mix (#292). It keeps the old price source, so none of the
+conditions below was needed or met. Way back: `make deploy-backend SHA=8e697426d5d138c640506bd4ab78935690e38cb3`.
+Keep the branch on GitHub until phase 3: the server fetches its commit from there. main holds the same
+mix, so phase 3 keeps the example.
+
 Not before all of these:
 
 1. QSE's load has landed and vouches the funds it is expected to (181 of the 211 per QSE Step 2's

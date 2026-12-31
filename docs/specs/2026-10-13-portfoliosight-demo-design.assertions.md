@@ -918,7 +918,8 @@ Phase 2 · api
 - **Claim.** `GET /v1/presets` returns the three presets of `data/presets.json` with the §6 shape,
   where `guide2017.allocation` is `Qty × Price` per symbol from
   `data/holdings/holdings_guide2017_step2.csv` in `"$"` with 18 non-zero of 23 entries and
-  `tsp.allocation` is `null`, and `research2003` is "Example Portfolio 2" with its 19 holdings, their
+  `tsp.allocation` is the mix of the L 2050 fund in `"%"` as the file declares it, with a note that names the fund
+  and the date (PS-UI-Q21), and `research2003` is "Example Portfolio 2" with its 19 holdings, their
   limits and an equal mix in `"%"` adding up to 100; `GET /v1/health` returns the §6 fields.
 - **Setup.** `TestClient`, `LocalStore` with a published generation whose 18 tensors exist
   (A-PS-30's result); the CSV read independently by the test.
@@ -926,10 +927,11 @@ Phase 2 · api
   equal to the CSV's symbols, `allocation_unit == "$"`, `allocation[s] == round(Qty × Price, 2)`
   for every held symbol (18 non-zero, 5 zero), six `lookbacks` each `{"status":"ready",
   "url":"/api/tensors/{G}/{hash}/{id}"}`; `presets[1].id == "tsp"`, name `"TSP (G, F, C, S, I)"`,
-  funds exactly `TSP-G, TSP-F, TSP-C, TSP-S, TSP-I`, `allocation: null`; `Cache-Control:
+  funds exactly `TSP-G, TSP-F, TSP-C, TSP-S, TSP-I`, `allocation` with a positive percent for each of the five, equal to the file's to the hundredth and adding up to 100 ± 0.05,
+  `allocation_note` equal to the file's, naming the L 2050 fund and a real date (the other two: `null`); `Cache-Control:
   public, max-age=300`. `/v1/health`: `status`, `version`, `generation`, `asof` (ISO date),
   `asof_trading_days_behind` (int ≥ 0), `queue.depth`, `queue.building`, `nightly`; `Cache-
-  Control: no-store`. **Must-not-contain:** an allocation value for TSP; a lookback `url`
+  Control: no-store`. **Must-not-contain:** a TSP mix without its date; a lookback `url`
   under `/v1/`; a preset not in `data/presets.json`. Fail = any leg.
 - **Kind.** contract.
 
@@ -1660,7 +1662,8 @@ Phase 5 · prod + static
 ### A-PS-62 — TSP loads in one click and a custom menu builds end to end in production
 Phase 5 · prod
 - **Claim.** Selecting "TSP (G, F, C, S, I)" in `preset-menu` loads a five-fund tensor whose
-  Settings show `max` 60% per fund, with no `point-current` and no `section-trades`; typing
+  Settings show `max` 60% per fund, starting with the mix of the L 2050 fund (`point-current` and the Trades section are there) and
+  its dated note (PS-UI-Q21); typing
   "L 2050" in `fund-add` offers `TSP-L2050`; with an idle queue, a custom menu of four served
   symbols (preferring `VOO, BND, VNQ, SGOV`, otherwise the first four `ok` symbols of
   `/api/symbols`) and `use-menu` shows `building-notice` (unless the key is cached) and the chart
@@ -1669,14 +1672,15 @@ Phase 5 · prod
 - **Setup.** Signed-in Playwright; `/api/health.queue.depth == 0`; the catalog from
   `/api/symbols`.
 - **Observation.** After the TSP click: exactly one tensor GET whose `universe.funds` ids are
-  `TSP-G, TSP-F, TSP-C, TSP-S, TSP-I`, `cap-max-*` fields read 60, `point-current` absent,
-  `section-trades` absent, address has `u=tsp`. `fund-add` with "L 2050" lists an option whose id
+  `TSP-G, TSP-F, TSP-C, TSP-S, TSP-I`, `cap-max-*` fields read 60, `point-current` and
+  `chip-trades` visible, address has `u=tsp`, no POST; the unit is `%`, the five rows in Funds hold the percents of `/api/presets`,
+  and `mix-note` its note, which names the L 2050 fund and a date. `fund-add` with "L 2050" lists an option whose id
   is `TSP-L2050`. Custom: `building-notice` visible (or the first tensor GET is a 200 within 2 s
   for a cached key, which the test records), `chart-canvas` repaints (pixel sample changes) within
   120 s, the loaded tensor's `universe.funds` equal the four ids and `universe.hash` equals the
   test's own A-PS-29 hash of them. Unknown ticker `ZZZZ`: an inline error containing `ZZZZ`, no
   POST. 31 funds: `use-menu` disabled or a message containing "30", no POST. **Must-not-
-  contain:** a trades section for the TSP preset; a build that never resolves (120 s cap); a
+  contain:** a TSP example without its starting mix or its date; a build that never resolves (120 s cap); a
   POST for the invalid menus. Fail = any.
 - **Kind.** example (TSP, custom, two refusals).
 

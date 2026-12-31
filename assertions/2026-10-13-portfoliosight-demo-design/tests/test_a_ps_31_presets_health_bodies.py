@@ -2,7 +2,8 @@
 
 Claim: GET /v1/presets returns the three presets of data/presets.json with the spec §6 shape, where
 guide2017.allocation is Qty x Price per symbol from data/holdings/holdings_guide2017_step2.csv in
-"$" with 18 non-zero of 23 entries, tsp.allocation is null, and research2003 is "Example Portfolio 2"
+"$" with 18 non-zero of 23 entries, tsp starts with the mix of the TSP L 2050 fund in "%" as the file
+declares it, with a note that names the fund and the date, and research2003 is "Example Portfolio 2"
 (19 holdings, limits of 40% on its 11 funds and 10% on its 8 stocks, an equal mix in "%" that adds up
 to 100); GET /v1/health returns the §6 fields.
 
@@ -538,6 +539,7 @@ else:
         assert PRESETS_JSON.exists(), "A-PS-31 red: data/presets.json is missing"
         declared = json.loads(PRESETS_JSON.read_text())
         declared = declared["presets"] if isinstance(declared, dict) else declared
+        (tsp_entry,) = (p for p in declared if p["id"] == "tsp")
         declared = {p["id"]: p["name"] for p in declared}
         with _client(app) as client:
             resp = client.get("/v1/presets", headers=_hdr())
@@ -573,8 +575,22 @@ else:
         second = presets[1]
         assert second["name"] == "TSP (G, F, C, S, I)"
         assert [f["id"] for f in second["funds"]] == TSP_CORE
-        assert second["allocation"] is None, "the TSP preset must not carry an allocation"
-        assert second["allocation_unit"] is None
+        # The owner's choice PS-UI-Q21. The numbers change every quarter, so the file is the reference.
+        mix = second["allocation"]
+        assert isinstance(mix, dict) and set(mix) == set(TSP_CORE), f"the TSP mix is {mix}"
+        in_file = {fund: round(v, 2) for fund, v in tsp_entry["allocation"].items()}  # served so
+        assert mix == in_file, "the TSP mix differs from data/presets.json"
+        assert all(isinstance(v, float) and v > 0 for v in mix.values())
+        assert second["allocation_unit"] == "%" and abs(sum(mix.values()) - 100) <= 0.05
+        note = second["allocation_note"]
+        assert note == tsp_entry["allocation_note"], "the note differs from data/presets.json"
+        dated = re.fullmatch(
+            r"This example starts with the mix of the TSP L 2050 fund as of (\w+ \d{1,2}, \d{4})\.",
+            note,
+        )
+        assert dated, f"the note does not name the fund and a date: {note!r}"
+        datetime.strptime(dated.group(1), "%B %d, %Y")  # a real date
+        assert first["allocation_note"] is None and presets[2]["allocation_note"] is None
 
         third = presets[2]
         assert third["name"] == "Example Portfolio 2"

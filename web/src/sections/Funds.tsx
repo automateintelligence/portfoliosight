@@ -31,6 +31,8 @@ type Props = {
   interacting?: boolean;
   /** Rises each time a ready-made portfolio is chosen: the list being edited gives way to it. */
   picked?: number;
+  /** A sentence about the mix on screen, shown as it is; a list being edited is another mix. */
+  mixNote?: string | null;
   onUnit: (unit: Unit) => void;
   onAmount: (id: string, amount: number | null) => void;
   /** A fund list to use, with the unit its amounts are in when that is not the page's own. */
@@ -85,7 +87,7 @@ function AmountInput({ id, value, unit, onCommit }: { id: string; value: number 
 const sameIds = (a: Row[], b: Row[]) => a.length === b.length && [...a.map((r) => r.id)].sort().join(",") === [...b.map((r) => r.id)].sort().join(",");
 
 /** Funds & amounts: the menu, the ways to enter it, and the two mixes side by side (spec 3.3). */
-export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAside, menuError, busy, menuMax, selected, upload, interacting = false, picked = 0, onUnit, onAmount, onUseMenu, onNeedSymbols, onUpload, onDismissUpload, onRequestTickers }: Props) {
+export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAside, menuError, busy, menuMax, selected, upload, interacting = false, picked = 0, mixNote = null, onUnit, onAmount, onUseMenu, onNeedSymbols, onUpload, onDismissUpload, onRequestTickers }: Props) {
   // Adding or removing funds edits a draft; amounts of the menu in use apply as they are typed.
   const [draft, setDraft] = useState<Row[] | null>(null);
   // A file's list comes with the unit of its amounts. The page's menu keeps its own unit until the
@@ -304,6 +306,11 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
       <p className="hint funds-count" data-testid="funds-count">
         {fundsCount(list.length, used)}
       </p>
+      {mixNote && draft === null && (
+        <p className="hint mix-note" data-testid="mix-note">
+          {mixNote}
+        </p>
+      )}
       <div className="toolbar">
         <div className="seg" data-testid="unit-toggle" role="radiogroup" aria-label="Amounts are in">
           {UNITS.map((u) => (
