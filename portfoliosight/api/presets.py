@@ -100,6 +100,7 @@ def presets_body(generation: str, asof: str, store: store_mod.Store) -> dict[str
                 "caps": preset_caps(preset),
                 "allocation": preset.allocation,
                 "allocation_unit": preset.allocation_unit,
+                "allocation_note": preset.allocation_note,
                 "lookbacks": lookbacks,
             }
         )

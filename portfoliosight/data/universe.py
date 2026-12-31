@@ -93,7 +93,8 @@ class Tiers:
 class Preset:
     """A ready-made menu. ``caps`` holds the per-fund limits it declares, as fractions of 1:
     ``{fund: {"min": float | None, "max": float | None}}``; a fund it does not list, and a bound
-    that is ``None``, take the default rule (spec 4.4)."""
+    that is ``None``, take the default rule (spec 4.4). ``allocation_note`` is a sentence about the
+    starting mix that the page shows as it is: whose mix it is and of which day."""
 
     id: str
     name: str
@@ -101,6 +102,7 @@ class Preset:
     allocation: dict[str, float] | None
     allocation_unit: str | None
     caps: dict[str, dict[str, float | None]] = field(default_factory=dict)
+    allocation_note: str | None = None
 
 
 def is_tsp(symbol: str) -> bool:
@@ -309,7 +311,8 @@ def load_presets(presets_file: Path = PRESETS_FILE) -> list[Preset]:
 
     An entry has ``id``, ``name``, ``funds`` and optionally ``caps`` (per-fund limits, above),
     and at most one source of a starting mix: ``allocation_source`` (a holdings CSV, dollars as
-    Qty x Price) or ``allocation`` with ``allocation_unit`` (``"$"`` or ``"%"``).
+    Qty x Price) or ``allocation`` with ``allocation_unit`` (``"$"`` or ``"%"``). With a mix it
+    may have an ``allocation_note``.
     """
     root = presets_file.resolve().parents[1]
     config = json.loads(presets_file.read_text(encoding="utf-8"))
@@ -328,6 +331,11 @@ def load_presets(presets_file: Path = PRESETS_FILE) -> list[Preset]:
             allocation, unit = _allocation_from_holdings(root / source, funds), "$"
         elif written is not None:
             allocation, unit = _declared_allocation(item, funds), item["allocation_unit"]
+        note = item.get("allocation_note")
+        if note is not None and allocation is None:
+            raise ValueError(f"preset {item['id']!r}: allocation_note without a starting mix")
+        if note is not None and (not isinstance(note, str) or not note.strip()):
+            raise ValueError(f"preset {item['id']!r}: allocation_note must be a text")
         presets.append(
             Preset(
                 id=item["id"],
@@ -336,6 +344,7 @@ def load_presets(presets_file: Path = PRESETS_FILE) -> list[Preset]:
                 allocation=allocation,
                 allocation_unit=unit,
                 caps=_declared_caps(item, funds),
+                allocation_note=note,
             )
         )
     return presets
