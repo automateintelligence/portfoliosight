@@ -173,7 +173,8 @@ Stress tests strip and outlines it for a moment. **{n}** is the visitor's own li
   under the top bar. Closed, it does not open by itself again. It takes no keyboard focus and does not
   move the page up or down. The welcome stays where it is until the next visit, so nothing jumps.
 - **"Show me how"** removes the welcome, opens step 1 and scrolls to the chart (owner, 2026-12-29). **"Skip"** removes the welcome.
-- **Help** opens a list of the six topics (welcome and the five steps). Clicking it again, the x,
+- **Help** opens a list of the six topics (welcome and the five steps), with bullets and underlined, so
+  they read as links (owner, 2026-12-30). Clicking it again, the x,
   or Escape inside the panel closes it. Focus goes to the panel's title and back to Help.
 - A visitor who opens a shared link for the first time sees the welcome above the shared view.
 - The page works the same if the visitor ignores all of this.
