@@ -162,7 +162,9 @@ export function ResultStrip({ low, typical, high, normal, scale, value, details,
           <dl>
             <dt>History used</dt>
             <dd className="num">
-              {/* Only days that every fund has are used, so the history ends on the oldest last price. */}
+              {/* Only days that every fund has are used, so the history ends on the oldest last price.
+                  Limit: when another fund also lacks a day just before it, the shared history ends
+                  earlier; showing that needs the sample's last day in the tensor. */}
               {facts.lookbackStart} to {facts.late?.oldest ?? facts.lookbackEnd} ({facts.rows} trading days) · prices through {pricesThrough(facts.asof, facts.late)}
             </dd>
           </dl>
