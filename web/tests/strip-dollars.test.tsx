@@ -77,7 +77,7 @@ describe("the value entered", () => {
   });
 });
 
-const facts: DetailFacts = { enb: 3, enbRef: 5, mu: 0.06, sigma: 0.1, lookbackStart: "2020-10-01", lookbackEnd: "2025-10-01", rows: 1250, asof: "2026-10-12", notes: [] };
+const facts: DetailFacts = { enb: 3, enbRef: 5, mu: 0.06, sigma: 0.1, lookbackStart: "2020-10-01", lookbackEnd: "2025-10-01", rows: 1250, asof: "2026-10-12", late: null, notes: [] };
 const strip = (value: Parameters<typeof ResultStrip>[0]["value"], details = false) =>
   render(
     <ResultStrip

@@ -1,5 +1,6 @@
 // Every user-facing string of spec 3.6 and 3.7. `plain` is what the page shows by default;
 // `technical` appears only behind the details toggle. Formatting helpers live in format.ts.
+import type { LateFunds } from "./math/lateFunds";
 
 export const plain = {
   wordmark: "PortfolioSight",
@@ -222,7 +223,9 @@ export const rateWaitLine = (seconds: number) => `Too many charts in a minute. T
 export const adminTag = "Admin";
 export const adminLine = (n: number) => `Admin mode: portfolios of up to ${n} funds.`;
 export const fundsTotal = (total: string, gap: string, over: boolean) => `Total: ${total}%, ${gap}% ${over ? "over" : "to go"}`;
-export const staleLine = (asof: string) => `Prices through ${asof}; the nightly refresh has not run since then.`;
+/** "2026-12-30", or with late funds "2026-12-30 (10 of 23 funds earlier, oldest 2026-12-29)": true for every fund in use. */
+export const pricesThrough = (asof: string, late: LateFunds | null) => (late ? `${asof} (${late.count} of ${late.of} funds earlier, oldest ${late.oldest})` : asof);
+export const staleLine = (asof: string, late: LateFunds | null = null) => `Prices through ${pricesThrough(asof, late)}; the nightly refresh has not run since then.`;
 /** A fund's own last close day, shown in its row when it is older than the results' date (an ISO date, as `staleLine` shows dates). */
 export const pricesAsOf = (date: string) => `prices as of ${date}`;
 export const enbLine = (n: string, m: string) =>

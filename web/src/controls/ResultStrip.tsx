@@ -1,6 +1,7 @@
 import { SlidersHorizontal } from "lucide-react";
-import { diversificationLine, plain, rangeBarLabel, staleLine, stripFigure, stripNoPrice, stripOnTotal, technical } from "../copy";
+import { diversificationLine, plain, pricesThrough, rangeBarLabel, staleLine, stripFigure, stripNoPrice, stripOnTotal, technical } from "../copy";
 import { dollars, pct, signedDollars, signedPct } from "../format";
+import type { LateFunds } from "../math/lateFunds";
 import { stripPlace, type StripScale } from "../math/stripScale";
 import type { enteredValue } from "../state/store";
 
@@ -13,6 +14,8 @@ export type DetailFacts = {
   lookbackEnd: string;
   rows: number;
   asof: string;
+  /** The funds in use whose last price is before `asof`; null when there is none. */
+  late: LateFunds | null;
   notes: string[];
 };
 
@@ -114,7 +117,7 @@ export function ResultStrip({ low, typical, high, normal, scale, value, details,
       </button>
       {staleAsof && (
         <p className="stale" role="status">
-          {staleLine(staleAsof)}
+          {staleLine(staleAsof, staleAsof === facts.asof ? facts.late : null)}
         </p>
       )}
       {details && (
@@ -159,7 +162,8 @@ export function ResultStrip({ low, typical, high, normal, scale, value, details,
           <dl>
             <dt>History used</dt>
             <dd className="num">
-              {facts.lookbackStart} to {facts.lookbackEnd} ({facts.rows} trading days) · prices through {facts.asof}
+              {/* Only days that every fund has are used, so the history ends on the oldest last price. */}
+              {facts.lookbackStart} to {facts.late?.oldest ?? facts.lookbackEnd} ({facts.rows} trading days) · prices through {pricesThrough(facts.asof, facts.late)}
             </dd>
           </dl>
           <p className="wide hint" data-testid="details-method">
