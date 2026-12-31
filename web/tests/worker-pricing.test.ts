@@ -170,8 +170,10 @@ describe("the page", () => {
       "x-content-type-options": "nosniff",
     });
     const html = await res.text();
-    for (const text of ["Free", "$20 a year", "$100 a year", "In testing now", "Everything with the $20 plan, plus:", "Prices are planned and may change. Historical math, not investment advice.", "Asking costs nothing and is not an order."]) expect(html).toContain(text);
-    expect(html.match(/Planned, not built/g)).toHaveLength(2);
+    for (const text of ["Free", "$20 a year", "$100 a year", "In testing now", "Everything with the $20 plan, plus:", "Historical math, not investment advice.", "Asking costs nothing and is not an order."]) expect(html).toContain(text);
+    const states = [...html.matchAll(/<h2>([^<]+)<\/h2>\n<p class="state">([^<]+)<\/p>/g)].map(([, plan, state]) => [plan, state]);
+    expect(states).toEqual([["Free", "In testing now"], ["$20 a year", "Available in some areas."], ["$100 a year", "Available upon request."]]);
+    expect(html).not.toMatch(/not built|may change/);
     expect(html, "the logo beside the name").toMatch(/<h1><a class="home" href="\/"><svg [^]*<\/svg>PortfolioSight<\/a><\/h1>/);
     expect(html).toContain('<a href="/">Back to the main page</a>');
     expect(html).not.toMatch(/<script|\/assets\/|\bbuy\b/i);

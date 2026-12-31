@@ -101,8 +101,8 @@ ${body}
 
 const PLANS: { version: keyof typeof VERSIONS; state: string; also?: string; points: string[] }[] = [
   { version: "free", state: "In testing now", points: ["Up to 30 tickers", "Three crises", "The moves from your mix to another mix"] },
-  { version: "y20", state: "Planned, not built", points: ["Up to 100 tickers", "Compare your original portfolio with the mix you chose", "A quarterly email"] },
-  { version: "y100", state: "Planned, not built", also: "Everything with the $20 plan, plus:", points: ["How long your balance could last in retirement, using your own retirement planning assumptions"] },
+  { version: "y20", state: "Available in some areas.", points: ["Up to 100 tickers", "Compare your original portfolio with the mix you chose", "A quarterly email"] },
+  { version: "y100", state: "Available upon request.", also: "Everything with the $20 plan, plus:", points: ["How long your balance could last in retirement, using your own retirement planning assumptions"] },
 ];
 
 type Filled = { email: string; version: string; situation: string; source: string };
@@ -148,7 +148,7 @@ ${also === undefined ? "" : `<p class="also">${also}</p>\n`}<ul>${points.map((po
 <div class="plans">
 ${plans}
 </div>
-<p class="note">Prices are planned and may change. Historical math, not investment advice.</p>
+<p class="note">Historical math, not investment advice.</p>
 ${section}`;
   return new Response(htmlPage("PortfolioSight: versions and prices", PAGE_STYLE + PRICING_STYLE, body), { status, headers: PAGE_HEADERS });
 }
