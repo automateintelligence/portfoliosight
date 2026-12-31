@@ -1,11 +1,12 @@
-"""One alert sender for the lake sync, two channels (spec 2026-11-16 section 7.3).
+"""One alert sender for the laptop jobs, two channels (spec 2026-11-16 section 7.3).
 
 healthchecks.io gets every ping: a success, or a failure at its address with ``/fail``; it also
 alarms when the pings stop (the laptop is off). Pushover gets failures only, and only once all
 three of its names are set, so it starts working the day the owner sets them, with no code
-change. Every address and key comes from the environment: ``PS_SYNC_HC_URL``;
+change. Every address and key comes from the environment: ``PS_SYNC_HC_URL`` (the lake sync),
+``PS_BACKUP_HC_URL`` (the weekly backup check);
 ``PUSHOVER_TOKEN``, ``PUSHOVER_USER`` and ``PS_PUSHOVER_URL`` (the messages address). None of
-them is ever logged, and a request that fails never stops or fails the sync.
+them is ever logged, and a request that fails never stops or fails the job.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from typing import Any
 from portfoliosight.data.secrets import install_redaction
 
 HC_ENV = "PS_SYNC_HC_URL"
+BACKUP_HC_ENV = "PS_BACKUP_HC_URL"
 PUSHOVER_TOKEN_ENV = "PUSHOVER_TOKEN"
 PUSHOVER_USER_ENV = "PUSHOVER_USER"
 PUSHOVER_URL_ENV = "PS_PUSHOVER_URL"
@@ -49,18 +51,26 @@ def _deliver(post: Post, channel: str, url: str, data: Any) -> bool:
 
 
 def send_alert(
-    ok: bool, title: str, message: str, *, env: Mapping[str, str], post: Post
+    ok: bool,
+    title: str,
+    message: str,
+    *,
+    env: Mapping[str, str],
+    post: Post,
+    check_env: str = HC_ENV,
 ) -> list[str]:
     """Send one ping; the channels that accepted it (``"healthchecks"``, ``"pushover"``).
 
     A success goes to healthchecks.io only; a failure to healthchecks.io (``/fail``) and to
-    Pushover when its three names are set. A channel whose names are not set gets no request.
+    Pushover when its three names are set. ``check_env`` names the job's own healthchecks.io
+    address: one check per job, or one job's success would hide the other's failure. A channel whose
+    names are not set gets no request.
     Never raises.
     """
     text = message[:MAX_MESSAGE_CHARS]
     accepted: list[str] = []
     configured = 0
-    check = _setting(env, HC_ENV)
+    check = _setting(env, check_env)
     if check:
         configured += 1
         url = check.rstrip("/") + ("" if ok else "/fail")
