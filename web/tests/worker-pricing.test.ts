@@ -216,13 +216,13 @@ describe("the form", () => {
     expect(m.rows()).toHaveLength(2);
   });
 
-  it("stores nothing from a robot that fills the hidden field, and does not tell it", async () => {
+  it("stores nothing from a robot that fills the hidden field, and thanks it", async () => {
     const m = await setUp();
     const answer = async (res: Response) => [res.status, [...res.headers], await res.text()];
     const robot = await answer(await m.send({ ...GOOD, [await m.trap()]: "https://spam.example" }));
     expect([m.rows(), mails]).toEqual([[], []]);
     expect(m.dump()).not.toMatch(/ann@|spam|203\.0/);
-    expect(robot, "the same answer as to a person").toEqual(await answer(await m.send()));
+    expect(robot, "the same answer as to a person while free access by code is off; with it on, a person goes on to the code").toEqual(await answer(await m.send()));
     expect(m.rows()).toHaveLength(1);
   });
 

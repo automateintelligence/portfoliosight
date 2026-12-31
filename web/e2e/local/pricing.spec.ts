@@ -134,6 +134,7 @@ test("the form works with the keyboard alone, and the hidden field is not in the
 });
 
 test("the browser's own autofill of a whole profile leaves the hidden field empty, and the request goes through", async () => {
+  // Chromium leaves this field alone under any name; the check of the name itself is in tests/worker-pricing.test.ts
   // the full browser: the small headless build of the other tests has no autofill
   const full = await chromium.launch({ channel: "chromium" });
   const page = await full.newPage();
