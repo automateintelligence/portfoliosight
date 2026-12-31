@@ -507,7 +507,8 @@ test("DoD-11 TSP preset: five funds, 60% ceiling, the L 2050 mix with its date, 
   expect((await fundRowIds(page)).sort()).toEqual(TSP_IDS);
   // The starting mix is the one of data/presets.json, and the page says whose it is and of which day.
   const tsp = JSON.parse(fs.readFileSync(path.join(REPO, "data", "presets.json"), "utf8")).presets.find((preset: { id: string }) => preset.id === "tsp");
-  for (const id of TSP_IDS) await expect(page.getByTestId(`fund-row-${id}`).locator("input")).toHaveValue(String(tsp.allocation[id]));
+  await expect(page.getByTestId("unit-toggle").getByRole("radio", { name: "%", exact: true })).toHaveAttribute("aria-checked", "true");
+  for (const id of TSP_IDS) await expect(page.getByTestId(`fund-row-${id}`).locator("input")).toHaveValue(String(Math.round(tsp.allocation[id] * 100) / 100));
   await expect(page.getByTestId("mix-note")).toHaveText(tsp.allocation_note);
   await page.getByTestId("fund-add").fill("L 2050");
   await expect(page.getByRole("option").filter({ hasText: "TSP-L2050" })).toBeVisible();

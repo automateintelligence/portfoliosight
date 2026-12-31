@@ -927,7 +927,7 @@ Phase 2 · api
   equal to the CSV's symbols, `allocation_unit == "$"`, `allocation[s] == round(Qty × Price, 2)`
   for every held symbol (18 non-zero, 5 zero), six `lookbacks` each `{"status":"ready",
   "url":"/api/tensors/{G}/{hash}/{id}"}`; `presets[1].id == "tsp"`, name `"TSP (G, F, C, S, I)"`,
-  funds exactly `TSP-G, TSP-F, TSP-C, TSP-S, TSP-I`, `allocation` with a positive percent for each of the five, equal to the file's and adding up to 100 ± 0.05,
+  funds exactly `TSP-G, TSP-F, TSP-C, TSP-S, TSP-I`, `allocation` with a positive percent for each of the five, equal to the file's to the hundredth and adding up to 100 ± 0.05,
   `allocation_note` equal to the file's, naming the L 2050 fund and a real date (the other two: `null`); `Cache-Control:
   public, max-age=300`. `/v1/health`: `status`, `version`, `generation`, `asof` (ISO date),
   `asof_trading_days_behind` (int ≥ 0), `queue.depth`, `queue.building`, `nightly`; `Cache-
@@ -1673,7 +1673,7 @@ Phase 5 · prod
   `/api/symbols`.
 - **Observation.** After the TSP click: exactly one tensor GET whose `universe.funds` ids are
   `TSP-G, TSP-F, TSP-C, TSP-S, TSP-I`, `cap-max-*` fields read 60, `point-current` and
-  `chip-trades` visible, address has `u=tsp`, no POST; the five rows in Funds hold the percents of `/api/presets`,
+  `chip-trades` visible, address has `u=tsp`, no POST; the unit is `%`, the five rows in Funds hold the percents of `/api/presets`,
   and `mix-note` its note, which names the L 2050 fund and a date. `fund-add` with "L 2050" lists an option whose id
   is `TSP-L2050`. Custom: `building-notice` visible (or the first tensor GET is a 200 within 2 s
   for a cached key, which the test records), `chart-canvas` repaints (pixel sample changes) within

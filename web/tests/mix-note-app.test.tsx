@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// The page shows the note of a ready-made portfolio's starting mix, word for word, and only there.
+// The page shows the note of a ready-made portfolio's starting mix, word for word, and only while the
+// list on screen is exactly that mix.
 import fs from "node:fs";
 import path from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -20,8 +21,8 @@ const presets = {
       name: "Example Portfolio",
       hash: H,
       funds: RAW.universe.funds.map((f: { id: string; name: string }) => ({ id: f.id, name: f.name })),
-      allocation: null,
-      allocation_unit: null,
+      allocation: Object.fromEntries(RAW.universe.funds.map((f: { id: string }, i: number) => [f.id, i === 0 ? 40 : i === 1 ? 60 : 0])),
+      allocation_unit: "%",
       lookbacks: { "5y": { status: "ready", url: `/api/tensors/${G}/${H}/5y` } },
     },
   ],
@@ -39,7 +40,13 @@ it.each([
   { what: "no note", note: null, address: "/?u=guide2017&lb=5y", shown: null },
   { what: "a service that does not send one yet", note: undefined, address: "/?u=guide2017&lb=5y", shown: null },
   { what: "a list of one's own", note: NOTE, address: "/?f=VTI:60,BND:40&unit=pct&lb=5y", shown: null },
+  { what: "the example in shares", note: NOTE, address: "/?u=guide2017&unit=shares&lb=5y", shown: null },
 ])("$what", async ({ note, address, shown }) => {
+  await open(note, address);
+  expect(screen.queryByTestId("mix-note")?.textContent ?? null).toBe(shown);
+});
+
+async function open(note: string | null | undefined, address: string) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -53,5 +60,19 @@ it.each([
   await waitFor(() => expect(screen.getByTestId("div-slider")).toBeTruthy(), { timeout: 5000 });
   if (screen.queryByTestId("funds-limit") === null) fireEvent.click(screen.getByTestId("chip-funds"));
   await waitFor(() => expect(screen.getByTestId("funds-limit")).toBeTruthy());
-  expect(screen.queryByTestId("mix-note")?.textContent ?? null).toBe(shown);
+}
+
+const first = RAW.universe.funds[0].id as string;
+const amount = () => screen.getByTestId(`fund-row-${first}`).querySelector("input")!;
+
+it.each([
+  { what: "an empty list", change: () => fireEvent.click(screen.getByTestId("funds-empty")) },
+  { what: "a fund taken out", change: () => fireEvent.click(screen.getByLabelText(`Remove ${first}`)) },
+  { what: "another amount", change: () => fireEvent.change(amount(), { target: { value: "41" } }) },
+  { what: "another unit", change: () => fireEvent.click(screen.getByRole("radio", { name: "Shares" })) },
+])("the note goes with $what", async ({ change }) => {
+  await open(NOTE, "/?u=guide2017&lb=5y");
+  expect(screen.getByTestId("mix-note").textContent).toBe(NOTE);
+  change();
+  await waitFor(() => expect(screen.queryByTestId("mix-note")).toBeNull());
 });

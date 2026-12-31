@@ -2,8 +2,8 @@
 """A-PS-62 — TSP loads in one click and a custom menu builds end to end in production.
 
 Claim: selecting "TSP (G, F, C, S, I)" in `preset-menu` loads a five-fund tensor whose Settings
-show max 60% per fund, with no `point-current` and no `section-trades`; typing "L 2050" in
-`fund-add` offers `TSP-L2050`; with an idle queue, a custom menu of four served symbols and
+show max 60% per fund, starting with the mix of the L 2050 fund in percent, with its dated note;
+typing "L 2050" in `fund-add` offers `TSP-L2050`; with an idle queue, a custom menu of four served symbols and
 `use-menu` shows `building-notice` (unless the key is cached) and the chart updates within 120 s
 with `universe.funds` equal to the four; an unknown ticker shows an inline error naming it; a
 31st fund is refused with a message.
@@ -341,6 +341,8 @@ test("TSP preset loads in one click", async ({ page }) => {
   await openSection(page, "funds", "fund-add");
   const tsp = (await apiJson(page, "/api/presets")).presets.find((preset: { id: string }) => preset.id === "tsp");
   expect(Object.keys(tsp.allocation ?? {}).sort(), "the funds of the starting mix").toEqual(TSP_IDS);
+  expect(tsp.allocation_unit).toBe("%");
+  await expect(page.getByTestId("unit-toggle").getByRole("radio", { name: "%", exact: true })).toHaveAttribute("aria-checked", "true");
   for (const id of TSP_IDS) {
     expect(await readNumber(page.getByTestId("fund-row-" + id).locator("input").first()), `starting percent of ${id}`).toBe(tsp.allocation[id]);
   }

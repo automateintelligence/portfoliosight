@@ -578,7 +578,8 @@ else:
         # The owner's choice PS-UI-Q21. The numbers change every quarter, so the file is the reference.
         mix = second["allocation"]
         assert isinstance(mix, dict) and set(mix) == set(TSP_CORE), f"the TSP mix is {mix}"
-        assert mix == tsp_entry["allocation"], "the TSP mix differs from data/presets.json"
+        in_file = {fund: round(v, 2) for fund, v in tsp_entry["allocation"].items()}  # served so
+        assert mix == in_file, "the TSP mix differs from data/presets.json"
         assert all(isinstance(v, float) and v > 0 for v in mix.values())
         assert second["allocation_unit"] == "%" and abs(sum(mix.values()) - 100) <= 0.05
         note = second["allocation_note"]

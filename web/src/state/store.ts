@@ -154,6 +154,15 @@ const unitOfPreset = (preset: Preset): Unit | null =>
 const rowsOfPreset = (preset: Preset): Row[] =>
   preset.funds.map((f) => ({ id: f.id, name: f.name ?? f.id, amount: preset.allocation ? (preset.allocation[f.id] ?? null) : null }));
 
+/** The sentence about a ready-made portfolio's starting mix, while the page holds exactly that mix. */
+export function mixNoteOf(state: Pick<State, "presets" | "preset" | "rows" | "unit">): string | null {
+  const preset = state.presets?.presets.find((p) => p.id === state.preset);
+  if (!preset?.allocation_note || unitOfPreset(preset) !== state.unit) return null;
+  const amounts = new Map(state.rows.map((r) => [r.id, r.amount]));
+  const own = rowsOfPreset(preset);
+  return own.length === amounts.size && own.every((r) => amounts.get(r.id) === r.amount) ? preset.allocation_note : null;
+}
+
 const fractionToPercent = (x: number | null | undefined): number | null => (x === null || x === undefined ? null : Number((x * 100).toFixed(6)));
 
 /** The limits a preset declares, as the page holds limits: whole percents, blank for the default rule. */

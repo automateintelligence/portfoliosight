@@ -31,7 +31,7 @@ type Props = {
   interacting?: boolean;
   /** Rises each time a ready-made portfolio is chosen: the list being edited gives way to it. */
   picked?: number;
-  /** A sentence about the starting mix of the ready-made portfolio on screen, shown as it is. */
+  /** A sentence about the mix on screen, shown as it is; a list being edited is another mix. */
   mixNote?: string | null;
   onUnit: (unit: Unit) => void;
   onAmount: (id: string, amount: number | null) => void;
@@ -306,7 +306,7 @@ export function Funds({ rows, unit: pageUnit, tensor, symbols, mixStatus, setAsi
       <p className="hint funds-count" data-testid="funds-count">
         {fundsCount(list.length, used)}
       </p>
-      {mixNote && (
+      {mixNote && draft === null && (
         <p className="hint mix-note" data-testid="mix-note">
           {mixNote}
         </p>
