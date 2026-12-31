@@ -8,7 +8,7 @@ Status: approved by the owner, 2026-12-29 (PS-UI-Q13). Plan:
 
 We build the $20 version only after at least 10 people ask for it; 50 is the goal. Today a person has
 no way to ask: every page needs a login, and an address that is not on the list gets no code. This
-page shows the versions, says which are not built, and takes the request.
+page shows the versions, says how each can be had, and takes the request.
 
 Not in this work: payment, accounts, the paid versions, any automatic access, a newsletter.
 
@@ -21,7 +21,8 @@ PortfolioSight
 See how your investments would have behaved, in good years and bad, before you choose.
 
 ┌ Free ───────────────┐ ┌ $20 a year ─────────┐ ┌ $100 a year ────────┐
-│ In testing now      │ │ Planned, not built  │ │ Planned, not built  │
+│ In testing now      │ │ Available in some   │ │ Available upon      │
+│                     │ │ areas.              │ │ request.            │
 │ Up to 30 tickers    │ │ Up to 100 tickers   │ │ How long your       │
 │ Three crises        │ │ Compare your        │ │ balance could last  │
 │ The moves from your │ │ original portfolio  │ │ in retirement, using│
@@ -30,11 +31,14 @@ See how your investments would have behaved, in good years and bad, before you c
 │                     │ │ A quarterly email   │ │                     │
 │ [Request access]    │ │ [Request access]    │ │ [Request access]    │
 └─────────────────────┘ └─────────────────────┘ └─────────────────────┘
-Prices are planned and may change. Historical math, not investment advice.
+Historical math, not investment advice.
 ```
 
 The logo stands beside the name at the top, and "Back to the main page" is a link of its own (owner,
 2026-12-30).
+
+The $20 card says "Available in some areas." and the $100 card "Available upon request."; the line about
+planned prices is gone (owner, 2026-12-30).
 
 The $100 card starts with "Everything with the $20 plan, plus:" (owner, 2026-12-30).
 
