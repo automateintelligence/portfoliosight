@@ -15,8 +15,8 @@
       "name": "TSP (G, F, C, S, I)",
       "funds": ["TSP-G", "TSP-F", "TSP-C", "TSP-S", "TSP-I"],
       "allocation_source": null,
-      "allocation": {"TSP-G": 10.89, "TSP-F": 6.93, "TSP-C": 42.57, "TSP-S": 10.89, "TSP-I": 28.72},
-      "allocation_note": "This example starts with the mix of the TSP L 2050 fund as of December 31, 2025.",
+      "allocation": {"TSP-G": 11.5, "TSP-F": 6.75, "TSP-C": 42.51, "TSP-S": 10.63, "TSP-I": 28.61},
+      "allocation_note": "This example starts with the mix of the TSP L 2050 fund as of October 24, 2026.",
       "allocation_unit": "%"
     },
     {
