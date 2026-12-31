@@ -132,6 +132,30 @@ test("S3 a returning visitor sees Help and no welcome, and the top bar in the ow
   }
 });
 
+test("the topics of Help have bullets and underlines, and a click opens one", async ({ page }) => {
+  await returning(page);
+  for (const { width, height } of SIZES) {
+    await page.setViewportSize({ width, height });
+    for (const theme of THEMES) {
+      const where = `${width} ${theme}`;
+      await ready(page, `t=${theme}`);
+      await page.getByTestId("help-open").click();
+      const list = page.getByTestId("help-panel").getByRole("list");
+      const topics = list.getByRole("button");
+      await expect(topics).toHaveCount(6);
+      for (const topic of await topics.all()) {
+        await expect(topic, where).toHaveCSS("text-decoration-line", "underline");
+        expect(await topic.evaluate((el) => getComputedStyle(el, "::before").content), where).toContain("•");
+      }
+      await noSideScroll(page, where);
+      if (process.env.PS_PRICING_SHOTS) await page.getByTestId("help-panel").screenshot({ path: `${process.env.PS_PRICING_SHOTS}/help-${width}-${theme}.png` });
+      await topics.nth(1).click();
+      await expect(page.getByRole("button", { name: "All topics" })).toBeVisible();
+      await page.getByLabel("Close help").click();
+    }
+  }
+});
+
 test("while the login is on, Sign out is in view at the top at every width, in every look", async ({ page }) => {
   await returning(page);
   await page.route("**/api/tier", (route) => route.fulfill({ json: { tier: "full", menu_max: 100, login: "access" } }));

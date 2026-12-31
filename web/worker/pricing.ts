@@ -53,7 +53,14 @@ a{color:#8fc1ff}
 .btn:hover{background:#b9563b}
 :focus-visible{outline:3px solid #8fc1ff;outline-offset:2px}`;
 
+/** The site's icon, as in `public/favicon.svg`. */
+export const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#141417"/><path d="M5 25C9 12 16 7.5 27 6.5" fill="none" stroke="#EAE6E2" stroke-width="2.2" stroke-linecap="round"/><circle cx="14.5" cy="13" r="3.4" fill="#C76346" stroke="#EAE6E2" stroke-width="1.4"/></svg>';
+
 const PRICING_STYLE = `
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 1rem}
+.top a{display:inline-flex;align-items:center;min-height:44px}
+.top .home{gap:.5rem}
+.home svg{width:1.2em;height:1.2em;flex:none}
 .plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
 .plan{display:flex;flex-direction:column;padding:1.25rem;border:1px solid #34343c;border-radius:12px;background:#1c1c21}
 .state{margin:.25rem 0 0;color:#b9b9c2;font-size:.9rem}
@@ -135,7 +142,8 @@ ${also === undefined ? "" : `<p class="also">${also}</p>\n`}<ul>${points.map((po
 <a class="btn" href="${PRICING_PATH}?version=${version}#request" aria-label="Request access: ${VERSIONS[version]}">Request access</a>
 </section>`,
   ).join("\n");
-  const body = `<h1><a class="home" href="/">PortfolioSight</a></h1>
+  const body = `<header class="top"><h1><a class="home" href="/">${LOGO}PortfolioSight</a></h1>
+<a href="/">Back to the main page</a></header>
 <p class="lead">See how your investments would have behaved, in good years and bad, before you choose.</p>
 <div class="plans">
 ${plans}
