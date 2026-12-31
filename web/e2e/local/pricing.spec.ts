@@ -97,7 +97,14 @@ for (const [width, height] of SIZES) {
     expect(await page.evaluate<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth"), "nothing scrolls sideways").toBeLessThanOrEqual(0);
     const small = await page.locator("a.btn, button, label.pick, input[type=email]").evaluateAll((all) => all.filter((el) => el.getBoundingClientRect().height < 43.5).map((el) => el.textContent));
     expect(small, "a thumb's size").toEqual([]);
+    const [logo, back] = [page.locator("h1 svg"), page.getByRole("link", { name: "Back to the main page" })];
+    expect((await logo.boundingBox())!.width, "the logo is drawn").toBeGreaterThan(20);
+    expect((await back.boundingBox())!.height, "a thumb's size").toBeGreaterThanOrEqual(43.5);
     await shot(page, `${width}-1-page`);
+    await back.click();
+    await expect(page.getByRole("link", { name: "Sign Up" })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/");
+    await page.goBack();
     for (const [name, value] of [["Free", "free"], ["$20 a year", "y20"], ["$100 a year", "y100"]]) {
       await page.getByRole("link", { name: `Request access: ${name}` }).click();
       await expect(page.locator("input[name=version]:checked")).toHaveValue(value);

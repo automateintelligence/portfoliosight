@@ -9,7 +9,7 @@ import { ACCESS_HEADER, LOGIN_COOKIE } from "./access";
 import { ADMIN_COOKIE } from "./admin";
 import { clearCookies, FREE_COOKIE, SESSION_COOKIE } from "./freeLogin";
 import { cookieValues } from "./preview";
-import { htmlPage, PAGE_HEADERS, PAGE_STYLE, PRICING_PATH } from "./pricing";
+import { htmlPage, LOGO, PAGE_HEADERS, PAGE_STYLE, PRICING_PATH } from "./pricing";
 import { escapeHtml } from "./share";
 import { signInAddress } from "./signIn";
 
@@ -20,9 +20,6 @@ const PICTURE = "/landing-chart.png";
 const PHONE_PICTURE = "/landing-chart-phone.png";
 /** The only files of the site that a visitor without a login gets. */
 export const isLandingPicture = (method: string, pathname: string) => (method === "GET" || method === "HEAD") && (pathname === PICTURE || pathname === PHONE_PICTURE);
-
-/** The site's icon, as in `public/favicon.svg`. */
-const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#141417"/><path d="M5 25C9 12 16 7.5 27 6.5" fill="none" stroke="#EAE6E2" stroke-width="2.2" stroke-linecap="round"/><circle cx="14.5" cy="13" r="3.4" fill="#C76346" stroke="#EAE6E2" stroke-width="1.4"/></svg>';
 
 const STYLE = `
 .top{display:flex;align-items:center;gap:.75rem;margin-bottom:3rem}

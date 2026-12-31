@@ -33,6 +33,9 @@ See how your investments would have behaved, in good years and bad, before you c
 Prices are planned and may change. Historical math, not investment advice.
 ```
 
+The logo stands beside the name at the top, and "Back to the main page" is a link of its own (owner,
+2026-12-30).
+
 The $100 card starts with "Everything with the $20 plan, plus:" (owner, 2026-12-30).
 
 **Request access** opens the form on the same page, with that version already chosen:
