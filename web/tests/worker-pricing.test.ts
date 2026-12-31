@@ -113,8 +113,10 @@ async function setUp({ login = false, down = false } = {}) {
     return call(POST_URL, { method: "POST", headers: h, body: typeof fields === "string" ? fields : new URLSearchParams(fields).toString() });
   };
   const rows = () => exec("SELECT email, version, situation, source, day FROM access_requests ORDER BY id").toArray();
-  const dump = () => ["access_requests", "visits", "day_salt"].map((t) => JSON.stringify(exec(`SELECT * FROM ${t}`).toArray())).join("\n");
-  return { call, send, rows, dump, touched };
+  const dump = () => ["access_requests", "visits", "day_salt", "trapped"].map((t) => JSON.stringify(exec(`SELECT * FROM ${t}`).toArray())).join("\n");
+  /** The hidden field's name, read from the page as a robot does. */
+  const trap = async () => /class="trap".* name="([^"]+)"/.exec(await (await call("/pricing")).text())![1];
+  return { call, send, rows, dump, touched, trap };
 }
 
 describe("parseAccessRequest", () => {
@@ -216,9 +218,27 @@ describe("the form", () => {
 
   it("stores nothing from a robot that fills the hidden field, and does not tell it", async () => {
     const m = await setUp();
-    const res = await m.send({ ...GOOD, website: "https://spam.example" });
-    expect([res.status, res.headers.get("location")]).toEqual([303, "/pricing?sent=1#request"]);
+    const answer = async (res: Response) => [res.status, [...res.headers], await res.text()];
+    const robot = await answer(await m.send({ ...GOOD, [await m.trap()]: "https://spam.example" }));
     expect([m.rows(), mails]).toEqual([[], []]);
+    expect(m.dump()).not.toMatch(/ann@|spam|203\.0/);
+    expect(robot, "the same answer as to a person").toEqual(await answer(await m.send()));
+    expect(m.rows()).toHaveLength(1);
+  });
+
+  it("answers the robot the same when the store is down", async () => {
+    const m = await setUp({ down: true });
+    const res = await m.send({ ...GOOD, [await m.trap()]: "x" });
+    expect([res.status, res.headers.get("location")]).toEqual([303, "/pricing?sent=1#request"]);
+  });
+
+  it("gives the hidden field a name and a label that no autofill takes for a detail of a person", async () => {
+    const m = await setUp();
+    const html = await (await m.call("/pricing")).text();
+    const [, label, id, name] = /<div class="trap"[^>]*><label for="[^"]*">([^<]*)<\/label><input id="([^"]*)" name="([^"]*)"/.exec(html)!;
+    // the words by which browsers and password managers know a field
+    const known = /name|mail|phone|tel|mobile|fax|addr|street|city|town|state|province|region|county|country|zip|post|company|business|org|title|job|user|login|account|pass|pin|otp|code|card|cc|cvc|cvv|exp|birth|age|sex|gender|url|web|site|home|link|search|query|message|comment|subject/i;
+    for (const text of [label, id, name]) expect(text).not.toMatch(known);
   });
 
   it("refuses a wrong origin, type, size or field, and gives a refused form back filled in", async () => {
@@ -298,6 +318,23 @@ describe("the owner's list", () => {
     expect([done.status, done.headers.get("location")]).toEqual([303, "/admin/requests"]);
     expect(m.rows().map((r) => r.email)).toEqual(["ann@example.com"]);
     expect((await m.call("/admin/requests/delete", { headers: admin })).status).toBe(404);
+  });
+
+  it("counts what the hidden field stopped, with the last day, at most 1000 a day", async () => {
+    const m = await setUp({ login: true });
+    const list = async () => (await m.call("/admin/requests", { headers: admin })).text();
+    expect(await list()).toContain("Stopped by the hidden field: 0.");
+    const robot = { ...GOOD, [await m.trap()]: "x" };
+    await m.send(robot);
+    await m.send(robot);
+    expect(await list()).toContain("Stopped by the hidden field: 2, the last on 2026-12-29.");
+    for (let i = 0; i < 1000; i++) await m.send(robot);
+    expect(await list()).toContain("Stopped by the hidden field: 1000, the last on 2026-12-29.");
+    vi.setSystemTime(new Date(DAY2));
+    await m.send(robot);
+    expect(await list()).toContain("Stopped by the hidden field: 1001, the last on 2026-12-30.");
+    expect((await m.send()).status, "robots do not use up the day's requests").toBe(303);
+    expect(m.rows()).toHaveLength(1);
   });
 
   it("says so when the list cannot be read", async () => {
