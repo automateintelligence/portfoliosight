@@ -83,16 +83,21 @@ def _actions(rows: list[tuple[str, str]]) -> pd.DataFrame:
     )
 
 
+SAME_AS_GENERATED = "same as generated"
+
+
 def _write_lake(
     root: Path,
     vouched: dict[str, str],
     generated: str = GENERATED,
     state: dict | None = None,
-    started: str | None = None,
+    started: str | None = SAME_AS_GENERATED,
 ) -> Path:
     """The run's two files as QSE's ``save_book`` writes them, with one ``generated_at``:
-    ``_adjusted_through.json`` and ``_corporate_actions_state.json`` (rows from ``state``);
-    both carry ``started_at`` when ``started`` is given (QSE #201), else neither does."""
+    ``_adjusted_through.json`` and ``_corporate_actions_state.json`` (rows from ``state``).
+    Both carry ``started_at`` (QSE #201): ``generated`` unless given, none for ``None``."""
+    if started == SAME_AS_GENERATED:
+        started = generated
     for folder in ("eod_history", "dividends", "splits"):
         (root / folder).mkdir(parents=True, exist_ok=True)
     stamp = {"generated_at": generated} | ({"started_at": started} if started else {})
@@ -380,6 +385,76 @@ def test_an_incomplete_lake_run_is_refused(lake, store, now, generated, code, sa
     assert says in lines[0]
 
 
+# QSE's first run with its new code, Friday 2027-01-01: it started at 06:45:03 PST, wrote the date
+# file early at 06:45:57 (a new uncounted action) with the previous run's start, and ended 07:03:08.
+@pytest.mark.parametrize("started", ["2026-12-31T14:45:03+00:00", None], ids=["previous", "none"])
+@pytest.mark.parametrize(
+    ("now", "code", "says"),
+    [
+        (datetime(2027, 1, 1, 15, 0, tzinfo=UTC), 0, "waiting"),
+        (datetime(2027, 1, 1, 17, 50, tzinfo=UTC), 1, "ALERT sync_lake"),  # the run died
+    ],
+    ids=["next-poll", "last-poll"],
+)
+def test_a_date_file_written_during_the_run_is_not_a_finished_run(
+    lake, store, started, now, code, says
+):
+    _write_lake(lake, _vouched(lake), generated="2027-01-01T14:45:57+00:00", started=started)
+    recording = Recording(store)
+    got, lines = _sync(lake, recording, now=now)
+    assert (got, recording.puts) == (code, [])
+    assert lines[0].startswith(says), lines
+
+
+def test_the_finished_run_is_taken_after_its_early_write_was_not(lake, store):
+    early, start = "2027-01-01T14:45:57+00:00", "2027-01-01T14:45:03+00:00"
+    _write_lake(lake, _vouched(lake), generated=early, started="2026-12-31T14:45:03+00:00")
+    assert _sync(lake, store, now=datetime(2027, 1, 1, 15, 0, tzinfo=UTC))[0] == 0
+    assert lake_mod.load_lake(store).generated_at is None
+    _write_lake(lake, _vouched(lake), generated="2027-01-01T15:03:08+00:00", started=start)
+    code, lines = _sync(lake, store, now=datetime(2027, 1, 1, 15, 10, tzinfo=UTC))
+    assert code == 0, lines
+    overlay = lake_mod.load_lake(store)
+    assert (overlay.generated_at, overlay.started_at) == ("2027-01-01T15:03:08+00:00", start)
+
+
+def test_a_save_after_the_finished_run_is_synced_in_the_same_window(lake, store):
+    """QSE releases a held symbol after the run: ``generated_at`` moves, the start stays."""
+    start = "2027-01-01T14:45:03+00:00"
+    _write_lake(lake, _vouched(lake), generated="2027-01-01T15:03:08+00:00", started=start)
+    assert _sync(lake, store, now=datetime(2027, 1, 1, 15, 10, tzinfo=UTC))[0] == 0
+    _write_lake(lake, _vouched(lake), generated="2027-01-01T16:30:00+00:00", started=start)
+    code, lines = _sync(lake, store, now=datetime(2027, 1, 1, 16, 40, tzinfo=UTC))
+    assert code == 0, lines
+    assert lake_mod.load_lake(store).generated_at == "2027-01-01T16:30:00+00:00"
+
+
+def test_a_run_that_dies_after_an_early_write_sends_the_alert(lake, store):
+    pings = Pings()
+    _write_lake(
+        lake,
+        _vouched(lake),
+        generated="2027-01-01T14:45:57+00:00",
+        started="2026-12-31T14:45:03+00:00",
+    )
+    path = lake.parent / "withheld.json"
+    path.write_text("{}")
+    code = sync_lake.poll(
+        lake=lake,
+        store=store,
+        now=datetime(2027, 1, 1, 17, 50, tzinfo=UTC),
+        tsp=FakeTsp(days=["2026-12-31"]),
+        sleep=lambda _: None,
+        tiers=TIERS,
+        withheld_file=path,
+        env={"PS_SYNC_HC_URL": HC_URL},
+        post=pings,
+        emit=lambda _: None,
+    )
+    assert code == 1
+    assert [url for url, _ in pings.calls] == [f"{HC_URL}/fail"]
+
+
 def test_force_syncs_the_lake_run_there_is(lake, store):
     sunday_night = datetime(2026, 10, 19, 6, 0, tzinfo=UTC)
     code, lines = _sync(lake, store, now=sunday_night, force=True)
@@ -389,14 +464,17 @@ def test_force_syncs_the_lake_run_there_is(lake, store):
 
 def test_completion_is_compared_as_a_timestamp_not_a_string():
     # 06:45 PDT is 13:45 UTC; written with a -07:00 offset, a string compare would fail it.
+    saved = datetime(2026, 10, 14, 14, 10, tzinfo=UTC)
     go, _, _ = sync_lake.gate(
         datetime(2026, 10, 14, 15, 0, tzinfo=UTC),
+        saved,
         datetime.fromisoformat("2026-10-14T06:46:00-07:00"),
         force=False,
     )
     assert go
     go, _, _ = sync_lake.gate(
         datetime(2026, 10, 14, 15, 0, tzinfo=UTC),
+        saved,
         datetime.fromisoformat("2026-10-14T13:44:59+00:00"),
         force=False,
     )
@@ -1948,8 +2026,9 @@ def test_the_sync_copies_started_at_into_the_lake_record(lake, store):
     assert json.loads(store.get(lake_mod.LAKE_KEY))["started_at"] == STARTED
 
 
-def test_a_lake_run_without_started_at_leaves_none(lake, store):
-    code, lines = _sync(lake, store)
+def test_a_forced_lake_run_without_started_at_leaves_none(lake, store):
+    _write_lake(lake, _vouched(lake), started=None)
+    code, lines = _sync(lake, store, force=True)
     assert code == 0, lines
     overlay = lake_mod.load_lake(store)
     assert overlay.generated_at == GENERATED and overlay.started_at is None
