@@ -5,13 +5,14 @@
 
 A laptop job (cron, weekdays every 10 minutes in each sync window). It reads the lake only.
 A QSE lake run rewrites every price file and then, last, rewrites ``_adjusted_through.json``
-with a fresh ``generated_at``. The sync windows are the setting ``PS_SYNC_WINDOWS``, default
-``06:45-09:50,18:00-21:50`` (America/Los_Angeles): the window in force is the latest one whose
-start has passed today, and its lake run is complete once that timestamp is at or after the
-start. Until then the job waits (exit 0); from the window's last poll it logs an ``ALERT`` line
-and exits 1, and uploads nothing. On Saturday and Sunday
-there is no stitch and it exits 0 at once. ``--force`` syncs the lake run there is, whatever the
-time, day or what was synced before.
+with a fresh ``generated_at`` and its own start as ``started_at``. It can write that file earlier
+too, with a fresh ``generated_at`` but the start of the run before it. The sync windows are the
+setting ``PS_SYNC_WINDOWS``, default ``06:45-09:50,18:00-21:50`` (America/Los_Angeles): the window
+in force is the latest one whose start has passed today, and its lake run is complete once
+``started_at`` is at or after the window's start. Until then the job waits (exit 0); from the
+window's last poll it logs an ``ALERT`` line and exits 1, and uploads nothing. On Saturday and
+Sunday there is no stitch and it exits 0 at once. ``--force`` syncs the lake run there is, whatever
+the time, day or what was synced before.
 
 For every symbol of tiers 1 to 3 (TSP aside) that the lake holds, the sync takes it when the
 lake vouches it (a date in ``_adjusted_through.json``), that date is not after its last
@@ -537,15 +538,19 @@ def _hhmm(moment: time) -> str:
 def gate(
     now: datetime,
     generated_at: datetime,
+    started_at: datetime | None,
     force: bool,
     windows: tuple[Window, ...] = STANDARD_WINDOWS,
 ) -> tuple[bool, int, str]:
     """``(go, exit_code, message)``: whether the lake run of the window in force is complete.
 
     The window in force is the latest one whose start has passed today; its run is complete
-    once ``generated_at`` is at or after that start. From the window's last poll a run still
-    missing is an alert (exit 1). Before the first window it waits. A run stamped later than
-    ``now`` (beyond ``CLOCK_SKEW``) is refused, with ``--force`` too: it has not happened.
+    once ``started_at`` is at or after that start. QSE saves a run's start only with its final
+    dates, while ``generated_at`` also changes on a save during the run, so ``generated_at`` never
+    shows that a run has ended; without ``started_at`` the run is not complete. From the window's
+    last poll a run still missing is an alert (exit 1). Before the first window it waits. A run
+    stamped later than ``now`` (beyond ``CLOCK_SKEW``) is refused, with ``--force`` too: it has not
+    happened.
     """
     if generated_at > now + CLOCK_SKEW:
         return (
@@ -570,25 +575,27 @@ def gate(
     window = started[-1]
     span = f"{_hhmm(window.ready)}-{_hhmm(window.last_poll)} PT"
     ready = datetime.combine(local.date(), window.ready, tzinfo=SCHEDULE_ZONE)
-    if generated_at >= ready:
+    stamps = (
+        f"generated_at {generated_at.isoformat()}, "
+        f"started_at {started_at.isoformat() if started_at is not None else 'none'}"
+    )
+    if started_at is not None and started_at >= ready:
         return (
             True,
             0,
-            f"the lake run of {local.date()} {span} is complete ({generated_at.isoformat()})",
+            f"the lake run of {local.date()} {span} is complete ({stamps})",
         )
     if local.time() >= window.last_poll:
         return (
             False,
             1,
             f"ALERT sync_lake: the lake run of {local.date()} for the {span} window is not "
-            f"complete by {_hhmm(window.last_poll)} PT (generated_at "
-            f"{generated_at.isoformat()}); nothing uploaded",
+            f"complete by {_hhmm(window.last_poll)} PT ({stamps}); nothing uploaded",
         )
     return (
         False,
         0,
-        f"waiting: the lake run of {local.date()} {span} is not complete yet "
-        f"(generated_at {generated_at.isoformat()})",
+        f"waiting: the lake run of {local.date()} {span} is not complete yet ({stamps})",
     )
 
 
@@ -1031,7 +1038,7 @@ def run_sync(
     symbol it lists; ``main`` passes the committed file.
     """
     run = read_lake_run(lake)
-    go, code, message = gate(now, run.generated_at, force, windows)
+    go, code, message = gate(now, run.generated_at, run.started_at, force, windows)
     emit(message)
     if not go:
         return SyncResult(code, synced=False)
